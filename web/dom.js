@@ -41,6 +41,8 @@ export function prose(markdown) {
   for (const line of markdown.split('\n')) {
     if (/^\s*```/.test(line)) { code = code ? undefined : box.appendChild(h('pre')); list = table = undefined; continue }
     if (code) { code.append(line + '\n'); continue }
+    // Chat apps embed widgets as ::name{…} lines, which mean nothing here.
+    if (/^\s*::[\w-]+\{.*\}\s*$/.test(line)) continue
     const item = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/)
     if (item) {
       list ??= box.appendChild(h(/^\s*\d/.test(line) ? 'ol' : 'ul'))

@@ -70,12 +70,14 @@ const sent = async (count: number) => {
   return world.host.sent.at(-1)!.text
 }
 
-const COLOUR: [string, string] = ['palette', 'The button works in both themes.\n\n- `Button.tsx` changed\n\nQ: Red or blue? | *Red | Blue']
+const COLOUR: [string, string] = ['palette', 'The button works in both themes.\n\n- `Button.tsx` changed\n\n::chart{file="a.html"}\n\nQ: Red or blue? | *Red | Blue']
 const MERGE: [string, string] = ['parser', 'PR 42 is ready and the tests pass.\nQ: Merge the parser? | !Merge #42 | Wait']
 
 test('pushing a lane answers, and undo brings the card back', async () => {
   await open(COLOUR, MERGE)
   await title('Red or blue?')
+  await page.getByText('Button.tsx').waitFor()
+  assert.equal(await page.getByText('::chart').count(), 0)
   await shot('card')
   await drag('.lane', 120, 0)
   await page.waitForTimeout(200)
