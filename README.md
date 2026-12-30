@@ -39,13 +39,12 @@ The phone still has to reach the server: with Tailscale, it needs Tailscale on. 
 
 ## Orca plugin
 
-[`apps/orca`](apps/orca) adds a panel to the sidebar of Orca that starts the server if it is down, shows the QR code and lists the connected phones. It runs the command of the clone it is in, on the machine where Orca runs, so the server stays a program of its own. Orca does not pass `PALANTE_CONFIG` or the `XDG_` folders on, so the config and the state have to be in their usual places. With [Sign-in](#sign-in), the server only starts from its service.
+[`apps/orca`](apps/orca) adds a panel to the sidebar of the Orca desktop app that shows the QR code and lists the connected phones. Orca runs plugins on the machine of its window, so there are two ways to reach the server, which stays a program of its own:
 
-```bash
-orca plugin dev load apps/orca
-```
+- **On the same machine**, it runs the command of the clone it is in, and starts the server if it is down. Orca does not pass `PALANTE_CONFIG` or the `XDG_` folders on, so the config and the state have to be in their usual places. With [Sign-in](#sign-in), the server only starts from its service.
+- **On another one**, the panel asks for the address of the deck. It works behind Tailscale, which tells the server who asks, and not with Sign-in.
 
-Orca shows the access it asks for and gives the command that approves it.
+In Orca, open Settings › Plugins › Add plugin › From a folder, choose `apps/orca` and enable it. To load it from its clone instead, which the first way needs: `orca plugin dev load apps/orca`.
 
 ## iPhone and iPad
 
