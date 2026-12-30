@@ -294,3 +294,29 @@ test('without a session the page offers the accounts to sign in with', async () 
   await page.getByRole('link', { name: 'Continue with GitHub' }).waitFor()
   await shot('signin')
 })
+
+test('a phone is connected with a code and removed', async () => {
+  await open(COLOUR)
+  await page.getByRole('button', { name: 'Connect a phone' }).click()
+  await page.getByRole('img', { name: 'QR code' }).waitFor()
+  const address = await page.locator('.address code').innerText()
+  assert.match(address, /^http:\/\/localhost:\d+\/#pair=[\w-]{22}$/)
+  for (const part of ['.qr', '.address']) {
+    const box = (await page.locator(part).boundingBox())!
+    assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize()!.width, `${part} fits`)
+  }
+  await shot('phones')
+  const reply = await fetch(`${origin}/api/pair`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: address.split('=')[1], name: 'iPhone' }),
+  })
+  assert.equal(reply.status, 200)
+  await page.getByText('Connected').waitFor()
+  await page.getByText('iPhone').waitFor()
+  await shot('phone-connected')
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await page.getByText('iPhone').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'New code' }).click()
+  await page.getByRole('img', { name: 'QR code' }).waitFor()
+  await page.getByRole('button', { name: 'Close' }).click()
+  await title('Red or blue?')
+})

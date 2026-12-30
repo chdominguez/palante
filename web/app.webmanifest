@@ -1,6 +1,6 @@
 {
-  "name": "Decklane",
-  "short_name": "Decklane",
+  "name": "{name}",
+  "short_name": "{name}",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0a0b0c",

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createServer } from 'node:https'
 import { join } from 'node:path'
 import { createApp } from '../src/server.ts'
 import { SignIn, type Provider } from '../src/signin.ts'
@@ -7,6 +10,7 @@ import { setup } from './helpers.ts'
 /**
  * A deck with made-up agents, to try a client without touching a real one: npm run demo
  * ORIGIN is the address the client opens. SIGN_IN=1 asks for an account and accepts anyone. TRANSCRIBER adds auto voice.
+ * TLS, a folder with key.pem and cert.pem, serves ORIGIN over https too.
  */
 const port = Number(process.env.PORT ?? 4190)
 const origin = process.env.ORIGIN ?? `http://localhost:${port}`
@@ -36,7 +40,7 @@ const app = createApp({
 })
 const [handle] = app.listeners('request') as ((...args: any[]) => void)[]
 app.removeAllListeners('request')
-app.on('request', (req, res) => {
+const demo = (req: IncomingMessage, res: ServerResponse) => {
   const url = new URL(req.url!, origin)
   // Stands in for the account server and for the proxy that adds the login.
   if (url.pathname === '/demo/authorize') {
@@ -45,7 +49,10 @@ app.on('request', (req, res) => {
   if (url.pathname.startsWith('/demo/')) return res.end('{"access_token":"demo"}')
   req.headers['tailscale-user-login'] = 'me@example.com'
   handle!(req, res)
-})
+}
+app.on('request', demo)
+const tls = process.env.TLS
+if (tls) createServer({ key: readFileSync(join(tls, 'key.pem')), cert: readFileSync(join(tls, 'cert.pem')) }, demo).listen(Number(new URL(origin).port), '127.0.0.1')
 app.listen(port, '127.0.0.1', () => console.log(`demo deck on 127.0.0.1:${port}, open ${origin}`))
 
 host.say('parser', 'PR 42 is ready and the tests pass.\nQ: Merge the parser? | *!Merge #42 | Wait')

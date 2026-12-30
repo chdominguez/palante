@@ -4,8 +4,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join } from 'node:path'
 import type { Card } from './cards.ts'
 import type { Config } from './config.ts'
+import { Devices } from './devices.ts'
 import { Conflict, type Engine } from './engine.ts'
+import { NAME } from './name.ts'
 import { readPull, type Pull } from './pull.ts'
+import { path as draw, qr } from './qr.ts'
 import type { SignIn } from './signin.ts'
 import type { Store } from './store.ts'
 import { hear, type Transcriber } from './voice.ts'
@@ -26,7 +29,8 @@ function loadFiles(root: string) {
   for (const entry of readdirSync(root, { recursive: true }) as string[]) {
     const type = TYPES[extname(entry)]
     if (!type) continue
-    const body = readFileSync(join(root, entry))
+    const file = readFileSync(join(root, entry))
+    const body = /\.(html|webmanifest)$/.test(entry) ? Buffer.from(file.toString('utf8').replaceAll('{name}', NAME)) : file
     files.set(`/${entry}`, { type, body, etag: `"${createHash('sha256').update(body).digest('hex').slice(0, 16)}"` })
   }
   files.set('/', files.get('/index.html')!)
@@ -74,6 +78,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   const files = loadFiles(web)
   const host = new URL(config.origin).host
   const logins = new Set(config.logins.map(l => l.toLowerCase()))
+  const devices = new Devices(store, config.origin, config.logins)
   const pulls = new Map<string, { at: number; pull: Promise<Pull | null> }>()
 
   const pullOf = (card: Card) => {
@@ -92,30 +97,45 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     if (req.headers.host !== host) throw new HttpError(421, 'Wrong host')
   }
 
-  /** Programs hold a token and can only post questions. People sign in, or come through Tailscale, which sets the login header. */
-  function identify(req: IncomingMessage): 'program' | 'owner' {
+  /**
+   * Programs hold a token and can only post questions. People sign in, or come through Tailscale, which sets the login header.
+   * A phone with the app holds a token of its own, and is judged by it alone: once removed, no header lets it in.
+   */
+  function identify(req: IncomingMessage): { who: 'program' | 'owner' | 'device'; login?: string; device?: string } {
     const bearer = req.headers.authorization?.match(/^Bearer (\w+)$/)?.[1]
     if (bearer) {
-      if (same(bearer, token)) return 'program'
+      if (same(bearer, token)) return { who: 'program' }
       throw new HttpError(401, 'Bad token')
     }
     checkHost(req)
-    if (signIn) {
-      if (!signIn.signedIn(req.headers.cookie)) throw new HttpError(401, 'Sign in')
-    } else {
-      const login = req.headers['tailscale-user-login']
-      if (typeof login !== 'string' || !logins.has(login.toLowerCase())) throw new HttpError(403, 'Not allowed')
+    const device = req.headers.authorization === undefined ? undefined : devices.find(req.headers.authorization.replace(/^Device /, ''))
+    if (device === null) throw new HttpError(401, 'Sign in')
+    let login = ''
+    if (!device && signIn) {
+      login = signIn.signedIn(req.headers.cookie)
+      if (!login) throw new HttpError(401, 'Sign in')
+    } else if (!device) {
+      login = String(req.headers['tailscale-user-login'] ?? '').toLowerCase()
+      if (!logins.has(login)) throw new HttpError(403, 'Not allowed')
     }
     if (req.method !== 'GET' && req.headers.origin !== config.origin) throw new HttpError(403, 'Wrong origin')
-    return 'owner'
+    return device ? { who: 'device', device: device.id } : { who: 'owner', login }
   }
 
   const find = (id: string) => store.get(id) ?? (() => { throw new HttpError(404, 'No such card') })()
 
   async function api(req: IncomingMessage, path: string): Promise<unknown> {
-    const who = identify(req)
     const [, , group, id = '', action = ''] = path.split('/')
     const route = `${req.method} ${group}${id && '/:id'}${action && `/${action}`}`
+    if (route === 'POST pair') {
+      // Nobody yet: the code is what opens.
+      checkHost(req)
+      const { code, name } = await readBody(req)
+      const token = devices.redeem(code, name)
+      if (!token) throw new HttpError(410, 'Code expired')
+      return { token }
+    }
+    const { who, login, device } = identify(req)
 
     if (route === 'POST questions') return { id: engine.post(await readBody(req)).id }
     if (route === 'GET questions/:id') {
@@ -123,14 +143,14 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       if (card.session) throw new HttpError(404, 'No such card')
       return { state: card.state, answer: card.state === 'answered' ? card.answer : null }
     }
-    if (who !== 'owner') throw new HttpError(403, 'Not allowed')
+    if (who === 'program') throw new HttpError(403, 'Not allowed')
 
     if (route === 'GET deck') {
       const { cards, later, done, ...rest } = engine.view()
       return {
         ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
         done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
-        undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn,
+        undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn || who === 'device',
       }
     }
     if (route === 'GET cards/:id/detail') {
@@ -147,9 +167,22 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       return hear(sound, transcribe, config.language, card?.options, card?.recommended)
     }
 
-    if (route === 'POST signout' && signIn) {
-      signIn.end(req.headers.cookie)
+    if (route === 'POST signout') {
+      if (device) devices.remove(device)
+      else signIn?.end(req.headers.cookie)
       return {}
+    }
+
+    if (group === 'devices') {
+      // A phone cannot let others in, or it would outlive its own removal.
+      if (who !== 'owner') throw new HttpError(403, 'Not allowed')
+      if (route === 'GET devices') return devices.list().map(({ login, ...rest }) => rest)
+      if (route === 'POST devices') {
+        const offer = devices.offer(login), code = qr(offer.url)
+        return { ...offer, size: code.length, path: draw(code) }
+      }
+      if (route === 'POST devices/:id/remove' && devices.remove(id)) return {}
+      throw new HttpError(404, 'Not found')
     }
 
     if (req.method !== 'POST' || group !== 'cards' || !id) throw new HttpError(404, 'Not found')
@@ -168,10 +201,10 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   async function auth(req: IncomingMessage, res: ServerResponse, url: URL, signIn: SignIn) {
     const [, , name = '', back, ...rest] = url.pathname.split('/')
     if (req.method === 'POST' && name === 'app' && back === undefined) {
-      const { code, verifier } = await readBody(req)
-      const cookie = signIn.redeem(code, verifier)
-      if (!cookie) throw new HttpError(401, 'Sign in')
-      return void res.writeHead(200, { ...HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': cookie }).end('{}')
+      const { code, verifier, name: device } = await readBody(req)
+      const login = signIn.redeem(code, verifier)
+      if (!login) throw new HttpError(401, 'Sign in')
+      return void res.writeHead(200, { ...HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ token: devices.add(device, login) }))
     }
     if (req.method !== 'GET' || rest.length) throw new HttpError(404, 'Not found')
     if (!name) return void res.writeHead(200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(signIn.names))

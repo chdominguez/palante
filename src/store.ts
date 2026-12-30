@@ -5,7 +5,7 @@ import type { Card } from './cards.ts'
 export class Store {
   #db: DatabaseSync
   constructor(path: string) {
-    this.#db = new DatabaseSync(path)
+    this.#db = new DatabaseSync(path, { timeout: 3000 })
     this.#db.exec(`PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, live INTEGER NOT NULL, updated INTEGER NOT NULL, doc TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS cards_live ON cards (live, updated);
@@ -31,6 +31,11 @@ export class Store {
   read<T>(key: string): T | undefined {
     const row = this.#db.prepare('SELECT value FROM kv WHERE key = ?').get(key)
     return row && JSON.parse(row.value as string)
+  }
+  /** Everything under a prefix, with its key. */
+  all<T>(prefix: string): [string, T][] {
+    return this.#db.prepare('SELECT key, value FROM kv WHERE substr(key, 1, ?) = ?').all(prefix.length, prefix)
+      .map(r => [r.key as string, JSON.parse(r.value as string)])
   }
   write(key: string, value: unknown) {
     this.#db.prepare('INSERT OR REPLACE INTO kv VALUES (?, ?)').run(key, JSON.stringify(value))

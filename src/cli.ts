@@ -3,15 +3,21 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { inboxToken, loadConfig } from './config.ts'
+import { Devices } from './devices.ts'
 import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
+import { NAME } from './name.ts'
 import { Orca } from './orca.ts'
+import { print, qr } from './qr.ts'
 import { createApp } from './server.ts'
 import { SignIn } from './signin.ts'
 import { Store } from './store.ts'
 import { httpTranscriber } from './voice.ts'
 
 const HELP = `decklane serve
+decklane pair              a QR code and an address that connect one phone
+decklane devices           the phones that are connected
+decklane remove <id>       ends one
 decklane ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
              [--why <text>] [--blocks <text>] [--title <text>] [--text <text>] [--pr <n>] [--no-wait]`
 
@@ -31,13 +37,29 @@ function serve() {
     transcribe: config.transcriber ? httpTranscriber(config.transcriber, config.language) : undefined,
   })
   // Loopback only: the login header is trusted, so nothing but the local proxy may reach this port.
-  app.listen(config.port, '127.0.0.1', () => console.log(`decklane on 127.0.0.1:${config.port}, open ${config.origin}`))
+  app.listen(config.port, '127.0.0.1', () => console.log(`${NAME} on 127.0.0.1:${config.port}, open ${config.origin}`))
   engine.tick()
   const timer = setInterval(() => engine.tick(), 4000)
   const stop = () => { clearInterval(timer); engine.stop(); app.close(); app.closeAllConnections(); store.close(); process.exit(0) }
   process.on('SIGTERM', stop)
   process.on('SIGINT', stop)
 }
+
+/** Straight to the state on disk, which the server reads: the token for programs must not let phones in. */
+function phones() {
+  const config = loadConfig()
+  mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
+  return new Devices(new Store(join(config.stateDir, 'decklane.db')), config.origin, config.logins)
+}
+function pair() {
+  const { url, until } = phones().offer()
+  console.log(`${print(qr(url))}\n\n${url}\n\nWorks once, until ${new Date(until).toTimeString().slice(0, 5)}`)
+}
+function list() {
+  const day = (time: number) => new Date(time).toISOString().slice(0, 10)
+  for (const d of phones().list()) console.log(`${d.id}  ${d.name}  connected ${day(d.since)}  seen ${day(d.seen)}`)
+}
+function remove(id = '') { if (!phones().remove(id)) throw new Error('No such device. See: decklane devices') }
 
 async function ask(args: string[]) {
   const { values, positionals } = parseArgs({
@@ -76,6 +98,9 @@ const [command, ...args] = process.argv.slice(2)
 try {
   if (command === 'serve') serve()
   else if (command === 'ask') await ask(args)
+  else if (command === 'pair') pair()
+  else if (command === 'devices') list()
+  else if (command === 'remove') remove(args[0])
   else {
     console.log(HELP)
     process.exitCode = command === undefined || command === '--help' ? 0 : 1

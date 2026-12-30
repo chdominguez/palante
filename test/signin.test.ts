@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { createApp } from '../src/server.ts'
+import { Devices } from '../src/devices.ts'
 import { PROVIDERS, SignIn } from '../src/signin.ts'
 import { setup } from './helpers.ts'
 
@@ -69,7 +70,7 @@ test('the owner signs in once, and signing out ends it', async () => {
   assert.equal((await call('/api/deck', session)).status, 200)
   const post = { ...session, 'content-type': 'application/json' }
   assert.equal((await call('/api/signout', post, 'POST')).status, 403, 'another site cannot act for the owner')
-  assert.equal(make(['github:someone']).signedIn(session.cookie), false, 'a login taken out of the config')
+  assert.equal(make(['github:someone']).signedIn(session.cookie), '', 'a login taken out of the config')
   assert.equal((await call(back, { cookie })).location, '/?refused', 'an answer works once')
   assert.equal((await call('/api/signout', { ...post, origin }, 'POST')).status, 200)
   assert.equal((await call('/api/deck', session)).status, 401)
@@ -106,9 +107,11 @@ test('the phone app trades a code for its own session, once and only with its se
   assert.equal((await redeem({ code: first, verifier: 'x'.repeat(43) })).status, 401, 'someone else who saw the code')
   assert.equal((await redeem({ code: first, verifier })).status, 401, 'and it is spent')
   const second = await code()
-  const { status, cookie } = await redeem({ code: second, verifier })
+  const { status, text } = await redeem({ code: second, verifier, name: 'iPhone' })
   assert.equal(status, 200)
-  assert.equal((await call('/api/deck', { cookie: cookie.split(';')[0]! })).status, 200)
+  const authorization = `Device ${JSON.parse(text).token}`
+  assert.equal((await call('/api/deck', { authorization })).status, 200)
+  assert.equal(new Devices(store, origin, ['github:someone']).find(JSON.parse(text).token), null, 'a login taken out of the config')
   assert.equal((await redeem({ code: second, verifier })).status, 401)
   assert.equal((await redeem({})).status, 401)
   assert.equal((await call('/auth/github?app=short')).status, 404)

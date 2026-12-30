@@ -1,5 +1,5 @@
-import { act, ApiError, getDeck, getDetail, signOut, transcribe } from './api.js'
-import { h, icon, prose } from './dom.js'
+import { act, ApiError, getDeck, getDetail, getDevices, offerDevice, removeDevice, signOut, transcribe } from './api.js'
+import { h, icon, prose, qr } from './dom.js'
 import { listen } from './ear.js'
 import { swipes } from './gestures.js'
 import { age, lang, t } from './strings.js'
@@ -53,6 +53,7 @@ function draw() {
       deck.asked > 0 && h('span.asked', {}, icon('hourglass-medium', t.waiting), String(deck.asked))) : '',
     trouble ? h('.pill.trouble', { role: 'status' }, icon('warning'), trouble) : '',
     deck?.voice ? voiceButton : '',
+    deck ? phoneButton : '',
   )
   if (!deck || busy || composer || stage.querySelector('.drag')) return
   if (!cardNow()) current = deck.cards[0]?.id
@@ -418,6 +419,45 @@ async function openDetail() {
   } catch {
     box.replaceChildren(h('p.error', {}, icon('warning'), t.offline))
   }
+}
+
+// Phones with the app
+
+const phoneButton = h('button.pill.phone', { onclick: openPhones, 'aria-label': t.phones }, icon('device-mobile'))
+
+/** A code that works once and for a few minutes, and the phones that are in. */
+function openPhones() {
+  const code = h('.offer'), list = h('ul.devices')
+  const sheet = h('dialog.sheet', { 'aria-label': t.phones },
+    h('button.x', { onclick: () => sheet.close(), 'aria-label': t.close }, icon('x')),
+    h('.scroll', {}, h('h1', {}, t.phones), code, list))
+  let known, until = 0
+  const wrong = error => code.replaceChildren(h('p.error', {}, icon('warning'), error.status === 403 ? t.forbidden : t.offline), again())
+  const again = () => h('button.fresh', { onclick: offer }, t.fresh)
+  async function offer() {
+    try {
+      const { url, ...drawn } = await offerDevice()
+      until = drawn.until
+      const copy = h('button', { onclick: () => navigator.clipboard.writeText(url).then(() => { copy.lastChild.textContent = t.copied }, () => {}) }, icon('copy'), h('span', {}, t.copy))
+      code.replaceChildren(qr(drawn, t.qr), h('.address', {}, h('code', {}, url), copy))
+    } catch (error) { wrong(error) }
+  }
+  async function look() {
+    if (until && Date.now() > until) { until = 0; code.replaceChildren(again()) }
+    const devices = await getDevices().catch(() => null)
+    if (!devices) return
+    const fresh = known && devices.find(d => !known.has(d.id))
+    known = new Set(devices.map(d => d.id))
+    if (fresh) { until = 0; code.replaceChildren(h('.in', { role: 'status' }, icon('check'), t.connected), again()) }
+    list.replaceChildren(...devices.map(d => h('li', {}, icon('device-mobile'), h('span', {}, d.name, h('small', {}, age(d.since))),
+      h('button', { onclick: () => removeDevice(d.id).then(look, () => toast(t.failed)) }, t.remove))))
+  }
+  const timer = setInterval(look, 2000)
+  sheet.addEventListener('close', () => { clearInterval(timer); sheet.remove() })
+  document.body.append(sheet)
+  sheet.showModal()
+  offer()
+  look()
 }
 
 document.addEventListener('keydown', e => {
