@@ -1,10 +1,10 @@
 import type { Context, Extraction } from '../src/extract.ts'
 import { Engine, type EngineOptions } from '../src/engine.ts'
-import type { Agent, AgentHost, Entry, Place } from '../src/orca.ts'
+import type { Agent, Entry, Place, Source } from '../src/source.ts'
 import { Store } from '../src/store.ts'
 
-/** An agent host in memory: chats are arrays, and sending appends the owner's message. */
-export class FakeHost implements AgentHost {
+/** A source in memory: chats are arrays, and sending appends the owner's message. */
+export class FakeHost implements Source {
   chats = new Map<string, { agent: Agent; entries: Entry[] }>()
   sent: { id: string; text: string }[] = []
   broken = false
@@ -50,7 +50,7 @@ export async function fakeExtract({ message, asked }: Context): Promise<Extracti
 export function setup(options: Partial<EngineOptions> = {}, extract = fakeExtract) {
   const store = new Store(':memory:')
   const host = new FakeHost()
-  const make = () => new Engine(store, host, extract, {
+  const make = () => new Engine(store, { orca: host }, extract, {
     exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0, ...options,
   })
   return { store, host, engine: make(), make }

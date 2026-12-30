@@ -1,25 +1,7 @@
 import { run } from './run.ts'
+import type { Agent, Entry, Place, Source } from './source.ts'
 
-export interface Agent {
-  id: string
-  title: string
-  repo: string
-  worktree: string
-  state: 'working' | 'blocked' | 'waiting' | 'done'
-  updatedAt: number
-}
-export interface Place { path: string; branch: string; repo: string; name: string; pr: number }
-export interface Entry { kind: string; role?: string; text?: string; pending?: boolean }
-
-/** What the engine needs from the program that runs the agents. */
-export interface AgentHost {
-  agents(): Promise<Agent[]>
-  places(): Promise<Map<string, Place>>
-  read(id: string): Promise<Entry[]>
-  send(id: string, text: string): Promise<void>
-}
-
-export class Orca implements AgentHost {
+export class Orca implements Source {
   #command: string[]
   constructor(command: string[]) { this.#command = command }
 

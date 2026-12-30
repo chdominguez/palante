@@ -27,7 +27,7 @@ function serve() {
   const store = new Store(databasePath(config.stateDir))
   const engine = new Engine(
     store,
-    config.orca && new Orca(config.orca.command),
+    config.orca ? { orca: new Orca(config.orca.command) } : {},
     config.extractor ? commandExtractor(config.extractor, config.owner) : plainExtractor,
     { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes },
   )

@@ -21,6 +21,8 @@ export interface Card extends Decision {
   id: string
   /** Agent chat that gets the answer. Empty when the asker polls for it. */
   session: string
+  /** Which of the sources has that chat. Cards from before there were several have none. */
+  source?: string
   /** Hash of the message the card came from. */
   hash: string
   title: string
@@ -32,6 +34,8 @@ export interface Card extends Decision {
   state: State
   /** The agent asked with an on-screen picker, which only its own app can answer. */
   picker: boolean
+  /** Id of the on-screen question the answer goes to, when its source can answer it. */
+  pending?: string
   /** The agent is in a turn, so the question may be about to change. */
   busy: boolean
   laterUntil: number
@@ -54,13 +58,16 @@ export const isRisky = (label: string, marked = false) => marked || (RISKY.test(
 const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''
 
+/** An option as the card shows it. */
+export const toLabel = (value: unknown) => clean(value, 60)
+
 /** Validates a decision that came from a model or over HTTP. Null when there is nothing to decide. */
 export function toDecision(raw: any): Decision | null {
   let question = clean(raw?.question, 160)
   if (!question) return null
   if (question.startsWith('¿') && !question.includes('?')) question += '?'
   const options = (Array.isArray(raw.options) ? raw.options : [])
-    .map((o: any) => ({ label: clean(o?.label, 60), risky: isRisky(clean(o?.label, 60), o?.risky === true) }))
+    .map((o: any) => ({ label: toLabel(o?.label), risky: isRisky(toLabel(o?.label), o?.risky === true) }))
     .filter((o: Option) => o.label)
     .slice(0, 4)
   const recommended = Number.isInteger(raw.recommended) && options[raw.recommended] ? raw.recommended : -1
