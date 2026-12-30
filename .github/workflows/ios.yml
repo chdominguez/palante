@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
-      - run: apps/ios/scripts/mac.sh test
+      # exec: a cancelled job signals only this shell, and the script has to clean the Mac.
+      - run: exec apps/ios/scripts/mac.sh test
       - if: failure()
         run: tail -60 apps/ios/build/out/*.log
