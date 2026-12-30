@@ -10,27 +10,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Set the repository variable RUNNER to use your own machine.
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    # Keep the version equal to the one in package.json.
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-  e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, webkit]
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: npm run e2e
-        env: { BROWSER: '${{ matrix.browser }}' }
+        env: { BROWSER: chromium, HOME: /root }
+      - run: npm run e2e
+        env: { BROWSER: webkit, HOME: /root }
