@@ -59,6 +59,8 @@ set -euo pipefail
 ps -o pgid= $$ | tr -d ' ' > "$HOME/$1/group"
 dir=$1 gen=$2 what=$3 short=$4 build=$5 version=$6 sim=$7; shift 7
 cd "$HOME/$dir/apps/ios"
+# Nothing big stays behind: a used simulator alone takes 6 GB.
+trap 'rm -rf build/dd' EXIT
 rm -rf build/out && mkdir -p build/out
 "${gen/#\~/$HOME}" generate --quiet
 fail() { { grep -E '(error|warning): |^error:' "$1" | grep -v 'appintentsmetadata' | sort -u | head -40 || true; } >&2; tail -5 "$1" >&2; exit 1; }
@@ -74,7 +76,7 @@ xcodebuild build-for-testing -project Deck.xcodeproj -scheme Deck -destination '
 runtime=$(xcrun simctl list runtimes | sed -n 's/.*\(com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*\).*/\1/p' | tail -1)
 udid=$(xcrun simctl list devices available | sed -n "s/^ *deck-tests-$sim (\([0-9A-F-]*\)).*/\1/p" | head -1)
 [ -n "$udid" ] || udid=$(xcrun simctl create "deck-tests-$sim" "com.apple.CoreSimulator.SimDeviceType.$sim" "$runtime")
-trap 'xcrun simctl shutdown "$udid" 2>/dev/null || true' EXIT
+trap 'xcrun simctl shutdown "$udid" 2>/dev/null || true; xcrun simctl delete "$udid" || true; rm -rf build/dd' EXIT
 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 2>/dev/null || true
 if [ "$what" = demo ]; then
