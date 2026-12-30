@@ -41,6 +41,8 @@ export interface Card extends Decision {
   laterUntil: number
   thread: Exchange[]
   answer: string
+  /** Which of the options that was, or -1 for the owner's own words. */
+  choice?: number
   /** When a held answer goes out. */
   releaseAt: number
   error: '' | 'failed' | 'changed'

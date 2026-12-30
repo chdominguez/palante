@@ -167,16 +167,17 @@ test('an on-screen question is shown but not answered from here', async () => {
 
 test('an on-screen question is answered from here when its source can', async () => {
   const { store, host } = setup()
-  const long = `Keep the old one ${'and all of its settings '.repeat(4)}`.trim()
+  // They look the same on the card, which cuts them.
+  const long = `Keep the old one ${'and all of its settings '.repeat(4)}`, longer = `${long}and its logs`
   const got: string[][] = []
   const source = Object.assign(host, { answer: async (...args: string[]) => { got.push(args) } })
   const engine = new Engine(store, { other: source }, fakeExtract, { exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0 })
   host.say('a', 'Let me check.', 'waiting')
   const entries = host.chats.get('a')!.entries
-  entries.push({ kind: 'question', id: 'q1', text: 'Which one?', options: ['Deploy the new one', long], pending: true })
+  entries.push({ kind: 'question', id: 'q1', text: 'Which one?', options: ['Deploy the new one', long, longer], pending: true })
   await engine.tick()
   const [card] = engine.view().cards
-  assert.deepEqual([card!.picker, card!.options.map(o => o.risky)], [false, [true, false]])
+  assert.deepEqual([card!.picker, card!.options.map(o => o.risky)], [false, [true, false, false]])
   await assert.rejects(engine.ask(card!.id, 'Why?', undefined), Conflict)
 
   // Another question took its place meanwhile: the answer must not reach that one.
@@ -186,9 +187,9 @@ test('an on-screen question is answered from here when its source can', async ()
   assert.deepEqual([got, engine.view().cards[0]!.error], [[], 'changed'])
 
   await engine.tick()
-  engine.answer(card!.id, { option: 1 })
+  engine.answer(card!.id, { option: 2 })
   await wait(80)
-  assert.deepEqual([got, host.sent], [[['a', 'q2', long]], []])
+  assert.deepEqual([got, host.sent], [[['a', 'q2', longer]], []])
 })
 
 test('a source that is down does not take the agents of the others with it', async () => {
@@ -205,6 +206,17 @@ test('a source that is down does not take the agents of the others with it', asy
   engine.answer(engine.view().cards.find(c => c.session === 'b')!.id, { option: 0 })
   await wait(80)
   assert.deepEqual([host.sent.length, other.sent.length], [0, 1])
+})
+
+test('an answer does not go out once the agent has a question on screen', async () => {
+  const { host, engine } = setup()
+  host.say('a', 'Q: Deploy it? | !Deploy')
+  await engine.tick()
+  const [card] = engine.view().cards
+  engine.answer(card!.id, { option: 0 })
+  host.chats.get('a')!.entries.push({ kind: 'question', text: 'Delete the database?', pending: true })
+  await wait(80)
+  assert.deepEqual([host.sent.length, engine.view().cards[0]!.error], [0, 'changed'])
 })
 
 test('an extractor that fails is not retried on every tick', async () => {

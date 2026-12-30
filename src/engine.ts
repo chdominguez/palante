@@ -218,7 +218,7 @@ export class Engine {
     const option = Number.isInteger(choice.option) ? card.options[choice.option as number] : undefined
     const answer = option?.label ?? (typeof choice.text === 'string' ? choice.text.trim().slice(0, 4000) : '')
     if (!answer) throw new Conflict('Empty answer')
-    const held = this.#store.save({ ...card, state: 'held', answer, error: '', releaseAt: Date.now() + this.#options.undoSeconds * 1000 })
+    const held = this.#store.save({ ...card, state: 'held', answer, choice: option ? choice.option as number : -1, error: '', releaseAt: Date.now() + this.#options.undoSeconds * 1000 })
     this.#releaseLater(held)
     return held
   }
@@ -271,7 +271,7 @@ export class Engine {
         const entries = await source.read(card.session)
         const question = pendingQuestion(entries)
         const same = card.pending ? question?.id === card.pending
-          : hash(entries[lastIndex(entries, 'assistant')]?.text ?? '') === card.hash
+          : !question && hash(entries[lastIndex(entries, 'assistant')]?.text ?? '') === card.hash
         if (!same) {
           // The agent has said something else since: an old yes must not approve a new question.
           this.#store.forget(`seen:${card.session}`)
@@ -279,7 +279,7 @@ export class Engine {
           return
         }
         // The card shortens long options, and the source wants its own words back.
-        if (card.pending) await source.answer!(card.session, card.pending, question?.options?.find(o => toLabel(o) === card.answer) ?? card.answer)
+        if (card.pending) await source.answer!(card.session, card.pending, question?.options?.filter(toLabel)[card.choice ?? -1] ?? card.answer)
         else await source.send(card.session, SAY[this.#options.language].answer(card.question, card.answer))
       } catch (error) {
         this.#store.save({ ...card, state: 'open', error: 'failed' })
