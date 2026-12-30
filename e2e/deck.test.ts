@@ -37,9 +37,9 @@ beforeEach(async () => {
   app?.close()
   const port = await freePort()
   origin = `http://localhost:${port}`
-  world = setup({ undoSeconds: 1.5 })
+  world = setup({ undoSeconds: 3 })
   app = createApp({
-    config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 1.5, laterMinutes: 60, stateDir: '' },
+    config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 3, laterMinutes: 60, stateDir: '' },
     store: world.store, engine: world.engine, token: 'x', web: join(import.meta.dirname, '../web'), pull: async () => pull,
   })
   await new Promise<void>(resolve => app.listen(port, '127.0.0.1', resolve))
@@ -105,6 +105,33 @@ test('up puts a card off and down brings it back', async () => {
   await drag('.media', 0, 180)
   await title('Red or blue?')
   assert.equal(world.engine.view().later.length, 0)
+})
+
+test('every answer in the window can be taken back, not just the newest', async () => {
+  await open(MERGE, COLOUR, ['name', 'Q: Call it Deck? | Yes | No'])
+  await drag('.lane', 340, 0)
+  await title('Red or blue?')
+  await drag('.lane', 330, 0)
+  await title('Call it Deck?')
+  await drag('.media', 0, 180)
+  await title('Red or blue?')
+  await drag('.media', 0, 180)
+  await title('Merge the parser?')
+  await page.waitForTimeout(3300)
+  assert.equal(world.host.sent.length, 0)
+})
+
+test('the undo button takes back its own answer after another card was put off', async () => {
+  await open(MERGE, COLOUR, ['name', 'Q: Call it Deck? | Yes | No'])
+  await drag('.lane', 340, 0)
+  await title('Red or blue?')
+  await drag('.body', 0, -160)
+  await title('Call it Deck?')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await title('Merge the parser?')
+  await page.waitForTimeout(3300)
+  assert.equal(world.host.sent.length, 0)
+  assert.equal(world.engine.view().later.length, 1)
 })
 
 test('asking sends the card away and it returns with the reply', async () => {
