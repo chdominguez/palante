@@ -296,6 +296,7 @@ function compose(mode, option, text = '') {
 const voiceButton = h('button.pill.voice', { 'aria-pressed': 'false', onclick: () => { wanted(!mic); mic ? hush() : hark() } }, icon('waveform'), h('span', {}, t.voice))
 let mic            // closes the microphone; undefined when it is off
 let phrase         // what is being said now: { card, text }
+let turn = Promise.resolve()
 let lock, unlock   // keeps the screen on, until nobody has spoken for a while
 
 const wanted = on => on === undefined ? localStorage.voice === 'on' : on ? localStorage.voice = 'on' : localStorage.removeItem('voice')
@@ -353,7 +354,10 @@ function onSound(event, phrases) {
   } else if (event === 'end') {
     const said = phrase
     phrase = undefined
-    transcribe(phrases.pcm, said.card?.id).then(heard => obey(heard, said.card), () => toast(t.deaf)).finally(drawSaid)
+    const words = transcribe(phrases.pcm, said.card?.id)
+    words.catch(() => {})
+    // One after another: "send it" must not overtake the words it sends.
+    turn = turn.then(() => words).then(heard => obey(heard, said.card), () => toast(t.deaf)).finally(drawSaid)
   } else if (phrase && !phrase.waiting && Date.now() - phrase.asked > 700) {
     // The words so far, to show them while they are said.
     const said = phrase
