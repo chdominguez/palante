@@ -11,6 +11,7 @@
     "start": "node src/cli.ts serve",
     "typecheck": "tsc",
     "test": "node --test test/*.test.ts",
+    "demo": "node test/demo.ts",
     "e2e": "node --test e2e/*.test.ts"
   },
   "devDependencies": {
