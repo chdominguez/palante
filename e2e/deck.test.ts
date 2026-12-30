@@ -252,6 +252,7 @@ test('what matches no lane waits on the card until it is sent', voice, async () 
   assert.equal(world.engine.view().cards.length, 1, 'a bare yes does not merge')
   saying = 'when the docs are done'
   await page.locator('.said', { hasText: 'when the docs are done' }).waitFor()
+  await page.waitForTimeout(1200) // the end of that phrase, before the next one
   await shot('voice-draft')
   saying = 'Send it'
   await title('All clear')
