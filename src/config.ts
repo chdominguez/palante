@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 export interface Config {
-  /** Public address the browser uses. Passkeys and the Host check depend on it. */
+  /** Public address the browser uses. Requests for any other host are refused. */
   origin: string
   port: number
   /** Tailscale logins that may open the deck. */

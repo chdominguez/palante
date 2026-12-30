@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { byUrgency, isRisky, toDecision, type Card } from './cards.ts'
+import { byUrgency, toDecision, type Card } from './cards.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import type { Agent, AgentHost, Entry, Place } from './orca.ts'
 import type { Store } from './store.ts'
@@ -206,27 +206,16 @@ export class Engine {
     return card
   }
 
-  /** Turns a lane or free text into the answer, and says whether it needs a passkey. */
-  resolve(id: string, choice: { option?: unknown; text?: unknown }): { text: string; risky: boolean } {
+  /** Answers with a lane or with free text. It goes out when the undo window closes. */
+  answer(id: string, choice: { option?: unknown; text?: unknown }): Card {
     const card = this.#open(id)
     if (card.picker) throw new Conflict('This question can only be answered on screen')
     const option = Number.isInteger(choice.option) ? card.options[choice.option as number] : undefined
-    if (option) return { text: option.label, risky: option.risky }
-    const text = typeof choice.text === 'string' ? choice.text.trim().slice(0, 4000) : ''
-    if (!text) throw new Conflict('Empty answer')
-    return { text, risky: isRisky(text) }
-  }
-
-  /** `approved` means a passkey signed this exact answer. */
-  async answer(id: string, choice: { option?: unknown; text?: unknown }, approved: boolean): Promise<Card> {
-    const { text, risky } = this.resolve(id, choice)
-    if (risky && !approved) throw new Conflict('This answer needs a passkey')
-    const card = this.#store.save({
-      ...this.#open(id), state: 'held', answer: text, error: '', releaseAt: Date.now() + (risky ? 0 : this.#options.undoSeconds * 1000),
-    })
-    if (risky) await this.#deliver(id)
-    else this.#releaseLater(card)
-    return this.#store.get(id)!
+    const answer = option?.label ?? (typeof choice.text === 'string' ? choice.text.trim().slice(0, 4000) : '')
+    if (!answer) throw new Conflict('Empty answer')
+    const held = this.#store.save({ ...card, state: 'held', answer, error: '', releaseAt: Date.now() + this.#options.undoSeconds * 1000 })
+    this.#releaseLater(held)
+    return held
   }
 
   undo(id: string): Card {

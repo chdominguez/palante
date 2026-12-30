@@ -5,7 +5,6 @@ import { extname, join } from 'node:path'
 import type { Card } from './cards.ts'
 import type { Config } from './config.ts'
 import { Conflict, type Engine } from './engine.ts'
-import { Challenges, checkNew, checkSigned, type Passkey } from './passkey.ts'
 import { readPull, type Pull } from './pull.ts'
 import type { Store } from './store.ts'
 
@@ -66,7 +65,6 @@ export function createApp({ config, store, engine, token, web, pull = readPull }
   const files = loadFiles(web)
   const host = new URL(config.origin).host
   const logins = new Set(config.logins.map(l => l.toLowerCase()))
-  const challenges = new Challenges<{ id: string; choice: { option?: unknown; text?: unknown }; register: boolean }>()
   const pulls = new Map<string, { at: number; pull: Promise<Pull | null> }>()
 
   const pullOf = (card: Card) => {
@@ -122,36 +120,10 @@ export function createApp({ config, store, engine, token, web, pull = readPull }
       return { text: card.text, pull: await pullOf(card) }
     }
 
-    if (route === 'POST passkey') {
-      const body = await readBody(req)
-      const passkey = store.read<Passkey>('passkey')
-      let approved
-      try {
-        approved = challenges.take(body.challenge)
-        if (approved.register) {
-          // Only the first one enrols itself. `decklane passkey reset` makes room for another.
-          if (passkey) throw new Error('There is a passkey already')
-          store.write('passkey', checkNew(body, body.challenge, config.origin))
-        } else {
-          if (!passkey) throw new Error('There is no passkey')
-          checkSigned(body, body.challenge, config.origin, passkey)
-        }
-      } catch (error) {
-        throw new HttpError(403, (error as Error).message)
-      }
-      const { id: cardId, choice } = approved
-      return publicCard(await engine.answer(cardId, choice, true))
-    }
-
     if (req.method !== 'POST' || group !== 'cards' || !id) throw new HttpError(404, 'Not found')
     const body = await readBody(req)
     switch (action) {
-      case 'answer': {
-        const choice = { option: body.option, text: body.text }
-        if (!engine.resolve(id, choice).risky) return publicCard(await engine.answer(id, choice, false))
-        const passkey = store.read<Passkey>('passkey')
-        return { passkey: { challenge: challenges.create({ id, choice, register: !passkey }), id: passkey?.id ?? null } }
-      }
+      case 'answer': return publicCard(engine.answer(id, { option: body.option, text: body.text }))
       case 'ask': return publicCard(await engine.ask(id, body.text, body.option))
       case 'undo': return publicCard(engine.undo(id))
       case 'later': return publicCard(engine.later(id))
