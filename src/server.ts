@@ -6,6 +6,7 @@ import type { Card } from './cards.ts'
 import type { Config } from './config.ts'
 import { Conflict, type Engine } from './engine.ts'
 import { readPull, type Pull } from './pull.ts'
+import type { SignIn } from './signin.ts'
 import type { Store } from './store.ts'
 import { hear, type Transcriber } from './voice.ts'
 
@@ -66,9 +67,10 @@ export interface Deps {
   config: Config; store: Store; engine: Engine; token: string; web: string
   pull?: (path: string, number: number) => Promise<Pull>
   transcribe?: Transcriber
+  signIn?: SignIn
 }
 
-export function createApp({ config, store, engine, token, web, pull = readPull, transcribe }: Deps): Server {
+export function createApp({ config, store, engine, token, web, pull = readPull, transcribe, signIn }: Deps): Server {
   const files = loadFiles(web)
   const host = new URL(config.origin).host
   const logins = new Set(config.logins.map(l => l.toLowerCase()))
@@ -85,24 +87,33 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     return request
   }
 
-  /** Programs hold a token and can only post questions. People come through Tailscale, which sets the login header. */
+  /** A page that points its own name at this address would carry its own host. */
+  function checkHost(req: IncomingMessage) {
+    if (req.headers.host !== host) throw new HttpError(421, 'Wrong host')
+  }
+
+  /** Programs hold a token and can only post questions. People sign in, or come through Tailscale, which sets the login header. */
   function identify(req: IncomingMessage): 'program' | 'owner' {
     const bearer = req.headers.authorization?.match(/^Bearer (\w+)$/)?.[1]
     if (bearer) {
       if (same(bearer, token)) return 'program'
       throw new HttpError(401, 'Bad token')
     }
-    // A page that points its own name at this address would carry its own host.
-    if (req.headers.host !== host) throw new HttpError(421, 'Wrong host')
-    const login = req.headers['tailscale-user-login']
-    if (typeof login !== 'string' || !logins.has(login.toLowerCase())) throw new HttpError(403, 'Not allowed')
+    checkHost(req)
+    if (signIn) {
+      if (!signIn.signedIn(req.headers.cookie)) throw new HttpError(401, 'Sign in')
+    } else {
+      const login = req.headers['tailscale-user-login']
+      if (typeof login !== 'string' || !logins.has(login.toLowerCase())) throw new HttpError(403, 'Not allowed')
+    }
     if (req.method !== 'GET' && req.headers.origin !== config.origin) throw new HttpError(403, 'Wrong origin')
     return 'owner'
   }
 
   const find = (id: string) => store.get(id) ?? (() => { throw new HttpError(404, 'No such card') })()
 
-  async function api(req: IncomingMessage, path: string, who: 'program' | 'owner'): Promise<unknown> {
+  async function api(req: IncomingMessage, path: string): Promise<unknown> {
+    const who = identify(req)
     const [, , group, id = '', action = ''] = path.split('/')
     const route = `${req.method} ${group}${id && '/:id'}${action && `/${action}`}`
 
@@ -119,7 +130,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       return {
         ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
         done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
-        undoSeconds: config.undoSeconds, voice: !!transcribe,
+        undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn,
       }
     }
     if (route === 'GET cards/:id/detail') {
@@ -136,6 +147,11 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       return hear(sound, transcribe, config.language, card?.options, card?.recommended)
     }
 
+    if (route === 'POST signout' && signIn) {
+      signIn.end(req.headers.cookie)
+      return {}
+    }
+
     if (req.method !== 'POST' || group !== 'cards' || !id) throw new HttpError(404, 'Not found')
     const body = await readBody(req)
     switch (action) {
@@ -148,14 +164,37 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     throw new HttpError(404, 'Not found')
   }
 
+  /** The way in: a list of providers, a trip to one of them and the way back. */
+  async function auth(req: IncomingMessage, res: ServerResponse, url: URL, signIn: SignIn) {
+    const [, , name = '', back, ...rest] = url.pathname.split('/')
+    if (req.method !== 'GET' || rest.length) throw new HttpError(404, 'Not found')
+    const send = (location: string, cookie?: string) =>
+      void res.writeHead(302, { ...HEADERS, location, 'cache-control': 'no-store', ...(cookie && { 'set-cookie': cookie }) }).end()
+    if (!name) return void res.writeHead(200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(signIn.names))
+    if (back === 'callback') {
+      const cookie = await signIn.finish(name, url.searchParams, req.headers.cookie)
+        .catch(error => (console.error('sign-in:', error.message), null))
+      return cookie ? send('/', cookie) : send('/?refused')
+    }
+    const trip = back === undefined ? signIn.start(name) : null
+    if (!trip) throw new HttpError(404, 'Not found')
+    send(trip.location, trip.cookie)
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse) {
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname
-    const who = identify(req)
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    let path = url.pathname
     if (path.startsWith('/api/')) {
-      const body = JSON.stringify(await api(req, path, who))
+      const body = JSON.stringify(await api(req, path))
       res.writeHead(200, { ...HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body)
       return
     }
+    if (signIn) {
+      // The client is public code. Only the page that starts it needs a session.
+      checkHost(req)
+      if (path === '/auth' || path.startsWith('/auth/')) return auth(req, res, url, signIn)
+      if ((path === '/' || path === '/index.html') && !signIn.signedIn(req.headers.cookie)) path = '/signin.html'
+    } else identify(req)
     const file = files.get(path)
     if (!file || req.method !== 'GET') throw new HttpError(404, 'Not found')
     const headers = { ...HEADERS, 'content-type': file.type, etag: file.etag, 'cache-control': 'no-cache' }

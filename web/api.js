@@ -11,6 +11,7 @@ async function call(path, body) {
   return reply
 }
 
+export const signOut = () => call('signout', {})
 export const getDeck = () => call('deck')
 export const getDetail = id => call(`cards/${id}/detail`)
 /** Sends a phrase and gets back its words and what they ask of the card. */
