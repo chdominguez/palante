@@ -41,6 +41,23 @@ test('a bare yes or no needs one clear lane, and never sets off a risky one', ()
   assert.equal(says('Sí.', ['Sí', 'No']), 'Sí')
 })
 
+test('a risky lane has to be named', () => {
+  for (const [text, labels] of [
+    ['La primera', ['Fusionar', 'Esperar']], ['Uno', ['Fusionar', 'Esperar']], ['La segunda.', ['Esperar', 'Fusionar']],
+    ['Ya', ['Desplegar ya', 'Esperar']], ['the first one', ['Merge #42', 'Wait']], ['now', ['Deploy now', 'Wait']], ['Ahora', ['Desplegar ahora', 'Esperar']], ['Todo', ['Borrar todo', 'Nada']], ['42', ['Merge #42', 'Wait']],
+  ] as const) assert.equal(says(text, [...labels]), 'draft', text)
+  const yes = toDecision({ question: 'x', options: [{ label: 'Sí', risky: true }, { label: 'No' }] })!.options
+  assert.equal(understand('Sí', yes).do, 'draft')
+  assert.equal(says('Despliega ya', ['Desplegar ya', 'Esperar']), 'Desplegar ya')
+  assert.equal(says('La primera, fusiona', ['Fusionar', 'Esperar']), 'Fusionar')
+  assert.equal(says('Pay', ['Pay', 'Wait']), 'Pay')
+  assert.equal(says('Merge', ['Merge #42', 'Wait']), 'Merge #42')
+})
+
+test('everyday phrases to other people stay a draft', () => {
+  for (const text of ['Dile que ya voy', 'Tell him I am coming', 'Pregunta por la cena mañana']) assert.equal(says(text, ['Rojo', 'Azul']), 'draft', text)
+})
+
 test('a slip of the recognizer still finds the lane, unless it is a risky one', () => {
   assert.equal(says('Ceda.', ['Brasas', 'Seda']), 'Seda')
   assert.equal(says('Aura no', ['Rojo', 'Azul']), 'later')

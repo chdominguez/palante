@@ -1,4 +1,4 @@
-import { holdsBack, type Option } from './cards.ts'
+import { holdsBack, isRisky, type Option } from './cards.ts'
 
 /** What a phrase asks for. A draft matched nothing: it is shown, and goes out only when the owner says or pushes so. */
 export type Heard =
@@ -15,8 +15,8 @@ const COMMANDS: [Heard['do'] & ('later' | 'back' | 'send' | 'clear'), RegExp][] 
   ['send', /^(envia(r|lo|la)?|manda(r|lo|la)?|send( it| that)?)$/],
   ['clear', /^(borra(r|lo)?|limpia(r)?|clear( it| that)?)$/],
 ]
-const ASK = /^[\s¿¡]*(preg[uú]nta(?:r|le|les)?|ask(?: (?:it|him|her|them))?)[\s,:]+(?=\S+\s+\S)/iu
-const REPLY = /^[\s¿¡]*(otra cosa|contesta(?:r|le)?|responde(?:r|le)?|dile|something else|reply|answer|tell (?:it|him|her|them))[\s,:]+(?=\S)/iu
+const ASK = /^[\s¿¡]*(preg[uú]nta(?:le|les)|ask(?: (?:it|him|her|them))?)[\s,:]+(?=\S+\s+\S)/iu
+const REPLY = /^[\s¿¡]*(otra cosa|contesta(?:r|le)?|responde(?:r|le)?|something else|reply|answer)[\s,:]+(?=\S)/iu
 const YES = set('si vale ok okay dale venga claro adelante hazlo perfecto yes yeah yep sure')
 const NO = set('no nope dont not')
 const FILLER = set('a al el la los las lo le de del un una y e o en con que por para favor pues eh mejor quiero opcion respuesta the an of to and or in with for on please option go i want it that')
@@ -59,9 +59,21 @@ const SPOKEN: [string, Heard & { do: 'later' | 'back' | 'send' | 'clear' }][] = 
 
 /**
  * Matches a phrase to the card with plain rules, so the same words always do the same thing.
- * Most of the phrase has to be about one lane: people nearby also talk.
+ * A risky lane has to be named by what it does: "yes", "one" and "now" are said in any room.
  */
 export function understand(said: string, options: Option[], recommended = -1): Heard {
+  const heard = match(said, options, recommended)
+  if (heard.do !== 'answer' || !options[heard.option]!.risky) return heard
+  const label = plain(options[heard.option]!.label).split(' ')
+  const verbs = label.filter(w => isRisky(w))
+  // A lane the model marked may have no such verb. Then any longer word of its own will do.
+  const own = verbs.length ? verbs : label.filter(w => w.length >= 4 && ![FILLER, YES, NO, ...ORDINALS].some(common => common.has(w)))
+  const named = plain(said).split(' ').some(w => own.some(o => alike(w, o)))
+  return named ? heard : { do: 'draft', text: said.trim() }
+}
+
+/** Most of the phrase has to be about one lane: people nearby also talk. */
+function match(said: string, options: Option[], recommended: number): Heard {
   const text = said.trim()
   const words = plain(text).split(' ').filter(Boolean)
   if (!words.length) return { do: 'nothing' }
@@ -84,10 +96,10 @@ export function understand(said: string, options: Option[], recommended = -1): H
     const option = !refuses && fits.includes(recommended) ? recommended : fits.length === 1 ? fits[0]! : -1
     return option < 0 || options[option]!.risky ? draft : { do: 'answer', option }
   }
-  const pick = (match: (a: string, b: string) => boolean) => {
+  const pick = (fits: (a: string, b: string) => boolean) => {
     const scores = labels.map((label, i) => {
       const own = label.split(' ').filter(w => !FILLER.has(w))
-      return content.filter(w => own.some(o => match(w, o)) || ORDINALS[i]?.has(w)).length
+      return content.filter(w => own.some(o => fits(w, o)) || ORDINALS[i]?.has(w)).length
     })
     const best = Math.max(0, ...scores)
     const option = scores.indexOf(best)

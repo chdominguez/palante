@@ -52,7 +52,7 @@ Open the `origin` address on your phone and add it to the home screen. To keep i
 | "Answer use the green one" | Answers with your words |
 | Anything else | Stays on the card as a draft. "Send it" or a push sends it, "Clear it" drops it |
 
-English and Spanish both work. A phrase answers only when most of it is about one lane, so talk in the room stays a draft. A bare "yes" never picks a lane with a mark: say what it does.
+English and Spanish both work. A phrase answers only when most of it is about one lane, so talk in the room stays a draft. A lane with a mark has to be named by what it does: "merge", not "yes" or "the first one". A question goes to the agent at once and has no undo.
 
 Sound goes to the server in `transcriber`, which can be any with the OpenAI transcription endpoint, and is not stored. The one in this repository runs on the CPU and needs [uv](https://docs.astral.sh/uv/), about 1.5 GB of memory and 800 MB of disk:
 
