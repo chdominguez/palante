@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer } from 'node:https'
 import { join } from 'node:path'
+import { Devices } from '../src/devices.ts'
 import { createApp } from '../src/server.ts'
 import { SignIn, type Provider } from '../src/signin.ts'
 import { httpTranscriber } from '../src/voice.ts'
@@ -24,7 +25,7 @@ host.send = async (id, text) => {
 
 const provider: Provider = { authorize: `${origin}/demo/authorize`, token: `http://127.0.0.1:${port}/demo/token`, user: `http://127.0.0.1:${port}/demo/user`, scope: '', names: () => ['demo'] }
 const app = createApp({
-  config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: '' },
+  config: { origin, port, logins: ['me@example.com', 'github:demo'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: '' },
   store, engine, token: 'demo', web: join(import.meta.dirname, '../web'),
   transcribe: process.env.TRANSCRIBER ? httpTranscriber(process.env.TRANSCRIBER, 'en') : undefined,
   signIn: process.env.SIGN_IN ? new SignIn(store, origin, ['github:demo'], { github: { id: 'demo', secret: 'demo' } }, { github: provider }) : undefined,
@@ -38,6 +39,7 @@ const app = createApp({
     ] }],
   }),
 })
+const devices = new Devices(store, origin, ['me@example.com', 'github:demo'])
 const [handle] = app.listeners('request') as ((...args: any[]) => void)[]
 app.removeAllListeners('request')
 const demo = (req: IncomingMessage, res: ServerResponse) => {
@@ -46,6 +48,8 @@ const demo = (req: IncomingMessage, res: ServerResponse) => {
   if (url.pathname === '/demo/authorize') {
     return res.writeHead(302, { location: `${url.searchParams.get('redirect_uri')}?code=demo&state=${url.searchParams.get('state')}` }).end()
   }
+  if (url.pathname === '/demo/pair') return res.end(devices.offer().url)
+  if (url.pathname === '/demo/remove') return res.end(String(devices.list().filter(d => devices.remove(d.id)).length))
   if (url.pathname.startsWith('/demo/')) return res.end('{"access_token":"demo"}')
   req.headers['tailscale-user-login'] = 'me@example.com'
   handle!(req, res)

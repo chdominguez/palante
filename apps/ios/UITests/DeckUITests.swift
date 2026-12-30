@@ -1,0 +1,254 @@
+import XCTest
+
+/// The gestures with a real touch, on the sample deck. Nothing here reaches a server.
+@MainActor final class DeckUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() async throws { continueAfterFailure = false }
+
+    private func open(_ arguments: [String], in language: String = "en") {
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : "es_ES"] + arguments
+        app.launch()
+    }
+    private func openDeck(_ more: String...) {
+        open(["-taught", "YES", "-server", "sample"] + more)
+        question("Which colour for the button?")
+    }
+
+    private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+    private func lane(_ name: String) -> XCUIElement { any("lane-\(name)") }
+    private func drag(_ element: XCUIElement, _ dx: CGFloat, _ dy: CGFloat, from: CGVector = .init(dx: 0.1, dy: 0.5)) {
+        let start = element.coordinate(withNormalizedOffset: from)
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: dy)), withVelocity: 700, thenHoldForDuration: 0.05)
+    }
+    private func says(_ id: String, _ text: String, _ line: UInt) {
+        XCTAssert(app.staticTexts.matching(identifier: id).matching(NSPredicate(format: "label == %@", text)).firstMatch.waitForExistence(timeout: 12), text, line: line)
+    }
+    /// On screen, not only in the tree.
+    private func question(_ text: String, line: UInt = #line) {
+        let found = app.staticTexts.matching(identifier: "question").matching(NSPredicate(format: "label == %@", text)).firstMatch
+        let seen = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: found)
+        XCTAssertEqual(XCTWaiter.wait(for: [seen], timeout: 12), .completed, text, line: line)
+    }
+    private func lesson(_ text: String, line: UInt = #line) { says("lesson", text, line) }
+    private func shot(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testPushAnswersAndUndoBringsItBack() {
+        openDeck()
+        shot("card")
+        drag(lane("Green"), 110, 0)
+        question("Which colour for the button?")
+        drag(lane("Green"), 260, 0)
+        question("Merge #42 now?")
+        shot("undo")
+        app.buttons["undo"].tap()
+        question("Which colour for the button?")
+        shot("undone")
+        drag(lane("Blue"), 260, 0)
+        question("Merge #42 now?")
+    }
+
+    func testUpPutsItOffAndDownBringsItBack() {
+        openDeck()
+        drag(lane("other"), 0, -260, from: .init(dx: 0.5, dy: 0.5))
+        question("Merge #42 now?")
+        shot("pull-request")
+        drag(any("media"), 0, 260, from: .init(dx: 0.5, dy: 0.5))
+        question("Which colour for the button?")
+    }
+
+    func testARiskyLaneNeedsTheWholePush() {
+        openDeck()
+        drag(lane("Blue"), 260, 0)
+        question("Merge #42 now?")
+        drag(lane("Merge #42"), 230, 0)
+        question("Merge #42 now?")
+        drag(lane("Merge #42"), 330, 0)
+        XCTAssert(app.staticTexts["all-clear"].waitForExistence(timeout: 5))
+        shot("all-clear")
+        drag(app.staticTexts["all-clear"], 0, 260, from: .init(dx: 0.5, dy: 0.5))
+        question("Merge #42 now?")
+    }
+
+    func testAskingAndTheReply() {
+        openDeck()
+        drag(lane("Green"), -170, 0, from: .init(dx: 0.8, dy: 0.5))
+        XCTAssert(any("words").waitForExistence(timeout: 5))
+        any("words").typeText("Does it work in dark mode?")
+        shot("ask")
+        drag(any("send"), 260, 0)
+        question("Merge #42 now?")
+        drag(lane("Wait"), 260, 0)
+        question("Which colour for the button?")
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'flaky link test'")).firstMatch.exists)
+        shot("reply")
+    }
+
+    func testOwnWords() {
+        openDeck()
+        lane("other").tap()
+        XCTAssert(any("words").waitForExistence(timeout: 5))
+        any("words").typeText("Purple")
+        drag(any("send"), 260, 0)
+        question("Merge #42 now?")
+    }
+
+    func testATapOpensTheDetailAndNeverAnswers() {
+        openDeck()
+        lane("Green").tap()
+        question("Which colour for the button?")
+        drag(lane("Blue"), 260, 0)
+        question("Merge #42 now?")
+        any("media").tap()
+        XCTAssert(app.buttons["close"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'const code'")).firstMatch.waitForExistence(timeout: 5))
+        shot("detail")
+        app.buttons["close"].tap()
+        question("Merge #42 now?")
+    }
+
+    func testTheTutorialIsLearntByDoingIt() {
+        open(["-fresh"])
+        XCTAssert(any("start").waitForExistence(timeout: 8))
+        shot("welcome")
+        drag(any("start"), 260, 0)
+        lesson("Push to answer")
+        shot("lesson-push")
+        // Only the gesture of the step does something.
+        drag(lane("other"), 0, -260, from: .init(dx: 0.5, dy: 0.5))
+        lesson("Push to answer")
+        drag(lane("Green"), 250, 0)
+        lesson("Take it back")
+        app.buttons["undo"].tap()
+        lesson("Up: not now")
+        drag(lane("other"), 0, -260, from: .init(dx: 0.5, dy: 0.5))
+        lesson("Down: back")
+        drag(any("media"), 0, 260, from: .init(dx: 0.5, dy: 0.5))
+        lesson("Or say it")
+        any("voice").tap()
+        lesson("Tap to see it all")
+        any("media").tap()
+        XCTAssert(app.buttons["close"].waitForExistence(timeout: 5))
+        app.buttons["close"].tap()
+        lesson("Pull to ask")
+        drag(lane("Merge #42"), -170, 0, from: .init(dx: 0.7, dy: 0.5))
+        XCTAssert(any("send").waitForExistence(timeout: 5))
+        shot("lesson-ask")
+        drag(any("send"), 260, 0)
+        lesson("Marked: all the way")
+        XCTAssert(lane("Merge #42").waitForExistence(timeout: 8))
+        shot("lesson-risky")
+        drag(lane("Merge #42"), 320, 0)
+        XCTAssert(any("address").waitForExistence(timeout: 8))
+        shot("connect")
+    }
+
+    func testTheTutorialCanBeSkippedAndRepeated() {
+        open(["-fresh", "-server", "sample"])
+        XCTAssert(any("start").waitForExistence(timeout: 8))
+        drag(any("start"), 260, 0)
+        lesson("Push to answer")
+        app.buttons["skip"].tap()
+        question("Which colour for the button?")
+        app.buttons["settings"].tap()
+        XCTAssert(app.buttons["tutorial"].waitForExistence(timeout: 5))
+        shot("settings")
+        app.buttons["tutorial"].tap()
+        lesson("Push to answer")
+        app.buttons["skip"].tap()
+        XCTAssert(app.buttons["tutorial"].waitForExistence(timeout: 5))
+    }
+
+    func testAnAddressWithNobodyBehind() {
+        open(["-fresh", "-taught", "YES"])
+        XCTAssert(any("address").waitForExistence(timeout: 8))
+        any("address").typeText("nope\n")
+        XCTAssert(any("trouble").waitForExistence(timeout: 5))
+        any("address").tap()
+        any("address").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30) + "http://localhost:9\n")
+        XCTAssert(app.staticTexts["Server not answering"].waitForExistence(timeout: 15))
+        shot("nobody")
+        open(["-fresh", "-taught", "YES", "-camera", "YES"])
+        XCTAssert(app.buttons["scan"].waitForExistence(timeout: 8))
+        shot("scan")
+        open(["-fresh", "-taught", "YES", "-camera", "YES", "-look", "dark"], in: "es")
+        XCTAssert(app.buttons["scan"].waitForExistence(timeout: 8))
+        shot("dark-scan")
+    }
+
+    func testAPastedAddressConnects() {
+        UIPasteboard.general.string = "http://localhost:9"
+        for look in ["dark", "light"] {
+            open(["-fresh", "-taught", "YES", "-camera", "YES", "-look", look])
+            XCTAssert(app.buttons["Paste"].waitForExistence(timeout: 8))
+            shot("paste-\(look)")
+        }
+        app.buttons["Paste"].tap()
+        XCTAssert(app.staticTexts["Server not answering"].waitForExistence(timeout: 15))
+    }
+
+    func testTheLargestTextStillReachesEverything() {
+        openDeck("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
+        shot("largest")
+        let later = app.buttons["Not now"].firstMatch
+        for _ in 0..<5 where !later.isHittable { app.swipeUp() }
+        later.tap()
+        question("Merge #42 now?")
+    }
+
+    func testAccessibilityAudit() throws {
+        openDeck()
+        // The colours are measured in PaletteTests: here, thin text on glass gives false alarms.
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .trait]) { issue in
+            // Text is not something to hit.
+            issue.auditType == .hitRegion && issue.element?.elementType == .staticText
+        }
+    }
+
+    func testInSpanishAndInTheDark() {
+        open(["-taught", "YES", "-server", "sample", "-look", "dark"], in: "es")
+        question("¿De qué color el botón?")
+        shot("dark-card")
+        any("media").tap()
+        XCTAssert(app.buttons["close"].waitForExistence(timeout: 5))
+        app.buttons["close"].tap()
+        drag(lane("Verde"), 260, 0)
+        question("¿Fusiono la #42 ya?")
+        shot("dark-pull-request")
+        any("media").tap()
+        XCTAssert(app.buttons["close"].waitForExistence(timeout: 5))
+        shot("dark-detail")
+        app.buttons["close"].tap()
+        // The way back covers the settings while it lasts.
+        XCTAssert(app.buttons["undo"].waitForNonExistence(timeout: 8))
+        app.buttons["settings"].tap()
+        XCTAssert(app.buttons["tutorial"].waitForExistence(timeout: 5))
+        shot("dark-settings")
+        app.buttons["tutorial"].tap()
+        XCTAssert(app.buttons["skip"].waitForExistence(timeout: 5))
+        shot("dark-lesson")
+    }
+
+    func testTheLongestCard() {
+        open(["-taught", "YES", "-server", "long"])
+        XCTAssert(lane("Wait").waitForExistence(timeout: 8))
+        shot("long")
+        drag(lane("Wait"), 260, 0)
+        XCTAssert(app.staticTexts["all-clear"].waitForExistence(timeout: 5))
+    }
+
+    func testWithoutAServer() {
+        for (server, says) in [("offline", "Offline"), ("unreachable", "Server not answering")] {
+            open(["-taught", "YES", "-server", server])
+            XCTAssert(app.staticTexts[says].waitForExistence(timeout: 8))
+            XCTAssert(app.buttons["Try again"].isHittable)
+            shot(server)
+        }
+    }
+}

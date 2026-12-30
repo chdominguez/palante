@@ -1,0 +1,182 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "A flaky link test. It passes now.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una prueba de enlaces inestable. Ya pasa."
+          }
+        }
+      }
+    },
+    "Blue": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Azul"
+          }
+        }
+      }
+    },
+    "Both can be read in dark mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los dos se leen en modo oscuro"
+          }
+        }
+      }
+    },
+    "Green": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verde"
+          }
+        }
+      }
+    },
+    "Merge #42": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fusionar #42"
+          }
+        }
+      }
+    },
+    "Merge #42 now?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Fusiono la #42 ya?"
+          }
+        }
+      }
+    },
+    "One check is still running": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falta una prueba por acabar"
+          }
+        }
+      }
+    },
+    "The button works in both themes.\n\n- `Button.swift` changed\n- Contrast is **5.2:1** with green and **4.8:1** with blue": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El botón funciona en los dos temas.\n\n- Cambia `Button.swift`\n- El contraste es **5,2:1** en verde y **4,8:1** en azul"
+          }
+        }
+      }
+    },
+    "The parser keeps the comments now. `unit` is green and `e2e` is still running.\n\nMerging it starts the release.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El analizador ya conserva los comentarios. `unit` está en verde y `e2e` sigue en marcha.\n\nAl fusionarla empieza la versión."
+          }
+        }
+      }
+    },
+    "The second one": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La segunda"
+          }
+        }
+      }
+    },
+    "Wait": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperar"
+          }
+        }
+      }
+    },
+    "Which colour for the button?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿De qué color el botón?"
+          }
+        }
+      }
+    },
+    "Why did e2e fail before?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Por qué falló e2e antes?"
+          }
+        }
+      }
+    },
+    "palette": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "paleta"
+          }
+        }
+      }
+    },
+    "parser": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "analizador"
+          }
+        }
+      }
+    },
+    "the release": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la versión"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

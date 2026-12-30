@@ -24,3 +24,6 @@ jobs:
         env: { BROWSER: chromium, HOME: /root }
       - run: npm run e2e
         env: { BROWSER: webkit, HOME: /root }
+      # The container writes as root, and other jobs of the same machine could not clean up after it.
+      - if: always()
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete

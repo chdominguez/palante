@@ -1,0 +1,10 @@
+#include "../../name.xcconfig"
+// Neutral on purpose: the name may change, this may not. Put your own in Local.xcconfig, which git ignores.
+BUNDLE_ID = local.agentdeck.ios
+
+// Set by scripts/mac.sh ipa from the git tag.
+MARKETING_VERSION = 0.0.0
+CURRENT_PROJECT_VERSION = 1
+APP_VERSION = dev
+
+#include? "Local.xcconfig"

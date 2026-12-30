@@ -33,9 +33,26 @@ The phone button on the deck shows a QR code and its address, and so does the te
 node src/cli.ts pair
 ```
 
-The code works once and for five minutes. The app trades it for a token of its own, kept in the Keychain of the phone, and no login or lasting secret is in the QR. The same screen lists the connected phones and removes them, like `devices` and `remove <id>` in the terminal. A phone cannot let others in.
+The code works once and for five minutes. The app trades it for a token of its own, kept in the Keychain of the phone, and no login or lasting secret is in the QR. The same screen lists the connected phones and removes them, like `devices` and `remove <id>` in the terminal. A phone cannot let others in. One connected from the terminal stays until it is removed, whatever happens to `logins`.
 
 The phone still has to reach the server: with Tailscale, it needs Tailscale on. A lost phone that is in your tailnet can open the web page too, so take it out of there as well.
+
+## iPhone and iPad
+
+[`apps/ios`](apps/ios) is a native app for iOS 26 or later: the same cards and rules, with a tutorial you learn by doing, haptics, VoiceOver actions for every gesture, and the number of open cards on its icon. It connects with the [QR code or its address](#connect-a-phone). The address of the deck alone is enough behind Tailscale, or with [Sign-in](#sign-in). New cards arrive as notifications when iOS lets the app look for them in the background, which it decides by itself. There is no push service.
+
+Build it on a Mac with Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apps/ios && xcodegen generate`, open `Deck.xcodeproj`, choose your team and run. The name is in [`name.xcconfig`](name.xcconfig) and the bundle identifier in [`App.xcconfig`](apps/ios/App.xcconfig); your own values go in `Local.xcconfig`, which git ignores.
+
+To build from another machine, over SSH:
+
+```bash
+mkdir -p ~/.config/palante && echo "MAC_HOST=my-mac" >> ~/.config/palante/mac.conf   # more keys in the script
+cd apps/ios
+scripts/mac.sh test      # unit and interface tests in a simulator
+scripts/mac.sh demo      # the app against servers with made-up agents
+scripts/release.sh       # tags the next version of today
+scripts/mac.sh ipa       # an unsigned build of that tag, to sign with your certificate
+```
 
 ## Config
 
@@ -104,6 +121,7 @@ palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two 
 - Programs running as your user can talk to your agents directly.
 - Auto voice does not know who is speaking. Its answers have the same undo as the rest.
 - Whoever opens the deck with an allowed login can answer everything. There is no second check.
+- The iOS app keeps the address, its token and its settings in the phone, and no messages, answers or sound. Its notifications show the question.
 
 ## Limits
 

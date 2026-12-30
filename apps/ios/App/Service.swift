@@ -1,0 +1,158 @@
+import Foundation
+
+nonisolated enum Action: Equatable, Sendable {
+    case answer(option: Int), reply(String), ask(String, option: Int?), undo, later, back
+}
+
+nonisolated enum Trouble: Error, Equatable {
+    /// The phone has no network, or it has one and nobody answers at that address.
+    case offline, unreachable
+    case signIn, forbidden
+    /// Something answers, but it is not a deck.
+    case stranger
+    case closed, failed
+    /// The code of a QR was used already, or its minutes went by.
+    case expired
+}
+
+/// Where the cards come from: a server, or the sample deck of the tutorial.
+protocol DeckService: AnyObject {
+    func deck() async throws -> Deck
+    func detail(_ id: String) async throws -> Detail
+    func act(_ id: String, _ action: Action) async throws
+    func hear(_ sound: Data, card: String?) async throws -> Heard
+    /// The words so far of a phrase that is still being said.
+    func words(_ sound: Data, card: String?) async throws -> String
+}
+
+nonisolated private struct Words: Decodable, Sendable { var text: String }
+nonisolated private struct Token: Decodable, Sendable { var token: String }
+
+final class Server: DeckService {
+    let origin: URL
+    private let session: URLSession
+    /// Read for every request: connecting again changes it.
+    private let token: () -> String?
+
+    init(_ origin: URL, session: URLSession? = nil, token: (() -> String?)? = nil) {
+        self.origin = origin
+        self.token = token ?? { Keys.read(origin) }
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 12
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        self.session = session ?? URLSession(configuration: config)
+    }
+
+    /// What people type or scan, as the exact origin the server compares with. Nil when it cannot be one.
+    static func address(_ text: String) -> URL? {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.contains("://") { text = "https://" + text }
+        guard let found = URLComponents(string: text), let scheme = found.scheme?.lowercased(), let host = found.host?.lowercased(),
+              ["https", "http"].contains(scheme), host.contains(".") || host == "localhost" else { return nil }
+        var origin = URLComponents()
+        origin.scheme = scheme
+        origin.host = host
+        if let port = found.port, port != (scheme == "https" ? 443 : 80) { origin.port = port }
+        return origin.url
+    }
+
+    /// The code of a scanned or pasted address, which goes after the #.
+    static func code(_ text: String) -> String? {
+        guard let part = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines))?.fragment, part.hasPrefix("pair=") else { return nil }
+        return String(part.dropFirst(5))
+    }
+
+    func deck() async throws -> Deck { try await get("api/deck") }
+    func detail(_ id: String) async throws -> Detail { try await get("api/cards/\(id)/detail") }
+
+    func act(_ id: String, _ action: Action) async throws {
+        struct Body: Encodable { var option: Int?; var text: String? }
+        let (name, body): (String, Body) = switch action {
+        case .answer(let option): ("answer", Body(option: option))
+        case .reply(let text): ("answer", Body(text: text))
+        case .ask(let text, let option): ("ask", Body(option: option, text: text))
+        case .undo: ("undo", Body())
+        case .later: ("later", Body())
+        case .back: ("back", Body())
+        }
+        // Asking waits for the agent to take the question.
+        _ = try await post("api/cards/\(id)/\(name)", body, timeout: 45)
+    }
+
+    func hear(_ sound: Data, card: String?) async throws -> Heard { try await listen(sound, card, "") }
+    func words(_ sound: Data, card: String?) async throws -> String {
+        let words: Words = try await listen(sound, card, "?partial")
+        return words.text
+    }
+    private func listen<T: Decodable & Sendable>(_ sound: Data, _ card: String?, _ query: String) async throws -> T {
+        try await decode(send(request("api/hear\(card.map { "/\($0)" } ?? "")\(query)", sound, "audio/l16", timeout: 35)))
+    }
+
+    // Signing in
+
+    func accounts() async throws -> [String] { try await get("auth") }
+    /// Both end with a token of this phone.
+    func signIn(code: String, verifier: String, name: String) async throws { try await enter("auth/app", ["code": code, "verifier": verifier, "name": name]) }
+    func pair(code: String, name: String) async throws { try await enter("api/pair", ["code": code, "name": name]) }
+    private func enter(_ path: String, _ body: [String: String]) async throws {
+        let new: Token = try await decode(post(path, body))
+        try Keys.save(new.token, for: origin)
+    }
+    /// Out of this phone even when the server cannot be told.
+    func signOut() async {
+        _ = try? await post("api/signout", [String: String]())
+        Keys.forget(origin)
+    }
+
+    // Requests
+
+    private func request(_ path: String, _ body: Data? = nil, _ type: String = "application/json", timeout: TimeInterval = 12) -> URLRequest {
+        var request = URLRequest(url: URL(string: "\(origin.absoluteString)/\(path)")!, timeoutInterval: timeout)
+        if let token = token() { request.setValue("Device \(token)", forHTTPHeaderField: "Authorization") }
+        guard let body else { return request }
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue(type, forHTTPHeaderField: "Content-Type")
+        // The server only takes changes that say they come from its own address.
+        request.setValue(origin.absoluteString, forHTTPHeaderField: "Origin")
+        return request
+    }
+    private func get<T: Decodable & Sendable>(_ path: String) async throws -> T { try await decode(send(request(path))) }
+    private func post(_ path: String, _ body: some Encodable, timeout: TimeInterval = 12) async throws -> Data {
+        try await send(request(path, JSONEncoder().encode(body), timeout: timeout))
+    }
+
+    private func send(_ request: URLRequest) async throws -> Data {
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(for: request) } catch { throw Self.trouble(error) }
+        if let trouble = Self.trouble(status: (response as? HTTPURLResponse)?.statusCode ?? 0) { throw trouble }
+        return data
+    }
+
+    @concurrent nonisolated private func decode<T: Decodable & Sendable>(_ data: Data) async throws -> T {
+        do { return try JSONDecoder().decode(T.self, from: data) } catch { throw Trouble.stranger }
+    }
+
+    nonisolated static func trouble(_ error: Error) -> Error {
+        guard let error = error as? URLError else { return error }
+        return switch error.code {
+        case .cancelled: CancellationError()
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: Trouble.offline
+        default: Trouble.unreachable
+        }
+    }
+    nonisolated static func trouble(status: Int) -> Trouble? {
+        switch status {
+        case 200..<300: nil
+        case 401: .signIn
+        case 403: .forbidden
+        case 404, 409: .closed
+        case 410: .expired
+        case 421: .stranger
+        // The proxy is up and the deck behind it is not.
+        case 502, 503, 504: .unreachable
+        default: .failed
+        }
+    }
+}

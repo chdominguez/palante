@@ -1,0 +1,23 @@
+name: iOS
+on:
+  pull_request:
+    paths: [apps/ios/**, name.xcconfig, .github/workflows/ios.yml]
+  push:
+    branches: [main]
+    paths: [apps/ios/**, name.xcconfig, .github/workflows/ios.yml]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    # Only on your own machine: set the variable RUNNER, and there the Mac that builds (see apps/ios/scripts/mac.sh).
+    if: vars.RUNNER
+    runs-on: ${{ vars.RUNNER }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - run: apps/ios/scripts/mac.sh test
+      - if: failure()
+        run: tail -60 apps/ios/build/out/*.log

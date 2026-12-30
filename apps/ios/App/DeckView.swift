@@ -1,0 +1,240 @@
+import SwiftUI
+
+struct DeckView: View {
+    let model: DeckModel
+    /// Inside the tutorial, without the way to the settings.
+    var lesson: Lesson?
+    var openSettings: () -> Void = {}
+    @State private var spots = Spots()
+    @Namespace private var zoom
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        @Bindable var model = model
+        GeometryReader { room in
+            ZStack {
+                Color.ink
+                if model.shown == nil { ending(room.safeAreaInsets) }
+                ForEach([model.next, model.shown].compactMap(\.self)) { card in
+                    let top = card.id == model.shown?.id
+                    CardView(card: card, model: model, spots: spots, top: top, head: 72, zoom: zoom)
+                        .safeAreaPadding(room.safeAreaInsets)
+                        .coordinateSpace(.named("card"))
+                        .modifier(Sheet(model: model, top: top))
+                }
+                if let lesson { Ghost(hint: lesson.hint, model: model, spots: spots) }
+            }
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect)
+            .gesture(CardPan(sideways: model.shown.map { spots.scrolling.contains($0.id) } ?? spots.scrolling.contains("end"), handle: pan))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.size = $0.size; spots.origin = $0.origin }
+            .ignoresSafeArea()
+        }
+        .overlay(alignment: .top) { TopBar(model: model, spots: spots, openSettings: lesson == nil ? openSettings : nil).frame(maxWidth: 560) }
+        .overlay(alignment: .top) { ToastView(model: model, spots: spots).frame(maxWidth: 560) }
+        .background(.ink)
+        .sheet(item: $model.composer, onDismiss: model.closeComposer) { ComposerView(model: model, last: $0) }
+        .fullScreenCover(item: $model.details, onDismiss: model.closedDetails) { card in
+            DetailView(card: card, model: model).navigationTransition(.zoom(sourceID: card.id, in: zoom))
+        }
+        .confirmationDialog(asking, isPresented: Binding { model.confirming != nil } set: { if !$0 { model.confirming = nil } }, titleVisibility: .visible) {
+            if let lane = model.confirming { Button(label(lane)) { model.confirming = nil; Task { await model.push(lane) } } }
+        }
+        .onChange(of: calm, initial: true) { model.calm = calm }
+        .task(id: phase) {
+            guard phase == .active else { return model.voice.hush() }
+            await model.refresh()
+            model.voice.resume()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { await model.refresh() }
+            }
+        }
+        .onDisappear { model.voice.hush() }
+    }
+
+    private var asking: String { model.confirming.map { "\(label($0))?" } ?? "" }
+    private func label(_ lane: LaneID) -> String {
+        guard case .option(let i) = lane, let card = model.shown, card.options.indices.contains(i) else { return "" }
+        return card.options[i].label
+    }
+
+    @ViewBuilder private func ending(_ insets: EdgeInsets) -> some View {
+        if model.deck == nil {
+            if let trouble = model.trouble { TroubleView(trouble: trouble, model: model, openSettings: openSettings).safeAreaPadding(insets) }
+            else { ProgressView().controlSize(.large).tint(.muted) }
+        } else {
+            EndView(model: model, spots: spots).safeAreaPadding(insets).offset(model.offset)
+        }
+    }
+
+    private func pan(_ phase: CardPan.Phase) {
+        switch phase {
+        case .began(let vertical, let at):
+            let lane = spots.lane(of: model.shown?.id, at: at)
+            width = lane?.1 ?? 0
+            model.began(vertical: vertical, lane: lane?.0)
+        case .moved(let by): model.moved(by, width: width)
+        case .ended(let cancelled): model.ended(cancelled: cancelled)
+        }
+    }
+    @State private var width: CGFloat = 0
+}
+
+/// Makes a card of the screen while it moves: it lifts, turns a little and shows the next one under it.
+private struct Sheet: ViewModifier {
+    let model: DeckModel
+    let top: Bool
+
+    // One chain for both: a branch would make a new card, and lose its state, when the one below comes up.
+    func body(content: Content) -> some View {
+        let offset = top ? model.offset : .zero
+        let moving = offset != .zero
+        let below = top ? 0 : 1 - model.progress
+        content
+            .overlay { Color.ink.opacity(0.6 * below).allowsHitTesting(false) }
+            .clipShape(.rect(cornerRadius: moving || !top ? 44 : 0))
+            .overlay { RoundedRectangle(cornerRadius: 44).strokeBorder(.line).opacity(moving ? 1 : 0) }
+            .shadow(color: .black.opacity(moving ? 0.35 : 0), radius: 30)
+            .overlay(alignment: offset.height < 0 ? .bottom : .top) { if top { hint } }
+            .scaleEffect(model.calm ? 1 : 1 - 0.08 * below)
+            .rotationEffect(.degrees(offset.width / 40), anchor: .bottom)
+            .offset(offset)
+            .opacity(top ? model.fade : 1)
+            .zIndex(top ? 1 : 0)
+            .allowsHitTesting(top)
+            .accessibilityHidden(!top)
+    }
+
+    /// What letting go would do, in the room the card leaves.
+    @ViewBuilder private var hint: some View {
+        let y = model.offset.height
+        if y != 0, model.offset.width == 0, y < 0 || model.canGoBack {
+            Label(y < 0 ? "Not now" : "Back", systemImage: y < 0 ? "clock" : "arrow.uturn.backward")
+                .font(.body).strong()
+                .foregroundStyle(model.ready ? .ink : .text)
+                .padding(.horizontal, 18).frame(height: 48)
+                .background(model.ready ? Color.text : .raised, in: .capsule)
+                .scaleEffect(model.ready ? 1.05 : 1)
+                .opacity(min(1, abs(y) / 60))
+                .offset(y: y < 0 ? 64 : -64)
+                .animation(.bouncy(duration: 0.2), value: model.ready)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct TopBar: View {
+    let model: DeckModel
+    let spots: Spots
+    let openSettings: (() -> Void)?
+
+    var body: some View {
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                if let deck = model.deck {
+                    HStack(spacing: 8) {
+                        Image(systemName: "rectangle.stack.fill").foregroundStyle(.muted)
+                        Text(deck.cards.count, format: .number).font(.title3).strong().monospacedDigit().contentTransition(.numericText())
+                        if deck.asked > 0 {
+                            HStack(spacing: 4) {
+                                Image(systemName: "hourglass").symbolEffect(.pulse)
+                                Text(deck.asked, format: .number).monospacedDigit()
+                            }
+                            .foregroundStyle(.muted)
+                        }
+                    }
+                    .foregroundStyle(.text)
+                    .pill()
+                    .animation(.snappy, value: deck.cards.count)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Cards")
+                    .accessibilityValue(deck.asked > 0 ? Text("\(deck.cards.count), \(deck.asked) waiting for agents") : Text(verbatim: "\(deck.cards.count)"))
+                    .accessibilityIdentifier("count")
+                }
+                if let notice {
+                    Label(notice, systemImage: "exclamationmark.triangle.fill").lineLimit(1).foregroundStyle(.caution).pill()
+                }
+                Spacer(minLength: 0)
+                if model.deck?.voice == true { VoiceButton(voice: model.voice, short: notice != nil).floating(.voice, in: spots) }
+                if let openSettings { RoundButton(icon: "gearshape.fill", label: "Settings", action: openSettings).accessibilityIdentifier("settings") }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    /// The deck stays readable without the server, so this is only a mark on it.
+    private var notice: String? {
+        guard let deck = model.deck else { return nil }
+        if let trouble = model.trouble { return Say.trouble(trouble) }
+        return deck.error.isEmpty ? nil : String(localized: "No agents")
+    }
+}
+
+private struct VoiceButton: View {
+    let voice: Voice
+    let short: Bool
+    var body: some View {
+        Button(action: voice.toggle) {
+            HStack(spacing: 8) {
+                HStack(spacing: 2.5) {
+                    ForEach([0.5, 0.9, 0.65, 1, 0.55], id: \.self) { share in
+                        Capsule().frame(width: 2.5, height: 6 + 14 * share * (voice.listening ? voice.level : 0.45))
+                    }
+                }
+                .frame(height: 20)
+                .animation(.linear(duration: 0.08), value: voice.level)
+                if !short { Text("Auto voice").lineLimit(1) }
+            }
+            .font(.callout).strong()
+            .foregroundStyle(voice.listening ? .ink : .text)
+            .padding(.horizontal, 16).frame(minHeight: 44)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(voice.listening ? .regular.tint(.text).interactive() : .regular.interactive(), in: .capsule)
+        .accessibilityLabel("Auto voice")
+        .accessibilityAddTraits(voice.listening ? [.isToggle, .isSelected] : .isToggle)
+        .accessibilityIdentifier("voice")
+    }
+}
+
+private struct ToastView: View {
+    let model: DeckModel
+    let spots: Spots
+    var body: some View {
+        if let toast = model.toast {
+            HStack(spacing: 14) {
+                Text(toast.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                if let step = toast.step {
+                    Button { Task { await model.back(step) } } label: {
+                        HStack(spacing: 8) {
+                            // The time left to change your mind.
+                            TimelineView(.animation) { now in
+                                let left = max(0, toast.until.timeIntervalSince(now.date) / (model.deck?.undoSeconds ?? 5))
+                                Circle().trim(from: 0, to: min(1, left)).stroke(style: .init(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)).frame(width: 16, height: 16)
+                            }
+                            Text("Undo")
+                        }
+                        .foregroundStyle(.text).padding(.horizontal, 14).frame(minHeight: 44).background(.ink, in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .floating(.undo, in: spots)
+                    .accessibilityIdentifier("undo")
+                }
+            }
+            .font(.callout).strong().foregroundStyle(.ink)
+            .padding(.leading, 20).padding(.trailing, 7).padding(.vertical, 7).frame(minHeight: 58)
+            .background(.text, in: .capsule)
+            .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
+            .padding(.horizontal, 12).padding(.top, 2)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .id(toast.id)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}
