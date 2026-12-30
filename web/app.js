@@ -12,7 +12,7 @@ let deck
 let trouble = ''
 let current        // id of the card on screen: it stays put while the queue moves behind it
 let shown = ''     // what is drawn, to skip drawing it again
-let last           // last action, for "back"
+let taken = []     // actions that can be taken back, oldest first
 let busy = false   // an action is on its way
 let composer
 const details = new Map()
@@ -91,7 +91,7 @@ function drawCard(card) {
     h('nav.keys', {},
       h('button', { onclick: later }, t.later),
       card.canAsk && h('button', { onclick: () => compose('ask') }, t.ask),
-      h('button', { onclick: back }, t.back)),
+      h('button', { onclick: () => back() }, t.back)),
   )
   detail(card).then(d => drawMedia(media, d), () => {})
   media.addEventListener('keydown', e => { if (e.key === 'Enter') openDetail() })
@@ -104,7 +104,7 @@ function drawCard(card) {
     lane: push,
     ask: target => compose('ask', target.dataset.option),
     up: later,
-    down: back,
+    down: () => back(),
     tap: (target, laneEl) => {
       if (laneEl) return 'other' in laneEl.dataset ? compose('answer') : nudge(laneEl)
       if (!target.closest('nav')) openDetail()
@@ -156,7 +156,7 @@ function drawEnd() {
       deck.later.map(c => h('li.later', {}, h('button', { onclick: () => bring(c.id) }, icon('clock'), h('span', {}, c.question, h('small', {}, c.title))))),
       deck.done.map(c => h('li', {}, icon('check'), h('span', {}, c.answer, h('small', {}, c.title))))),
   )
-  swipes(el, { lane() {}, ask() {}, up() {}, down: back, tap() {} })
+  swipes(el, { lane() {}, ask() {}, up() {}, down: () => back(), tap() {} })
   return el
 }
 
@@ -186,8 +186,9 @@ async function perform(work, exit) {
 async function answer(card, choice, label) {
   const ok = await perform(() => act(card.id, 'answer', choice), 'translateX(100%)')
   if (ok) {
-    last = { id: card.id, action: 'undo', until: Date.now() + deck.undoSeconds * 1000 }
-    toast(label, back)
+    const step = { id: card.id, action: 'undo', until: Date.now() + deck.undoSeconds * 1000 }
+    taken.push(step)
+    toast(label, () => back(step))
   }
   return ok
 }
@@ -204,14 +205,18 @@ function push(el) {
 async function later() {
   const card = cardNow()
   if (!card) return
-  if (await perform(() => act(card.id, 'later'), 'translateY(-100%)')) last = { id: card.id, action: 'back', until: Infinity }
+  if (await perform(() => act(card.id, 'later'), 'translateY(-100%)')) taken.push({ id: card.id, action: 'back', until: Infinity })
 }
 
-async function back() {
-  if (!last || last.until < Date.now()) return
-  const { id, action } = last
-  last = undefined
-  toast()
+/** Takes back one step, or the newest one that still can be. Repeat to go further back. */
+async function back(step) {
+  if (busy) return
+  taken = taken.filter(s => s.until > Date.now())
+  step ??= taken.at(-1)
+  if (!taken.includes(step)) return
+  taken = taken.filter(s => s !== step)
+  const { id, action } = step
+  if (action === 'undo') toast()
   if (await perform(() => act(id, action))) show(id)
 }
 
