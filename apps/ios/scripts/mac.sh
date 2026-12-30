@@ -31,7 +31,9 @@ fi
 until ssh -n -o ConnectTimeout=10 "$MAC_HOST" "mkdir -p Builds; find $LOCK -maxdepth 0 -mmin +60 -exec rmdir {} \; 2>/dev/null; mkdir $LOCK" 2>/dev/null; do
   echo "mac: busy, waiting"; sleep 15
 done
-trap 'ssh -n "$MAC_HOST" "rmdir $LOCK" 2>/dev/null || true; [ -z "${demos:-}" ] || kill $demos 2>/dev/null || true; rm -rf "${keys:-}"' EXIT
+# Cut short, it also ends what is running there, or the lock would open with a build still going.
+trap 'exit 130' INT TERM
+trap '[ -z "${there:-}" ] || ssh -n "$MAC_HOST" "kill -- -\$(cat $DIR/group)" 2>/dev/null || true; ssh -n "$MAC_HOST" "rmdir $LOCK" 2>/dev/null || true; [ -z "${demos:-}" ] || kill $demos 2>/dev/null || true; rm -rf "${keys:-}"' EXIT
 ssh -n "$MAC_HOST" "mkdir -p $DIR/apps/ios"
 rsync -az ../../name.xcconfig "$MAC_HOST:$DIR/"
 rsync -az --delete --exclude /build --exclude /Deck.xcodeproj ./ "$MAC_HOST:$DIR/apps/ios/"
@@ -51,8 +53,10 @@ if [ "$what" = demo ]; then
 fi
 
 code=0
-ssh "${tunnel[@]}" "$MAC_HOST" caffeinate -i bash -s -- "$DIR" "$GEN" "$what" "$short" "$build" "$version" "$SIM" "$@" <<'REMOTE' || code=$?
+there=yes
+ssh "${tunnel[@]}" "$MAC_HOST" caffeinate -i bash -s -- "$DIR" "$GEN" "$what" "$short" "$build" "$version" "$SIM" "$@" <<'REMOTE' &
 set -euo pipefail
+ps -o pgid= $$ | tr -d ' ' > "$HOME/$1/group"
 dir=$1 gen=$2 what=$3 short=$4 build=$5 version=$6 sim=$7; shift 7
 cd "$HOME/$dir/apps/ios"
 rm -rf build/out && mkdir -p build/out
@@ -85,6 +89,9 @@ xcrun xcresulttool export attachments --path build/out/result.xcresult --output-
 grep -E "✘|^/.*error:|\*\* TEST|Test Case.*(failed|passed)|Test run with" build/out/test.log | sort -u | tail -60
 exit $code
 REMOTE
+# In the background, because a signal waits for what is in front.
+wait $! || code=$?
+there=
 rsync -az --exclude '*.xcresult' "$MAC_HOST:$DIR/apps/ios/build/out/" build/out/ || true
 if [ "$code" = 0 ] && [ "$what" = ipa ]; then echo "mac: build/out/Deck.ipa, $version ($short, build $build)"; fi
 exit "$code"
