@@ -1,0 +1,19 @@
+{
+  "origin": "https://box.example.ts.net:8490",
+  "port": 4180,
+  "logins": ["you@example.com"],
+  "owner": "Sam",
+  "language": "en",
+  "undoSeconds": 5,
+  "laterMinutes": 60,
+  "orca": {
+    "command": ["orca"],
+    "exclude": ["coordinator"],
+    "maxAgeDays": 7
+  },
+  "extractor": [
+    "claude", "-p", "--model", "haiku", "--tools", "", "--no-session-persistence",
+    "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
+    "--output-format", "json", "--system-prompt", "{prompt}", "--json-schema", "{schema}"
+  ]
+}
