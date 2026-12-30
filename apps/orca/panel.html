@@ -1,0 +1,113 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; padding: 12px; font: 13px/1.45 var(--orca-font-sans, system-ui); color: var(--orca-foreground); background: var(--orca-background) }
+  main { display: grid; gap: 12px; max-width: 320px }
+  p, ul { margin: 0 }
+  p { overflow-wrap: anywhere }
+  .quiet { color: var(--orca-muted-foreground) }
+  button { font: inherit; font-weight: 500; min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--orca-radius, 6px); color: var(--orca-primary-foreground); background: var(--orca-primary); cursor: pointer }
+  button:hover { opacity: .9 }
+  button:active { opacity: .8 }
+  button:disabled { opacity: .5; cursor: default }
+  button.second { color: var(--orca-secondary-foreground); background: var(--orca-secondary) }
+  button:focus-visible, code:focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 2px }
+  /* Dark on white in every theme: cameras read it best. */
+  svg { display: block; width: 100%; background: #fff; border-radius: var(--orca-radius, 6px) }
+  code { font: 12px/1.45 var(--orca-font-mono, monospace); overflow-wrap: anywhere; user-select: all; border-radius: 2px }
+  ul { padding: 0; list-style: none }
+  li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--orca-border) }
+  li span:first-child { min-width: 0; overflow-wrap: anywhere }
+  li span:last-child { flex: none; font-variant-numeric: tabular-nums }
+</style>
+<main aria-live="polite"></main>
+<script>
+  const t = orca.locale?.startsWith('es') ? {
+    start: 'Iniciar', starting: 'Iniciando…', stopped: 'Palante no está en marcha', connect: 'Conectar un móvil', copy: 'Copiar', copied: 'Copiado',
+    qr: 'Código QR', connected: 'Móvil conectado', retry: 'Reintentar',
+  } : {
+    start: 'Start', starting: 'Starting…', stopped: 'Palante is not running', connect: 'Connect a phone', copy: 'Copy', copied: 'Copied',
+    qr: 'QR code', connected: 'Phone connected', retry: 'Try again',
+  }
+  const main = document.querySelector('main')
+  const make = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props)
+    node.append(...children)
+    return node
+  }
+  const day = time => new Date(time).toLocaleDateString(orca.locale, { day: 'numeric', month: 'short' })
+
+  let server, code, joined = false, timer, drawn
+
+  function qr({ size, path }) {
+    const make = (tag, attributes) => {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
+      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value)
+      return node
+    }
+    const svg = make('svg', { viewBox: `-4 -4 ${size + 8} ${size + 8}`, role: 'img', 'aria-label': t.qr, 'shape-rendering': 'crispEdges' })
+    svg.append(make('path', { d: path }))
+    return svg
+  }
+
+  function draw() {
+    // The same again would drop what is selected or focused.
+    const now = JSON.stringify([server, code, joined])
+    if (drawn === now) return
+    drawn = now
+    const phones = make('ul', {}, ...server.devices.map(d => make('li', {}, make('span', {}, d.name), make('span', { className: 'quiet' }, day(d.since)))))
+    if (!server.running) {
+      const start = make('button', { onclick: () => { start.disabled = true; start.textContent = t.starting; ask('start') } }, t.start)
+      return main.replaceChildren(make('p', {}, t.stopped), start)
+    }
+    if (!code) {
+      return main.replaceChildren(...(joined ? [make('p', { role: 'status' }, t.connected)] : []), make('button', { onclick: pair }, t.connect), phones)
+    }
+    const address = make('code', { tabIndex: 0 }, code.url)
+    const copy = make('button', { className: 'second', onclick: () => {
+      getSelection().selectAllChildren(address)
+      if (document.execCommand('copy')) copy.textContent = t.copied
+    } }, t.copy)
+    main.replaceChildren(qr(code), address, copy, phones)
+  }
+
+  function wrong(error) {
+    code = drawn = undefined
+    main.replaceChildren(
+      make('p', { role: 'alert' }, error.message),
+      make('button', { onclick: () => ask('status') }, t.retry))
+  }
+
+  async function ask(what) {
+    try {
+      const before = server
+      server = await orca.plugin.request(what)
+      if (code && server.devices.some(d => !before.devices.some(b => b.id === d.id))) { code = undefined; joined = true }
+      draw()
+    } catch (error) { wrong(error) }
+  }
+
+  async function pair() {
+    try {
+      code = await orca.plugin.request('pair')
+      joined = false
+      draw()
+      watch()
+    } catch (error) { wrong(error) }
+  }
+
+  /** Only while a code is on screen: until it is used or dies. */
+  function watch() {
+    clearTimeout(timer)
+    if (!code) return
+    timer = setTimeout(async () => {
+      if (Date.now() > code.until) code = undefined
+      await ask('status')
+      watch()
+    }, 2000)
+  }
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !code) ask('status') })
+  ask('status')
+</script>

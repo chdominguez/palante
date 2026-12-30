@@ -19,11 +19,11 @@ You need Node 24, [Orca](https://github.com/stablyai/orca) running your agents, 
 ```bash
 git clone <this repository> palante && cd palante
 mkdir -p ~/.config/palante && cp config.example.json ~/.config/palante/config.json   # then edit it
-node src/cli.ts serve
+node src/cli.ts start
 tailscale serve --bg --https 8490 http://127.0.0.1:4180
 ```
 
-Open the `origin` address on your phone and add it to the home screen. To keep it running, see [`deploy/palante.service`](deploy/palante.service).
+Open the `origin` address on your phone and add it to the home screen. `start` runs it in the background and `status` says whether it is up; to keep it running for good, see [`deploy/palante.service`](deploy/palante.service).
 
 ## Connect a phone
 
@@ -36,6 +36,16 @@ node src/cli.ts pair
 The code works once and for five minutes. The app trades it for a token of its own, kept in the Keychain of the phone, and no login or lasting secret is in the QR. The same screen lists the connected phones and removes them, like `devices` and `remove <id>` in the terminal. A phone cannot let others in. One connected from the terminal stays until it is removed, whatever happens to `logins`.
 
 The phone still has to reach the server: with Tailscale, it needs Tailscale on. A lost phone that is in your tailnet can open the web page too, so take it out of there as well.
+
+## Orca plugin
+
+[`apps/orca`](apps/orca) adds a panel to the sidebar of Orca that starts the server if it is down, shows the QR code and lists the connected phones. It runs the command of the clone it is in, on the machine where Orca runs, so the server stays a program of its own. Orca does not pass `PALANTE_CONFIG` or the `XDG_` folders on, so the config and the state have to be in their usual places. With [Sign-in](#sign-in), the server only starts from its service.
+
+```bash
+orca plugin dev load apps/orca
+```
+
+Orca shows the access it asks for and gives the command that approves it.
 
 ## iPhone and iPad
 

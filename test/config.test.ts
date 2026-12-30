@@ -31,3 +31,10 @@ test('what was saved under the old name still counts', () => {
   assert.equal(configPath(), join(root, 'config/palante/config.json'))
   assert.equal(databasePath(loadConfig().stateDir), join(root, 'state/palante/palante.db'))
 })
+
+test('a config with sign-in does not serve without its secrets', () => {
+  delete process.env.CREDENTIALS_DIRECTORY
+  put('sign-in.json', JSON.stringify({ origin: 'https://deck.example.com', logins: ['github:me'], signIn: { github: { clientId: 'x' } } }))
+  assert.throws(() => loadConfig(join(root, 'sign-in.json')), /github-secret/)
+  assert.deepEqual(loadConfig(join(root, 'sign-in.json'), false).logins, ['github:me'])
+})
