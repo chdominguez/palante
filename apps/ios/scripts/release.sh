@@ -8,5 +8,6 @@ git fetch --quiet --tags origin main
 day=$(date +%Y.%m.%d)
 last=$(git tag --list "v$day.*" --sort=-v:refname | head -1)
 tag=v$day.$(( ${last##*.} + 1 ))
-git tag "$tag" && git push --quiet origin "$tag"
+git tag -m "$tag" "$tag"
+git push --quiet origin "$tag"
 echo "$tag"
