@@ -134,7 +134,7 @@ palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two 
 
 ## Limits
 
-- Orca is the only agent source so far. A source is one small class: see `Source` in [`src/source.ts`](src/source.ts).
+- Orca is the only agent source so far. A source is one small class: see `Source` in [`src/source.ts`](src/source.ts). [T3 Code](docs/t3-code.md) is studied, not built.
 - Questions an agent asks with an on-screen picker are shown, but have to be answered in Orca.
 
 ## Develop
