@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 import playwright, { type Browser, type BrowserContext, type Page } from 'playwright'
 import { createApp } from '../src/server.ts'
+import { SignIn } from '../src/signin.ts'
 import type { Pull } from '../src/pull.ts'
 import { setup } from '../test/helpers.ts'
 
@@ -51,7 +52,7 @@ before(async () => { browser = await playwright[name].launch(name === 'chromium'
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${sound}`],
 } : {}) })
 after(async () => { await browser.close(); world.engine.stop(); app.close(); rmSync(folder, { recursive: true }) })
-beforeEach(async () => {
+const start = async (accounts = false) => {
   await context?.close()
   world?.engine.stop()
   app?.close()
@@ -62,6 +63,7 @@ beforeEach(async () => {
   app = createApp({
     config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 3, laterMinutes: 60, stateDir: '' },
     store: world.store, engine: world.engine, token: 'x', web: join(import.meta.dirname, '../web'), pull: async () => pull, transcribe: async () => saying,
+    signIn: accounts ? new SignIn(world.store, origin, ['github:me'], { github: { id: 'x', secret: 'x' }, google: { id: 'x', secret: 'x' } }) : undefined,
   })
   // Stands in for the proxy. Playwright's own extra headers miss the audio worklet.
   app.prependListener('request', req => { req.headers['tailscale-user-login'] = 'me@example.com' })
@@ -69,7 +71,8 @@ beforeEach(async () => {
   context = await browser.newContext({ ...playwright.devices['iPhone 15'], locale: 'en-US' })
   page = await context.newPage()
   page.on('pageerror', error => { throw error })
-})
+}
+beforeEach(() => start())
 
 async function open(...chats: [string, string][]) {
   for (const [id, text] of chats) { world.host.say(id, text); await world.engine.tick() }
@@ -281,4 +284,13 @@ test('auto voice starts again on the next visit and stops when it is switched of
   saying = 'blue'
   await page.waitForTimeout(3000)
   assert.equal(world.engine.view().cards.length, 1)
+})
+
+test('without a session the page offers the accounts to sign in with', async () => {
+  await start(true)
+  await page.goto(`${origin}/?refused`)
+  await page.getByText('Not allowed').waitFor()
+  assert.equal(await page.getByRole('link', { name: 'Continue with Google' }).getAttribute('href'), '/auth/google')
+  await page.getByRole('link', { name: 'Continue with GitHub' }).waitFor()
+  await shot('signin')
 })

@@ -1,4 +1,4 @@
-import { act, ApiError, getDeck, getDetail, transcribe } from './api.js'
+import { act, ApiError, getDeck, getDetail, signOut, transcribe } from './api.js'
 import { h, icon, prose } from './dom.js'
 import { listen } from './ear.js'
 import { swipes } from './gestures.js'
@@ -26,6 +26,7 @@ async function refresh() {
     deck = await getDeck()
     trouble = deck.error && t.agents
   } catch (error) {
+    if (error.status === 401) return location.reload()
     trouble = error.status === 403 ? t.forbidden : t.offline
   }
   draw()
@@ -165,6 +166,7 @@ function drawEnd() {
     h('ul', {},
       deck.later.map(c => h('li.later', {}, h('button', { onclick: () => bring(c.id) }, icon('clock'), h('span', {}, c.question, h('small', {}, c.title))))),
       deck.done.map(c => h('li', {}, icon('check'), h('span', {}, c.answer, h('small', {}, c.title))))),
+    deck.signOut && h('button.out', { onclick: () => signOut().then(() => location.reload(), () => toast(t.offline)) }, t.signOut),
   )
   swipes(el, { lane() {}, ask() {}, up() {}, down: () => back(), tap() {} })
   return el

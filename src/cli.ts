@@ -7,6 +7,7 @@ import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
 import { Orca } from './orca.ts'
 import { createApp } from './server.ts'
+import { SignIn } from './signin.ts'
 import { Store } from './store.ts'
 import { httpTranscriber } from './voice.ts'
 
@@ -26,6 +27,7 @@ function serve() {
   )
   const app = createApp({
     config, store, engine, token: inboxToken(config.stateDir), web: join(import.meta.dirname, '../web'),
+    signIn: config.signIn && new SignIn(store, config.origin, config.logins, config.signIn),
     transcribe: config.transcriber ? httpTranscriber(config.transcriber, config.language) : undefined,
   })
   // Loopback only: the login header is trusted, so nothing but the local proxy may reach this port.

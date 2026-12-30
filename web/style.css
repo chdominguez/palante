@@ -166,6 +166,14 @@ textarea, textarea:focus-visible { width: 100%; resize: none; border: 0; outline
 .end .later, .end .later .i { color: var(--muted) }
 .end small { display: block; font: 14px var(--mono); color: var(--muted); margin-top: 3px }
 
+.end .out { margin-top: auto; align-self: flex-start; min-height: 44px; color: var(--muted); font-weight: 600 }
+
+#signin { height: 100%; max-width: 520px; margin: 0 auto; padding: 32px 20px calc(var(--b) + 32px); display: flex; flex-direction: column; justify-content: flex-end; gap: 10px }
+#signin h1 { font-size: 46px; letter-spacing: -.035em; margin: 0 0 14px }
+#signin .error { margin: 0 0 6px }
+#signin a { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 0 20px; border-radius: 20px; background: var(--text); color: var(--ink); font-size: 19px; font-weight: 600; text-decoration: none }
+#signin a .i { font-size: 24px }
+
 .tight h1 { font-size: 21px }
 .tight .lane { min-height: 48px; padding-block: 5px }
 .tight .knob { width: 38px; height: 38px }

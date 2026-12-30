@@ -2,13 +2,16 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { PROVIDERS, type Client } from './signin.ts'
 
 export interface Config {
   /** Public address the browser uses. Requests for any other host are refused. */
   origin: string
   port: number
-  /** Tailscale logins that may open the deck. */
+  /** Who may open the deck: Tailscale logins, or `github:name` and `google:address` with `signIn`. */
   logins: string[]
+  /** Accounts elsewhere to sign in with. When it is set, the Tailscale login no longer counts. */
+  signIn?: Record<string, Client>
   /** Name the agents use for you, so a question can say "you" instead. */
   owner: string
   language: 'en' | 'es'
@@ -25,6 +28,16 @@ export interface Config {
 const home = (env: string, fallback: string) => join(process.env[env] || join(homedir(), fallback), 'decklane')
 export const configPath = () => process.env.DECKLANE_CONFIG || join(home('XDG_CONFIG_HOME', '.config'), 'config.json')
 
+/** Secrets come from the service manager, never from the config file. */
+function clients(path: string, raw: unknown): Record<string, Client> {
+  return Object.fromEntries(Object.entries(raw as Record<string, any>).map(([name, value]) => {
+    if (!Object.hasOwn(PROVIDERS, name) || typeof value?.clientId !== 'string') throw new Error(`${path}: "signIn" takes github or google, each with a "clientId"`)
+    const file = join(process.env.CREDENTIALS_DIRECTORY ?? '', `${name}-secret`)
+    if (!process.env.CREDENTIALS_DIRECTORY || !existsSync(file)) throw new Error(`Sign-in with ${name} needs the systemd credential "${name}-secret"`)
+    return [name, { id: value.clientId, secret: readFileSync(file, 'utf8').trim() }]
+  }))
+}
+
 export function loadConfig(path = configPath()): Config {
   if (!existsSync(path)) throw new Error(`No config at ${path}. Copy config.example.json there.`)
   const raw = JSON.parse(readFileSync(path, 'utf8'))
@@ -36,6 +49,7 @@ export function loadConfig(path = configPath()): Config {
     origin: raw.origin,
     port: raw.port ?? 4180,
     logins: raw.logins,
+    signIn: raw.signIn && clients(path, raw.signIn),
     owner: raw.owner ?? '',
     language: raw.language === 'es' ? 'es' : 'en',
     undoSeconds: raw.undoSeconds ?? 5,
