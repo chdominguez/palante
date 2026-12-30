@@ -1,4 +1,4 @@
-import { act, ApiError, confirm, getDeck, getDetail } from './api.js'
+import { act, ApiError, getDeck, getDetail } from './api.js'
 import { h, icon, prose } from './dom.js'
 import { swipes } from './gestures.js'
 import { age, lang, t } from './strings.js'
@@ -120,7 +120,7 @@ function lane(label, { option, risky, star, other, ask } = {}) {
     h('span.fill'),
     h('span.knob', {}, icon(other ? 'pencil-simple' : 'caret-double-right')),
     h('span.label', {}, label),
-    risky && icon('scan-smiley', t.risky),
+    risky && icon('warning', t.risky),
     star && h('span.star', {}, icon('star-fill', t.recommended)),
     ask && h('span.side', {}, icon('chat-circle-dots-fill')))
 }
@@ -174,7 +174,7 @@ async function perform(work, exit) {
     }
     return true
   } catch (error) {
-    toast(error instanceof ApiError ? (error.status === 409 ? t.closed : t.failed) : error.name === 'NotAllowedError' ? t.faceFailed : t.offline)
+    toast(error instanceof ApiError ? (error.status === 409 ? t.closed : t.failed) : t.offline)
   } finally {
     busy = false
     shown = ''
@@ -184,14 +184,8 @@ async function perform(work, exit) {
 }
 
 async function answer(card, choice, label) {
-  const ok = await perform(async () => {
-    const reply = await act(card.id, 'answer', choice)
-    if (!reply.passkey) return
-    document.body.classList.add('face')
-    try { await confirm(reply.passkey) } finally { document.body.classList.remove('face') }
-    label = ''
-  }, 'translateX(100%)')
-  if (ok && label) {
+  const ok = await perform(() => act(card.id, 'answer', choice), 'translateX(100%)')
+  if (ok) {
     last = { id: card.id, action: 'undo', until: Date.now() + deck.undoSeconds * 1000 }
     toast(label, back)
   }

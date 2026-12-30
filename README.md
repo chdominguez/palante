@@ -7,7 +7,7 @@ Your coding agents stop and wait for you. Decklane reads what each one needs, tu
 - **Swipe up**: not now. **Swipe down**: back.
 - **Tap**: the full message, checks and diff.
 
-Answers that merge, deploy, publish, pay, delete or reach other people need the whole push plus your passkey (Face ID, Touch ID or PIN). Every other answer can be undone for a few seconds.
+Every answer can be undone for a few seconds. Lanes that merge, deploy, publish, pay, delete or reach other people carry a mark and need the whole push, so a careless swipe does not send them.
 
 Free, open source and self-hosted. Runs on Node with no runtime dependencies and no build step.
 
@@ -28,7 +28,7 @@ Open the `origin` address on your phone and add it to the home screen. To keep i
 
 | Key | Meaning |
 |---|---|
-| `origin` | The exact address you open. Passkeys belong to it. |
+| `origin` | The exact address you open. |
 | `logins` | Tailscale logins that may open the deck. |
 | `owner` | Name your agents use for you, so questions can say "you". |
 | `language` | `en` or `es`, for the messages your agents get. The screen follows the browser. |
@@ -55,8 +55,8 @@ decklane ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two
 - Before an answer goes out, Decklane checks that the agent has not said anything new. An old yes never approves a new question.
 - Risk is marked by the model and by a word list in code. The model cannot clear a mark.
 - The token for scripts can post questions and read their answers. It cannot answer.
-- Programs running as your user can talk to your agents directly. The passkey protects the phone side, not your shell account.
-- The first risky answer creates the passkey. `decklane passkey reset` removes it.
+- Programs running as your user can talk to your agents directly.
+- Whoever opens the deck with an allowed login can answer everything. There is no second check.
 
 ## Limits
 

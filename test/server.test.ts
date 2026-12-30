@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -27,12 +26,6 @@ function call(method: string, path: string, headers: Record<string, string>, bod
   })
 }
 
-async function riskyCard(id: string) {
-  host.say(id, 'Q: Ship it? | !Ship | Wait')
-  await engine.tick()
-  return engine.view().cards.find(c => c.session === id)!.id
-}
-
 test('only the owner opens the deck', async () => {
   const status = async (headers: Record<string, string>, method = 'GET', path = '/api/deck') => (await call(method, path, headers, method === 'POST' ? {} : undefined)).status
   assert.equal(await status(owner), 200)
@@ -58,49 +51,8 @@ test('a program can post a question and read its answer, nothing else', async ()
 })
 
 test('the deck does not leak paths or sessions', async () => {
-  await riskyCard('leak')
+  host.say('leak', 'Q: Ship it? | !Ship | Wait')
+  await engine.tick()
   const { json } = await call('GET', '/api/deck', owner)
   for (const card of json.cards) for (const key of ['path', 'session', 'hash', 'text']) assert.ok(!(key in card), key)
-})
-
-test('a risky answer needs a passkey signature for that answer', async () => {
-  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const sha = (data: Buffer | string) => createHash('sha256').update(data).digest()
-  const credential = Buffer.from('credential-one')
-  const b64 = (data: Buffer) => data.toString('base64url')
-  const respond = (type: string, challenge: string, { flags = 5, at = origin, key = privateKey, rp = 'deck.example.com' } = {}) => {
-    const clientData = Buffer.from(JSON.stringify({ type, challenge, origin: at }))
-    const length = Buffer.alloc(2); length.writeUInt16BE(credential.length)
-    const authData = Buffer.concat([sha(rp), Buffer.from([flags]), Buffer.alloc(4),
-      ...(type === 'webauthn.create' ? [Buffer.alloc(16), length, credential] : [])])
-    return {
-      challenge, id: b64(credential), clientData: b64(clientData), authData: b64(authData),
-      key: b64(publicKey.export({ format: 'der', type: 'spki' })),
-      signature: b64(sign('sha256', Buffer.concat([authData, sha(clientData)]), key)),
-    }
-  }
-  const send = (body: unknown) => call('POST', '/api/passkey', owner, body)
-  const challengeFor = async (id: string) => (await call('POST', `/api/cards/${id}/answer`, owner, { option: 0 })).json.passkey
-
-  const first = await riskyCard('one')
-  let passkey = await challengeFor(first)
-  assert.equal(passkey.id, null)
-  assert.equal(host.sent.length, 0)
-  assert.equal((await send(respond('webauthn.create', passkey.challenge))).json.state, 'answered')
-  assert.equal(host.sent.length, 1)
-
-  const second = await riskyCard('two')
-  const other = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey
-  for (const bad of [{ flags: 1 }, { at: 'https://evil.example' }, { key: other }, { rp: 'evil.example' }]) {
-    passkey = await challengeFor(second)
-    assert.equal(passkey.id, b64(credential))
-    assert.equal((await send(respond('webauthn.get', passkey.challenge, bad))).status, 403, JSON.stringify(Object.keys(bad)))
-  }
-  assert.equal((await send(respond('webauthn.get', 'made-up'))).status, 403)
-  assert.equal(host.sent.length, 1)
-  passkey = await challengeFor(second)
-  const good = respond('webauthn.get', passkey.challenge)
-  assert.equal((await send(good)).json.state, 'answered')
-  assert.equal((await send(good)).status, 403, 'a challenge works once')
-  assert.equal(host.sent.length, 2)
 })

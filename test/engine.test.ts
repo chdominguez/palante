@@ -27,9 +27,9 @@ test('an answer goes out after the undo window, once', async () => {
   host.say('a', 'Q: Red or blue? | Red | Blue')
   await engine.tick()
   const { id } = engine.view().cards[0]!
-  await engine.answer(id, { option: 1 }, false)
+  engine.answer(id, { option: 1 })
   assert.equal(host.sent.length, 0)
-  await assert.rejects(engine.answer(id, { option: 0 }, false), Conflict)
+  assert.throws(() => engine.answer(id, { option: 0 }), Conflict)
   await wait(90)
   assert.deepEqual(host.sent.map(s => s.text), ['Answer to "Red or blue?": Blue'])
   assert.equal(store.get(id)!.state, 'answered')
@@ -44,10 +44,10 @@ test('undo keeps the answer from going out, and a second answer keeps its own wi
   host.say('a', 'Q: Red or blue? | Red | Blue')
   await engine.tick()
   const { id } = engine.view().cards[0]!
-  await engine.answer(id, { option: 0 }, false)
+  engine.answer(id, { option: 0 })
   await wait(30)
   engine.undo(id)
-  await engine.answer(id, { option: 1 }, false)
+  engine.answer(id, { option: 1 })
   await wait(35)
   assert.equal(host.sent.length, 0)
   await wait(50)
@@ -55,14 +55,17 @@ test('undo keeps the answer from going out, and a second answer keeps its own wi
   assert.throws(() => engine.undo(id), Conflict)
 })
 
-test('risky answers need approval, also in free text', async () => {
+test('a risky answer can be undone too', async () => {
   const { host, engine } = setup()
   host.say('a', 'Q: Ship it? | !Ship | Wait')
   await engine.tick()
   const { id } = engine.view().cards[0]!
-  await assert.rejects(engine.answer(id, { option: 0 }, false), /passkey/)
-  await assert.rejects(engine.answer(id, { text: 'yes, merge it' }, false), /passkey/)
-  await engine.answer(id, { option: 0 }, true)
+  engine.answer(id, { option: 0 })
+  engine.undo(id)
+  await wait(90)
+  assert.equal(host.sent.length, 0)
+  engine.answer(id, { option: 0 })
+  await wait(90)
   assert.equal(host.sent.length, 1)
 })
 
@@ -72,7 +75,8 @@ test('an old yes does not approve a new question', async () => {
   await engine.tick()
   const { id } = engine.view().cards[0]!
   host.say('a', 'Q: Delete the original? | !Delete | Keep')
-  await engine.answer(id, { option: 0 }, true)
+  engine.answer(id, { option: 0 })
+  await wait(90)
   assert.equal(host.sent.length, 0)
   assert.equal(engine.view().cards[0]!.error, 'changed')
   await engine.tick()
@@ -96,7 +100,7 @@ test('asking sends the card away until the agent replies', async () => {
   assert.equal(card!.id, id)
   assert.equal(card!.question, 'Merge it?', 'the decision survives a reply that does not repeat it')
   assert.deepEqual(card!.thread, [{ q: 'Why did CI fail?', a: 'A flaky test.' }])
-  await engine.answer(id, { option: 1 }, false)
+  engine.answer(id, { option: 1 })
   await wait(90)
   assert.equal(host.sent.length, 2)
 })
@@ -133,7 +137,7 @@ test('a failed send puts the card back', async () => {
   await engine.tick()
   const { id } = engine.view().cards[0]!
   host.read = async () => { throw new Error('down') }
-  await engine.answer(id, { option: 0 }, false)
+  engine.answer(id, { option: 0 })
   await wait(90)
   assert.equal(engine.view().cards[0]!.error, 'failed')
 })
@@ -142,7 +146,7 @@ test('a held answer survives a restart', async () => {
   const { host, engine, make } = setup()
   host.say('a', 'Q: Red or blue? | Red')
   await engine.tick()
-  await engine.answer(engine.view().cards[0]!.id, { option: 0 }, false)
+  engine.answer(engine.view().cards[0]!.id, { option: 0 })
   engine.stop()
   await wait(80)
   assert.equal(host.sent.length, 0)
@@ -158,7 +162,7 @@ test('an on-screen question is shown but not answered from here', async () => {
   await engine.tick()
   const [card] = engine.view().cards
   assert.deepEqual([card!.question, card!.picker], ['Which colour?', true])
-  await assert.rejects(engine.answer(card!.id, { text: 'Green' }, false), Conflict)
+  assert.throws(() => engine.answer(card!.id, { text: 'Green' }), Conflict)
 })
 
 test('an extractor that fails is not retried on every tick', async () => {

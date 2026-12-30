@@ -150,30 +150,15 @@ test('tapping opens the code and never answers', async () => {
   await title('Merge the parser?')
 })
 
-test('a risky lane asks for the passkey, and only that sends it', { skip: name !== 'chromium' }, async () => {
+test('a risky lane needs the whole push and nothing else', async () => {
   await open(MERGE)
-  const cdp = await context.newCDPSession(page)
-  await cdp.send('WebAuthn.enable')
-  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: false },
-  })
   await drag('.lane', 240, 0)
   await page.waitForTimeout(300)
-  assert.equal(world.engine.view().cards.length, 1, 'a risky lane needs the whole push')
-  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: true })
+  assert.equal(world.engine.view().cards.length, 1)
   await drag('.lane', 340, 0)
   await title('All clear')
+  await page.getByRole('button', { name: 'Undo' }).waitFor()
   assert.equal(await sent(1), 'Answer to "Merge the parser?": Merge #42')
-  world.host.say('parser', 'Merged.\nQ: Deploy it? | !Deploy | Wait')
-  await world.engine.tick()
-  await title('Deploy it?')
-  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false })
-  await drag('.lane', 340, 0)
-  await page.getByText('Not confirmed').waitFor()
-  assert.equal(world.host.sent.length, 1)
-  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: true })
-  await drag('.lane', 340, 0)
-  assert.equal(await sent(2), 'Answer to "Deploy it?": Deploy')
 })
 
 test('a real finger moves the lane instead of scrolling', { skip: name !== 'chromium' }, async () => {

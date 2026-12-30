@@ -11,8 +11,7 @@ import { Store } from './store.ts'
 
 const HELP = `decklane serve
 decklane ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
-             [--why <text>] [--blocks <text>] [--title <text>] [--text <text>] [--pr <n>] [--no-wait]
-decklane passkey reset`
+             [--why <text>] [--blocks <text>] [--title <text>] [--text <text>] [--pr <n>] [--no-wait]`
 
 function serve() {
   const config = loadConfig()
@@ -71,12 +70,7 @@ const [command, ...args] = process.argv.slice(2)
 try {
   if (command === 'serve') serve()
   else if (command === 'ask') await ask(args)
-  else if (command === 'passkey' && args[0] === 'reset') {
-    const store = new Store(join(loadConfig().stateDir, 'decklane.db'))
-    store.forget('passkey')
-    store.close()
-    console.log('Passkey removed. The next risky answer enrols a new one.')
-  } else {
+  else {
     console.log(HELP)
     process.exitCode = command === undefined || command === '--help' ? 0 : 1
   }
