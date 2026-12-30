@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { digest, secret } from './devices.ts'
 import type { Store } from './store.ts'
 
 export interface Client { id: string; secret: string }
@@ -35,8 +35,6 @@ const MINUTES = 600
 /** Address scheme that gets a browser back to the phone app. The app knows the same one. */
 const APP = 'agentdeck'
 
-const secret = () => randomBytes(32).toString('base64url')
-const digest = (text: string) => createHash('sha256').update(text).digest('base64url')
 const cookie = (name: string, value: string, seconds: number) => `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`
 const read = (header: string | undefined, name: string) =>
   header?.split(/;\s*/).find(part => part.startsWith(`${name}=`))?.slice(name.length + 1)
@@ -96,12 +94,12 @@ export class SignIn {
     return { location: `${APP}://signed-in?code=${pass}` }
   }
 
-  /** The phone app trades its code for a session cookie, once. */
+  /** Whose code this is, once and only for the app that holds the secret. The server gives it a device token. */
   redeem(code: unknown, verifier: unknown): string | null {
     if (typeof code !== 'string' || typeof verifier !== 'string') return null
     const key = digest(code), found = this.#codes.get(key)
     this.#codes.delete(key)
-    return found && found.until > Date.now() && digest(verifier) === found.app ? this.#open(found.login) : null
+    return found && found.until > Date.now() && digest(verifier) === found.app ? found.login : null
   }
 
   #open(login: string) {
@@ -130,10 +128,10 @@ export class SignIn {
     return names(account).map(n => `${name}:${n}`.toLowerCase()).find(n => this.#logins.has(n)) ?? null
   }
 
-  /** Read on every request, so taking a login out of the config ends its sessions. */
-  signedIn(header: string | undefined): boolean {
+  /** The login of a session. Read on every request, so taking a login out of the config ends its sessions. */
+  signedIn(header: string | undefined): string {
     const session = this.#store.read<{ login: string; until: number }>(this.#key(header))
-    return !!session && session.until > Date.now() && this.#logins.has(session.login)
+    return session && session.until > Date.now() && this.#logins.has(session.login) ? session.login : ''
   }
 
   end(header: string | undefined) { this.#store.forget(this.#key(header)) }

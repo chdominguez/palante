@@ -13,6 +13,18 @@ export function h(tag, props = {}, ...children) {
 }
 
 const SVG = 'http://www.w3.org/2000/svg'
+/** A QR code from its size and the path of its dark modules, with the light margin readers need. */
+export function qr({ size, path }, label) {
+  const svg = document.createElementNS(SVG, 'svg'), dark = document.createElementNS(SVG, 'path')
+  svg.setAttribute('class', 'qr')
+  svg.setAttribute('viewBox', `-4 -4 ${size + 8} ${size + 8}`)
+  svg.setAttribute('role', 'img')
+  svg.setAttribute('aria-label', label)
+  dark.setAttribute('d', path)
+  svg.append(dark)
+  return svg
+}
+
 export function icon(name, label) {
   const svg = document.createElementNS(SVG, 'svg')
   svg.setAttribute('class', 'i')

@@ -25,6 +25,18 @@ tailscale serve --bg --https 8490 http://127.0.0.1:4180
 
 Open the `origin` address on your phone and add it to the home screen. To keep it running, see [`deploy/decklane.service`](deploy/decklane.service).
 
+## Connect a phone
+
+The phone button on the deck shows a QR code and its address, and so does the terminal:
+
+```bash
+node src/cli.ts pair
+```
+
+The code works once and for five minutes. The app trades it for a token of its own, kept in the Keychain of the phone, and no login or lasting secret is in the QR. The same screen lists the connected phones and removes them, like `devices` and `remove <id>` in the terminal. A phone cannot let others in.
+
+The phone still has to reach the server: with Tailscale, it needs Tailscale on. A lost phone that is in your tailnet can open the web page too, so take it out of there as well.
+
 ## Config
 
 | Key | Meaning |

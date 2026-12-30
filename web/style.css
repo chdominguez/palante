@@ -146,6 +146,21 @@ a.pr { min-height: 44px }
 .x { width: 44px; height: 44px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; font-size: 20px; flex: none }
 .sheet > .x { position: absolute; right: 14px; top: calc(var(--t) + 10px); z-index: 1 }
 
+.phone { pointer-events: auto; padding: 0 12px; font-size: 20px; margin-left: 8px }
+#top > .phone:not(.voice + .phone) { margin-left: auto }
+.sheet h1 { font-size: 28px; letter-spacing: -.02em; line-height: 1.15; padding: 0 76px 0 20px }
+.offer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: center; padding: 24px 20px; min-height: 408px; align-content: center }
+.qr { width: min(300px, 100%); border-radius: 20px; background: #fff; fill: #000; display: block; shape-rendering: crispEdges }
+.address { display: flex; align-items: center; gap: 8px; width: min(300px, 100%); background: var(--card); border-radius: 16px; padding: 4px 4px 4px 14px }
+.address code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px var(--mono); color: var(--muted) }
+.address button, .devices button { min-height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 16px; flex: none }
+.offer .in { display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 700 } .offer .in .i { color: var(--accent) }
+.fresh { min-height: 52px; padding: 0 22px; border-radius: 18px; background: var(--raised); font-weight: 600 }
+.devices { padding: 0 20px; display: grid; gap: 4px }
+.devices li { display: flex; align-items: center; gap: 14px; min-height: 60px; border-top: 1px solid var(--raised); font-weight: 600 }
+.devices li > .i { color: var(--muted); font-size: 22px } .devices li > span { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.devices small { display: block; font: 13px var(--mono); color: var(--muted); margin-top: 2px } .devices button { color: var(--red) }
+
 .composer { position: fixed; inset: 0; z-index: 5; background: #0a0b0cb0; display: grid; align-items: end; padding-bottom: var(--keyboard, 0); animation: enter .15s }
 .box { background: var(--raised); border-radius: 28px 28px 0 0; padding: 14px 16px calc(var(--b) + 16px); width: 100%; max-width: 520px; margin: 0 auto; display: grid; gap: 12px }
 .head { display: flex; gap: 10px; align-items: center; color: var(--muted); font-weight: 600 }

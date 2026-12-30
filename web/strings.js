@@ -5,6 +5,7 @@ const en = {
   screen: 'Answer it on its own screen', blocks: x => `Blocks ${x}`, files: n => `${n} files`, asked: 'Asked',
   cards: 'Cards', waiting: 'Waiting for agents', risky: 'Push all the way', recommended: 'Recommended', details: 'Details',
   signIn: x => `Continue with ${x}`, signOut: 'Sign out', voice: 'Auto voice', noMic: 'No microphone', deaf: 'Can\'t hear you',
+  phones: 'Connect a phone', qr: 'QR code', copy: 'Copy', copied: 'Copied', fresh: 'New code', remove: 'Remove', connected: 'Connected',
   minutes: n => `${n} min`, hours: (h, m) => (m ? `${h} h ${m} min` : `${h} h`), days: n => `${n} d`,
 }
 const es = {
@@ -14,6 +15,7 @@ const es = {
   screen: 'Se contesta en su pantalla', blocks: x => `Bloquea ${x}`, files: n => `${n} archivos`, asked: 'Preguntado',
   cards: 'Tarjetas', waiting: 'Esperando a los agentes', risky: 'Hasta el final', recommended: 'Recomendada', details: 'Detalles',
   signIn: x => `Continuar con ${x}`, signOut: 'Cerrar sesión', voice: 'Voz auto', noMic: 'Sin micrófono', deaf: 'No te oigo',
+  phones: 'Conectar un móvil', qr: 'Código QR', copy: 'Copiar', copied: 'Copiado', fresh: 'Código nuevo', remove: 'Quitar', connected: 'Conectado',
   minutes: en.minutes, hours: en.hours, days: en.days,
 }
 export const lang = navigator.language.startsWith('es') ? 'es' : 'en'

@@ -3,6 +3,7 @@ import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { NAME } from '../src/name.ts'
 import { createApp } from '../src/server.ts'
 import { setup } from './helpers.ts'
 
@@ -36,6 +37,7 @@ test('only the owner opens the deck', async () => {
   assert.equal(await status({ ...owner, 'content-type': 'text/plain' }, 'POST', '/api/cards/x/later'), 415)
   assert.equal(await status({ ...owner }, 'GET', '/../package.json'), 404)
   assert.equal(await status({ ...owner }, 'GET', '/'), 200)
+  assert.equal((await call('GET', '/app.webmanifest', owner)).json.name, NAME)
 })
 
 test('a program can post a question and read its answer, nothing else', async () => {
