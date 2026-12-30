@@ -19,6 +19,8 @@ import XCTest
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func lane(_ name: String) -> XCUIElement { any("lane-\(name)") }
     private func drag(_ element: XCUIElement, _ dx: CGFloat, _ dy: CGFloat, from: CGVector = .init(dx: 0.1, dy: 0.5)) {
+        // The distances are those of a phone. A lane of an iPad is longer, and so is its push.
+        let dx = dx * max(1, element.frame.width / 362)
         let start = element.coordinate(withNormalizedOffset: from)
         start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: dy)), withVelocity: 700, thenHoldForDuration: 0.05)
     }
