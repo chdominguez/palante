@@ -13,4 +13,10 @@ async function call(path, body) {
 
 export const getDeck = () => call('deck')
 export const getDetail = id => call(`cards/${id}/detail`)
+/** Sends a phrase and gets back its words and what they ask of the card. */
+export async function transcribe(pcm, card = '', partial = false) {
+  const response = await fetch(`/api/hear/${card}${partial ? '?partial' : ''}`, { method: 'POST', body: pcm, headers: { 'content-type': 'audio/l16' } })
+  if (!response.ok) throw new ApiError(response.status, 'hear')
+  return response.json()
+}
 export const act = (id, action, body = {}) => call(`cards/${id}/${action}`, body)

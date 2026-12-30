@@ -46,8 +46,10 @@ export interface Card extends Decision {
 const RISKY = /\b(merg\w*|deploy\w*|releas\w*|publish\w*|ship|send|email|pay|buy|purchase|spend|charge|delet\w*|remov\w*|drop|wipe|revoke|sign|force.push|fusion\w*|mergea\w*|despl[ei]\w*|public\w*|lanz\w*|env[ií]\w*|mand\w*|pag\w*|compr\w*|gast\w*|cobr\w*|borr\w*|elimin\w*|quit\w*|firm\w*)\b/iu
 const HOLDS_BACK = /^(no|not|don'?t|do not|never|wait|hold|keep|leave|skip|cancel|esper\w*|dej\w*|manten\w*|nunca|cancel\w*)\b/iu
 
+/** An option that leaves things as they are: "Wait", "No fusionar". */
+export const holdsBack = (label: string) => HOLDS_BACK.test(label.trim())
 /** Code has the last word on risk: a model may add the mark but never clear it. */
-export const isRisky = (label: string, marked = false) => marked || (RISKY.test(label) && !HOLDS_BACK.test(label.trim()))
+export const isRisky = (label: string, marked = false) => marked || (RISKY.test(label) && !holdsBack(label))
 
 const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''

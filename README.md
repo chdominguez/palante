@@ -6,6 +6,7 @@ Your coding agents stop and wait for you. Decklane reads what each one needs, tu
 - **Pull a lane left**: ask the agent about it. The card leaves and comes back with the reply.
 - **Swipe up**: not now. **Swipe down**: back.
 - **Tap**: the full message, checks and diff.
+- **Auto voice**: say it instead. It listens and writes down what you say while the deck is on screen.
 
 Every answer can be undone for a few seconds. Lanes that merge, deploy, publish, pay, delete or reach other people carry a mark and need the whole push, so a careless swipe does not send them.
 
@@ -36,8 +37,29 @@ Open the `origin` address on your phone and add it to the home screen. To keep i
 | `orca.exclude` | Workspace names or session ids to leave out. |
 | `orca.maxAgeDays` | Chats quiet for longer are left out. |
 | `extractor` | Command that finds the decision in a message. |
+| `transcriber` | Address of a speech server. Without it there is no auto voice. |
 
 **Extractor.** Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Decklane only finds plain questions near the end of a message.
+
+## Auto voice
+
+| Say | It does |
+|---|---|
+| A lane, or "the second one" | Answers with it |
+| "Not now", "Undo", "Back" | The same as the swipes |
+| "Ask why CI failed twice" | Asks the agent |
+| "Answer use the green one" | Answers with your words |
+| Anything else | Stays on the card as a draft. "Send it" or a push sends it, "Clear it" drops it |
+
+English and Spanish both work. A phrase answers only when most of it is about one lane, so talk in the room stays a draft. A bare "yes" never picks a lane with a mark: say what it does.
+
+Sound goes to the server in `transcriber`, which can be any with the OpenAI transcription endpoint, and is not stored. The one in this repository runs on the CPU and needs [uv](https://docs.astral.sh/uv/), about 1.5 GB of memory and 800 MB of disk:
+
+```bash
+uv run --script deploy/transcribe.py
+```
+
+To keep it running, see [`deploy/decklane-voice.service`](deploy/decklane-voice.service). The microphone closes when you leave the page. Safari asks for it on every visit until you choose Allow in the settings of the website.
 
 ## Questions from scripts
 
@@ -56,6 +78,7 @@ decklane ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two
 - Risk is marked by the model and by a word list in code. The model cannot clear a mark.
 - The token for scripts can post questions and read their answers. It cannot answer.
 - Programs running as your user can talk to your agents directly.
+- Auto voice does not know who is speaking. Its answers have the same undo as the rest.
 - Whoever opens the deck with an allowed login can answer everything. There is no second check.
 
 ## Limits

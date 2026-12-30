@@ -7,6 +7,7 @@ import type { Config } from './config.ts'
 import { Conflict, type Engine } from './engine.ts'
 import { readPull, type Pull } from './pull.ts'
 import type { Store } from './store.ts'
+import { hear, type Transcriber } from './voice.ts'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -36,16 +37,21 @@ class HttpError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status }
 }
 
-async function readBody(req: IncomingMessage): Promise<any> {
-  if (!req.headers['content-type']?.startsWith('application/json')) throw new HttpError(415, 'Send JSON')
+async function readBytes(req: IncomingMessage, type: string, max: number): Promise<Buffer> {
+  if (!req.headers['content-type']?.startsWith(type)) throw new HttpError(415, `Send ${type}`)
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
-    if ((size += chunk.length) > 128 << 10) throw new HttpError(413, 'Too large')
+    if ((size += chunk.length) > max) throw new HttpError(413, 'Too large')
     chunks.push(chunk)
   }
+  return Buffer.concat(chunks)
+}
+
+async function readBody(req: IncomingMessage): Promise<any> {
+  const text = (await readBytes(req, 'application/json', 128 << 10)).toString('utf8')
   try {
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+    const body = JSON.parse(text || '{}')
     if (body && typeof body === 'object') return body
   } catch {}
   throw new HttpError(400, 'Bad JSON')
@@ -59,9 +65,10 @@ const publicCard = ({ hash, path, text, session, ...card }: Card) => ({ ...card,
 export interface Deps {
   config: Config; store: Store; engine: Engine; token: string; web: string
   pull?: (path: string, number: number) => Promise<Pull>
+  transcribe?: Transcriber
 }
 
-export function createApp({ config, store, engine, token, web, pull = readPull }: Deps): Server {
+export function createApp({ config, store, engine, token, web, pull = readPull, transcribe }: Deps): Server {
   const files = loadFiles(web)
   const host = new URL(config.origin).host
   const logins = new Set(config.logins.map(l => l.toLowerCase()))
@@ -112,12 +119,21 @@ export function createApp({ config, store, engine, token, web, pull = readPull }
       return {
         ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
         done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
-        undoSeconds: config.undoSeconds,
+        undoSeconds: config.undoSeconds, voice: !!transcribe,
       }
     }
     if (route === 'GET cards/:id/detail') {
       const card = find(id)
       return { text: card.text, pull: await pullOf(card) }
+    }
+
+    if (route === 'POST hear' || route === 'POST hear/:id') {
+      if (!transcribe) throw new HttpError(404, 'No transcriber')
+      const card = id ? find(id) : undefined
+      const sound = await readBytes(req, 'audio/l16', 1 << 20)
+      // While a phrase is still being said, only its words so far are wanted.
+      if (req.url!.endsWith('?partial')) return { text: await transcribe(sound) }
+      return hear(sound, transcribe, config.language, card?.options, card?.recommended)
     }
 
     if (req.method !== 'POST' || group !== 'cards' || !id) throw new HttpError(404, 'Not found')
