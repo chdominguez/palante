@@ -1,0 +1,73 @@
+export interface Option { label: string; risky: boolean }
+export interface Exchange { q: string; a?: string }
+/** What a message leaves for the owner to decide. */
+export interface Decision {
+  question: string
+  why: string
+  options: Option[]
+  recommended: number
+  blocks: string
+  /** Pull request the decision is about, 0 for none. */
+  pr: number
+}
+
+/**
+ * open: in the queue. held: answered, can be undone. sending: on its way to the agent.
+ * asked: waiting for the agent to reply. answered and gone are final.
+ */
+export type State = 'open' | 'held' | 'sending' | 'asked' | 'answered' | 'gone'
+
+export interface Card extends Decision {
+  id: string
+  /** Agent chat that gets the answer. Empty when the asker polls for it. */
+  session: string
+  /** Hash of the message the card came from. */
+  hash: string
+  title: string
+  repo: string
+  branch: string
+  path: string
+  since: number
+  text: string
+  state: State
+  /** The agent asked with an on-screen picker, which only its own app can answer. */
+  picker: boolean
+  /** The agent is in a turn, so the question may be about to change. */
+  busy: boolean
+  laterUntil: number
+  thread: Exchange[]
+  answer: string
+  /** When a held answer goes out. */
+  releaseAt: number
+  error: '' | 'failed' | 'changed'
+  updatedAt: number
+}
+
+const RISKY = /\b(merg\w*|deploy\w*|releas\w*|publish\w*|ship|send|email|pay|buy|purchase|spend|charge|delet\w*|remov\w*|drop|wipe|revoke|sign|force.push|fusion\w*|mergea\w*|despl[ei]\w*|public\w*|lanz\w*|env[ií]\w*|mand\w*|pag\w*|compr\w*|gast\w*|cobr\w*|borr\w*|elimin\w*|quit\w*|firm\w*)\b/iu
+const HOLDS_BACK = /^(no|not|don'?t|do not|never|wait|hold|keep|leave|skip|cancel|esper\w*|dej\w*|manten\w*|nunca|cancel\w*)\b/iu
+
+/** Code has the last word on risk: a model may add the mark but never clear it. */
+export const isRisky = (label: string, marked = false) => marked || (RISKY.test(label) && !HOLDS_BACK.test(label.trim()))
+
+const clean = (value: unknown, max: number) =>
+  typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''
+
+/** Validates a decision that came from a model or over HTTP. Null when there is nothing to decide. */
+export function toDecision(raw: any): Decision | null {
+  let question = clean(raw?.question, 160)
+  if (!question) return null
+  if (question.startsWith('¿') && !question.includes('?')) question += '?'
+  const options = (Array.isArray(raw.options) ? raw.options : [])
+    .map((o: any) => ({ label: clean(o?.label, 60), risky: isRisky(clean(o?.label, 60), o?.risky === true) }))
+    .filter((o: Option) => o.label)
+    .slice(0, 4)
+  const recommended = Number.isInteger(raw.recommended) && options[raw.recommended] ? raw.recommended : -1
+  const pr = Number.isInteger(raw.pr) && raw.pr > 0 ? raw.pr : 0
+  return { question, why: clean(raw.why, 120), options, recommended, blocks: clean(raw.blocks, 40), pr }
+}
+
+/** Order of the queue: replies first, then what blocks work, then the oldest. */
+export const byUrgency = (a: Card, b: Card) =>
+  Number(b.thread.length > 0) - Number(a.thread.length > 0) ||
+  Number(!!b.blocks) - Number(!!a.blocks) ||
+  a.since - b.since

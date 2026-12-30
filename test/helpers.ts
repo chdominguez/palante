@@ -1,0 +1,58 @@
+import type { Context, Extraction } from '../src/extract.ts'
+import { Engine, type EngineOptions } from '../src/engine.ts'
+import type { Agent, AgentHost, Entry, Place } from '../src/orca.ts'
+import { Store } from '../src/store.ts'
+
+/** An agent host in memory: chats are arrays, and sending appends the owner's message. */
+export class FakeHost implements AgentHost {
+  chats = new Map<string, { agent: Agent; entries: Entry[] }>()
+  sent: { id: string; text: string }[] = []
+  broken = false
+
+  say(id: string, text: string, state: Agent['state'] = 'done') {
+    const chat = this.chats.get(id) ?? {
+      agent: { id, title: id, repo: 'sample', worktree: `w-${id}`, state, updatedAt: 0 }, entries: [],
+    }
+    chat.entries.push({ kind: 'message', role: 'assistant', text })
+    chat.agent = { ...chat.agent, state, updatedAt: Math.max(Date.now() - 60_000, chat.agent.updatedAt + 1) }
+    this.chats.set(id, chat)
+  }
+  state(id: string, state: Agent['state']) { this.chats.get(id)!.agent.state = state }
+  async agents() {
+    if (this.broken) throw new Error('down')
+    return [...this.chats.values()].map(c => ({ ...c.agent }))
+  }
+  async places() {
+    return new Map<string, Place>([...this.chats.keys()].map(id => [`w-${id}`, { path: '/tmp', branch: `fix/${id}`, repo: 'sample', name: id, pr: 0 }]))
+  }
+  async read(id: string) { return [...this.chats.get(id)!.entries] }
+  async send(id: string, text: string) {
+    if (this.broken) throw new Error('down')
+    this.sent.push({ id, text })
+    const chat = this.chats.get(id)!
+    chat.entries.push({ kind: 'message', role: 'user', text })
+    chat.agent.state = 'working'
+  }
+}
+
+/** Reads "Q: question | *option | !risky option": enough to stand in for a model. */
+export async function fakeExtract({ message, asked }: Context): Promise<Extraction> {
+  const [question, ...labels] = (message.match(/Q: (.*)/)?.[1] ?? '').split(' | ')
+  const options = labels.map(l => ({ label: l.replace(/^[*!]+/, ''), risky: l.includes('!') }))
+  return {
+    decision: question ? {
+      question, options, recommended: labels.findIndex(l => l.startsWith('*')), why: '', blocks: '', pr: Number(message.match(/PR (\d+)/)?.[1] ?? 0),
+    } : null,
+    reply: asked ? message.split('\n')[0]! : '',
+  }
+}
+
+export function setup(options: Partial<EngineOptions> = {}, extract = fakeExtract) {
+  const store = new Store(':memory:')
+  const host = new FakeHost()
+  const make = () => new Engine(store, host, extract, {
+    exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0, ...options,
+  })
+  return { store, host, engine: make(), make }
+}
+export const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
