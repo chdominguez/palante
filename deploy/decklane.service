@@ -1,0 +1,19 @@
+# Copy to ~/.config/systemd/user/, set the path to your clone, then:
+#   systemctl --user daemon-reload && systemctl --user enable --now decklane
+#   loginctl enable-linger
+[Unit]
+Description=Decklane
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/env node %h/decklane/src/cli.ts serve
+# The agents' CLI, gh and node must be on this path.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+MemoryMax=2G
+
+[Install]
+WantedBy=default.target

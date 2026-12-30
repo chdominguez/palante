@@ -1,0 +1,26 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    # Set the repository variable RUNNER to use your own machine.
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    # Keep the version equal to the one in package.json.
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run e2e
+        env: { BROWSER: chromium, HOME: /root }
+      - run: npm run e2e
+        env: { BROWSER: webkit, HOME: /root }
