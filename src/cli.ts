@@ -8,6 +8,7 @@ import { commandExtractor, plainExtractor } from './extract.ts'
 import { Orca } from './orca.ts'
 import { createApp } from './server.ts'
 import { Store } from './store.ts'
+import { httpTranscriber } from './voice.ts'
 
 const HELP = `decklane serve
 decklane ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
@@ -23,7 +24,10 @@ function serve() {
     config.extractor ? commandExtractor(config.extractor, config.owner) : plainExtractor,
     { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes },
   )
-  const app = createApp({ config, store, engine, token: inboxToken(config.stateDir), web: join(import.meta.dirname, '../web') })
+  const app = createApp({
+    config, store, engine, token: inboxToken(config.stateDir), web: join(import.meta.dirname, '../web'),
+    transcribe: config.transcriber ? httpTranscriber(config.transcriber, config.language) : undefined,
+  })
   // Loopback only: the login header is trusted, so nothing but the local proxy may reach this port.
   app.listen(config.port, '127.0.0.1', () => console.log(`decklane on 127.0.0.1:${config.port}, open ${config.origin}`))
   engine.tick()

@@ -1,5 +1,6 @@
-import { act, ApiError, getDeck, getDetail } from './api.js'
+import { act, ApiError, getDeck, getDetail, transcribe } from './api.js'
 import { h, icon, prose } from './dom.js'
+import { listen } from './ear.js'
 import { swipes } from './gestures.js'
 import { age, lang, t } from './strings.js'
 
@@ -15,6 +16,7 @@ let shown = ''     // what is drawn, to skip drawing it again
 let taken = []     // actions that can be taken back, oldest first
 let busy = false   // an action is on its way
 let composer
+let draft          // words that were heard and wait to be sent: { id, text, at }
 const details = new Map()
 
 // Data
@@ -49,6 +51,7 @@ function draw() {
     deck ? h('.pill.count', {}, icon('cards-three', t.cards), String(deck.cards.length),
       deck.asked > 0 && h('span.asked', {}, icon('hourglass-medium', t.waiting), String(deck.asked))) : '',
     trouble ? h('.pill.trouble', { role: 'status' }, icon('warning'), trouble) : '',
+    deck?.voice ? voiceButton : '',
   )
   if (!deck || busy || composer || stage.querySelector('.drag')) return
   if (!cardNow()) current = deck.cards[0]?.id
@@ -58,11 +61,18 @@ function draw() {
   shown = key
   const el = card ? drawCard(card) : drawEnd()
   stage.replaceChildren(el)
-  // The lanes have to be on screen, so the text around them gives way first.
-  const body = el.querySelector('.body')
-  for (const level of ['tight', 'tighter']) if (body?.offsetTop + body?.offsetHeight > el.offsetHeight) el.classList.add(level)
+  drawSaid()
   const next = deck.cards.find(c => c.id !== current)
   if (next) detail(next).catch(() => {})
+}
+
+/** The lanes have to be on screen, so the text around them gives way first. */
+function fitCard() {
+  const el = stage.firstElementChild
+  const body = el?.querySelector('.body')
+  if (!body) return
+  el.classList.remove('tight', 'tighter')
+  for (const level of ['tight', 'tighter']) if (body.offsetTop + body.offsetHeight > el.offsetHeight) el.classList.add(level)
 }
 
 const meta = (name, text, cls = '') => text && h(`span${cls}`, {}, icon(name), h('span', {}, text))
@@ -102,11 +112,11 @@ function drawCard(card) {
   })
   swipes(el, {
     lane: push,
-    ask: target => compose('ask', target.dataset.option),
+    ask: target => 'other' in target.dataset && draftNow() ? ask(draftNow()) : compose('ask', target.dataset.option),
     up: later,
     down: () => back(),
     tap: (target, laneEl) => {
-      if (laneEl) return 'other' in laneEl.dataset ? compose('answer') : nudge(laneEl)
+      if (laneEl) return 'other' in laneEl.dataset ? compose('answer', undefined, draftNow()) : nudge(laneEl)
       if (!target.closest('nav')) openDetail()
     },
   })
@@ -196,8 +206,10 @@ async function answer(card, choice, label) {
 function push(el) {
   const card = cardNow()
   if (!card || busy) return
-  if ('other' in el.dataset) return compose('answer')
+  const own = 'other' in el.dataset
+  if (own && !draftNow()) return compose('answer')
   el.classList.add('sent')
+  if (own) return answer(card, { text: draft.text }, draft.text)
   const option = Number(el.dataset.option)
   answer(card, { option }, card.options[option].label)
 }
@@ -207,6 +219,8 @@ async function later() {
   if (!card) return
   if (await perform(() => act(card.id, 'later'), 'translateY(-100%)')) taken.push({ id: card.id, action: 'back', until: Infinity })
 }
+
+const ask = (text, option) => perform(() => act(current, 'ask', { text, option }), 'translateX(-100%)')
 
 /** Takes back one step, or the newest one that still can be. Repeat to go further back. */
 async function back(step) {
@@ -237,11 +251,11 @@ function toast(text, undo) {
 
 // Your own words
 
-function compose(mode, option) {
+function compose(mode, option, text = '') {
   const card = cardNow()
   if (!card || composer) return
   const about = option === undefined ? undefined : card.options[option]?.label
-  const input = h('textarea', { rows: 3, 'aria-label': mode === 'ask' ? t.ask : t.other, enterkeyhint: 'enter' })
+  const input = h('textarea', { rows: 3, 'aria-label': mode === 'ask' ? t.ask : t.other, enterkeyhint: 'enter' }, text)
   const send = lane(t.send)
   const close = () => { composer?.remove(); composer = undefined; shown = ''; draw() }
   const submit = async () => {
@@ -250,7 +264,7 @@ function compose(mode, option) {
     input.blur()
     send.classList.add('sent')
     const done = mode === 'ask'
-      ? await perform(() => act(card.id, 'ask', { text, option: about === undefined ? undefined : Number(option) }), 'translateX(-100%)')
+      ? await ask(text, about === undefined ? undefined : Number(option))
       : await answer(card, { text }, text)
     if (done) close()
     else send.classList.remove('sent')
@@ -264,6 +278,10 @@ function compose(mode, option) {
     if (e.key === 'Escape') close()
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
   })
+  composer.hear = heard => {
+    if (heard.do === 'send') return submit()
+    input.value = heard.do === 'clear' ? '' : `${input.value} ${heard.text}`.trim()
+  }
   send.addEventListener('click', e => { if (e.detail === 0) submit() })
   swipes(composer.firstElementChild, {
     lane: submit, ask() {}, up() {}, down: close,
@@ -271,6 +289,107 @@ function compose(mode, option) {
   })
   document.body.append(composer)
   input.focus()
+}
+
+// Auto voice: always listening while the deck is on screen
+
+const voiceButton = h('button.pill.voice', { 'aria-pressed': 'false', onclick: () => { wanted(!mic); mic ? hush() : hark() } }, icon('waveform'), h('span', {}, t.voice))
+let mic            // closes the microphone; undefined when it is off
+let phrase         // what is being said now: { card, text }
+let lock, unlock   // keeps the screen on, until nobody has spoken for a while
+
+const wanted = on => on === undefined ? localStorage.voice === 'on' : on ? localStorage.voice = 'on' : localStorage.removeItem('voice')
+const draftNow = () => (draft?.id === current ? draft.text : '')
+
+function drawSaid() {
+  voiceButton.setAttribute('aria-pressed', String(!!mic))
+  const el = stage.querySelector('.lane[data-other]')
+  if (!el) return fitCard()
+  const live = phrase?.card?.id === current ? phrase.text : ''
+  const text = live || draftNow()
+  el.classList.toggle('said', !!text)
+  el.querySelector('.label').textContent = text || t.other
+  el.querySelector('.knob').replaceChildren(icon(mic || text ? 'microphone' : 'pencil-simple'))
+  fitCard()
+}
+
+async function hark() {
+  if (mic) return
+  let close
+  let gone = false
+  mic = () => { gone = true; close?.() }
+  const mine = mic
+  drawSaid()
+  try {
+    close = await listen(onSound, () => { hush(); if (!document.hidden) hark() })
+    if (gone) close()
+    else stayAwake()
+  } catch {
+    if (mic === mine) { wanted(false); hush(); toast(t.noMic) }
+  }
+}
+
+function hush() {
+  mic?.()
+  mic = phrase = undefined
+  voiceButton.style.removeProperty('--level')
+  clearTimeout(unlock)
+  lock?.then(l => l?.release())
+  lock = undefined
+  drawSaid()
+}
+
+function stayAwake() {
+  lock ??= navigator.wakeLock?.request('screen').catch(() => {})
+  clearTimeout(unlock)
+  unlock = setTimeout(() => { lock?.then(l => l?.release()); lock = undefined }, 300_000)
+}
+
+function onSound(event, phrases) {
+  voiceButton.style.setProperty('--level', Math.min(1, phrases.level * 8).toFixed(2))
+  if (event === 'start') {
+    phrase = { card: cardNow(), text: '', asked: Date.now() }
+    stayAwake()
+  } else if (event === 'end') {
+    const said = phrase
+    phrase = undefined
+    transcribe(phrases.pcm, said.card?.id).then(heard => obey(heard, said.card), () => toast(t.deaf)).finally(drawSaid)
+  } else if (phrase && !phrase.waiting && Date.now() - phrase.asked > 700) {
+    // The words so far, to show them while they are said.
+    const said = phrase
+    said.waiting = true
+    transcribe(phrases.pcm, said.card?.id, true).then(({ text }) => { said.text = text }, () => {}).finally(() => {
+      said.waiting = false
+      said.asked = Date.now()
+      if (said === phrase) drawSaid()
+    })
+  }
+}
+
+/** Does what a phrase says. It belongs to the card that was on screen when it began. */
+async function obey(heard, card) {
+  while (busy) await new Promise(resolve => setTimeout(resolve, 50))
+  if (heard.do === 'nothing') return
+  if (composer) return composer.hear(heard)
+  if (heard.do === 'back') return back()
+  if (!card || JSON.stringify(cardNow()?.options) !== JSON.stringify(card.options) || current !== card.id) return
+  document.querySelector('dialog')?.close()
+  const own = stage.querySelector('.lane[data-other]')
+  if (heard.do === 'later') return later()
+  if (heard.do === 'clear') draft = undefined
+  if (!own) return
+  if (heard.do === 'send' && draftNow()) return push(own)
+  if (heard.do === 'ask' && card.canAsk) return ask(heard.text)
+  if (heard.do === 'reply') { own.classList.add('sent'); return answer(card, { text: heard.text }, heard.text) }
+  if (heard.do === 'answer') {
+    own.classList.add('said')
+    own.querySelector('.label').textContent = heard.text
+    return push(stage.querySelector(`.lane[data-option="${heard.option}"]`))
+  }
+  if (heard.do !== 'draft' && heard.do !== 'ask') return
+  // A pause to think does not start again.
+  const more = draftNow() && Date.now() - draft.at < 8000
+  draft = { id: card.id, text: more ? `${draft.text} ${heard.text}` : heard.text, at: Date.now() }
 }
 
 async function openDetail() {
@@ -308,5 +427,11 @@ view?.addEventListener('resize', fit)
 view?.addEventListener('scroll', fit)
 
 setInterval(() => { if (!document.hidden && !busy) refresh() }, 3000)
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return hush()
+  refresh()
+  if (wanted()) hark()
+})
 refresh()
+// Only where the browser will not ask again: a question on every visit would be worse than a tap.
+if (wanted()) navigator.permissions?.query({ name: 'microphone' }).then(p => { if (p.state === 'granted') hark() }, () => {})

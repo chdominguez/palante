@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 import playwright, { type Browser, type BrowserContext, type Page } from 'playwright'
@@ -19,6 +21,22 @@ const pull: Pull = {
   ] }],
 }
 
+/** What the browser's fake microphone hears: a quiet room with a hum of 0.6 s every 2.5 s. `saying` is what it means. */
+const folder = mkdtempSync(join(tmpdir(), 'decklane-'))
+const sound = join(folder, 'mic.wav')
+let saying = ''
+{
+  const rate = 48_000, size = rate * 2.5, data = Buffer.alloc(44 + size * 2)
+  data.write('RIFF', 0); data.writeUInt32LE(36 + size * 2, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16)
+  data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22); data.writeUInt32LE(rate, 24); data.writeUInt32LE(rate * 2, 28)
+  data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(size * 2, 40)
+  for (let i = rate; i < rate * 1.6; i++) {
+    const at = i / rate
+    data.writeInt16LE(9000 * Math.sin(1100 * at) * (0.6 + 0.4 * Math.sin(30 * at)) + 5000 * Math.sin(3300 * at), 44 + i * 2)
+  }
+  writeFileSync(sound, data)
+}
+
 let browser: Browser, context: BrowserContext, page: Page
 let world: ReturnType<typeof setup>, app: ReturnType<typeof createApp>, origin: string
 
@@ -29,21 +47,26 @@ const freePort = () => new Promise<number>(resolve => {
   })
 })
 
-before(async () => { browser = await playwright[name].launch() })
-after(async () => { await browser.close(); world.engine.stop(); app.close() })
+before(async () => { browser = await playwright[name].launch(name === 'chromium' ? {
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${sound}`],
+} : {}) })
+after(async () => { await browser.close(); world.engine.stop(); app.close(); rmSync(folder, { recursive: true }) })
 beforeEach(async () => {
   await context?.close()
   world?.engine.stop()
   app?.close()
+  saying = ''
   const port = await freePort()
   origin = `http://localhost:${port}`
   world = setup({ undoSeconds: 3 })
   app = createApp({
     config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 3, laterMinutes: 60, stateDir: '' },
-    store: world.store, engine: world.engine, token: 'x', web: join(import.meta.dirname, '../web'), pull: async () => pull,
+    store: world.store, engine: world.engine, token: 'x', web: join(import.meta.dirname, '../web'), pull: async () => pull, transcribe: async () => saying,
   })
+  // Stands in for the proxy. Playwright's own extra headers miss the audio worklet.
+  app.prependListener('request', req => { req.headers['tailscale-user-login'] = 'me@example.com' })
   await new Promise<void>(resolve => app.listen(port, '127.0.0.1', resolve))
-  context = await browser.newContext({ ...playwright.devices['iPhone 15'], locale: 'en-US', extraHTTPHeaders: { 'tailscale-user-login': 'me@example.com' } })
+  context = await browser.newContext({ ...playwright.devices['iPhone 15'], locale: 'en-US' })
   page = await context.newPage()
   page.on('pageerror', error => { throw error })
 })
@@ -198,4 +221,63 @@ test('a real finger moves the lane instead of scrolling', { skip: name !== 'chro
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await title('All clear')
   assert.equal(await sent(1), 'Answer to "Red or blue?": Red')
+})
+
+const voice = { skip: name !== 'chromium' && 'only Chromium has a fake microphone' }
+const pill = () => page.getByRole('button', { name: 'Auto voice' })
+
+test('auto voice hears a lane, undoes it and puts a card off', voice, async () => {
+  await open(COLOUR, MERGE)
+  await pill().click()
+  saying = 'The second one, blue.'
+  await title('Merge the parser?')
+  await shot('voice-answer')
+  saying = 'Undo'
+  await title('Red or blue?')
+  saying = 'Not now'
+  await title('Merge the parser?')
+  saying = ''
+  await page.waitForTimeout(3300)
+  assert.equal(world.host.sent.length, 0)
+  assert.equal(world.engine.view().later.length, 1)
+})
+
+test('what matches no lane waits on the card until it is sent', voice, async () => {
+  await open(MERGE)
+  await pill().click()
+  saying = 'Yes'
+  await page.locator('.said', { hasText: 'Yes' }).waitFor()
+  saying = ''
+  await page.waitForTimeout(3000)
+  assert.equal(world.engine.view().cards.length, 1, 'a bare yes does not merge')
+  saying = 'when the docs are done'
+  await page.locator('.said', { hasText: 'when the docs are done' }).waitFor()
+  await shot('voice-draft')
+  saying = 'Send it'
+  await title('All clear')
+  assert.match(await sent(1), /^Answer to "Merge the parser\?": .*when the docs are done$/)
+})
+
+test('a question said aloud goes to the agent', voice, async () => {
+  await open(MERGE)
+  await pill().click()
+  saying = 'Ask why CI failed twice'
+  await title('All clear')
+  assert.match(await sent(1), /why CI failed twice/)
+})
+
+test('auto voice starts again on the next visit and stops when it is switched off', voice, async () => {
+  await context.grantPermissions(['microphone'], { origin })
+  await open(COLOUR)
+  await pill().click()
+  await page.locator('.voice[aria-pressed=true]').waitFor()
+  await page.reload()
+  await page.locator('.voice[aria-pressed=true]').waitFor()
+  await pill().click()
+  await page.reload()
+  await title('Red or blue?')
+  await page.locator('.voice[aria-pressed=false]').waitFor()
+  saying = 'blue'
+  await page.waitForTimeout(3000)
+  assert.equal(world.engine.view().cards.length, 1)
 })

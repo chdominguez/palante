@@ -15,5 +15,6 @@
     "claude", "-p", "--model", "haiku", "--tools", "", "--no-session-persistence",
     "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
     "--output-format", "json", "--system-prompt", "{prompt}", "--json-schema", "{schema}"
-  ]
+  ],
+  "transcriber": "http://127.0.0.1:4182/v1/audio/transcriptions"
 }

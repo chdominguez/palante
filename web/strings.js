@@ -4,6 +4,7 @@ const en = {
   failed: 'Not sent', changed: 'The agent said more', closed: 'No longer open',
   screen: 'Answer it on its own screen', blocks: x => `Blocks ${x}`, files: n => `${n} files`, asked: 'Asked',
   cards: 'Cards', waiting: 'Waiting for agents', risky: 'Push all the way', recommended: 'Recommended', details: 'Details',
+  voice: 'Auto voice', noMic: 'No microphone', deaf: 'Can\'t hear you',
   minutes: n => `${n} min`, hours: (h, m) => (m ? `${h} h ${m} min` : `${h} h`), days: n => `${n} d`,
 }
 const es = {
@@ -12,6 +13,7 @@ const es = {
   failed: 'No enviado', changed: 'El agente ha dicho algo más', closed: 'Ya no está abierta',
   screen: 'Se contesta en su pantalla', blocks: x => `Bloquea ${x}`, files: n => `${n} archivos`, asked: 'Preguntado',
   cards: 'Tarjetas', waiting: 'Esperando a los agentes', risky: 'Hasta el final', recommended: 'Recomendada', details: 'Detalles',
+  voice: 'Voz auto', noMic: 'Sin micrófono', deaf: 'No te oigo',
   minutes: en.minutes, hours: en.hours, days: en.days,
 }
 export const lang = navigator.language.startsWith('es') ? 'es' : 'en'

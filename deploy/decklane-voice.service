@@ -1,0 +1,17 @@
+# Copy to ~/.config/systemd/user/, set the path to your clone, then:
+#   systemctl --user daemon-reload && systemctl --user enable --now decklane-voice
+[Unit]
+Description=Decklane speech to text
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/env uv run --script %h/decklane/deploy/transcribe.py
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+MemoryMax=3G
+
+[Install]
+WantedBy=default.target
