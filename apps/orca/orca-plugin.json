@@ -9,6 +9,8 @@
   "pluginApi": 1,
   "main": "worker.mjs",
   "contributes": {
-    "panels": [{ "id": "phones", "title": "Palante", "icon": "layers", "entry": "panel.html" }]
-  }
+    "panels": [{ "id": "phones", "title": "Palante", "icon": "layers", "entry": "panel.html" }],
+    "settings": [{ "key": "address", "title": "Palante address", "type": "string", "default": "", "placeholder": "https://" }]
+  },
+  "capabilities": [{ "kind": "settings:own" }]
 }

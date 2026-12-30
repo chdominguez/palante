@@ -12,7 +12,11 @@
   button:active { opacity: .8 }
   button:disabled { opacity: .5; cursor: default }
   button.second { color: var(--orca-secondary-foreground); background: var(--orca-secondary) }
-  button:focus-visible, code:focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 2px }
+  form, label { display: grid; gap: 8px }
+  form { gap: 12px }
+  input { font: inherit; width: 100%; min-height: 32px; padding: 0 10px; color: inherit; background: none; border: 1px solid var(--orca-input); border-radius: var(--orca-radius, 6px) }
+  input::placeholder { color: var(--orca-muted-foreground) }
+  button:focus-visible, input:focus-visible, code:focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 2px }
   /* Dark on white in every theme: cameras read it best. */
   svg { display: block; width: 100%; background: #fff; border-radius: var(--orca-radius, 6px) }
   code { font: 12px/1.45 var(--orca-font-mono, monospace); overflow-wrap: anywhere; user-select: all; border-radius: 2px }
@@ -25,10 +29,10 @@
 <script>
   const t = orca.locale?.startsWith('es') ? {
     start: 'Iniciar', starting: 'Iniciando…', stopped: 'Palante no está en marcha', connect: 'Conectar un móvil', copy: 'Copiar', copied: 'Copiado',
-    qr: 'Código QR', connected: 'Móvil conectado', retry: 'Reintentar',
+    qr: 'Código QR', connected: 'Móvil conectado', retry: 'Reintentar', address: 'Dirección de Palante', save: 'Conectar', insecure: 'Tiene que empezar por https://',
   } : {
     start: 'Start', starting: 'Starting…', stopped: 'Palante is not running', connect: 'Connect a phone', copy: 'Copy', copied: 'Copied',
-    qr: 'QR code', connected: 'Phone connected', retry: 'Try again',
+    qr: 'QR code', connected: 'Phone connected', retry: 'Try again', address: 'Palante address', save: 'Connect', insecure: 'Must start with https://',
   }
   const main = document.querySelector('main')
   const make = (tag, props = {}, ...children) => {
@@ -72,29 +76,36 @@
     main.replaceChildren(qr(code), address, copy, phones)
   }
 
-  function wrong(error) {
-    code = drawn = undefined
-    main.replaceChildren(
-      make('p', { role: 'alert' }, error.message),
-      make('button', { onclick: () => ask('status') }, t.retry))
+  /** What went wrong, and the address when another one may solve it. */
+  function wrong({ problem, insecure, address }) {
+    const now = JSON.stringify([problem, insecure, address])
+    code = undefined
+    if (drawn === now) return
+    drawn = now
+    const alert = problem || insecure ? [make('p', { role: 'alert' }, insecure ? t.insecure : problem)] : []
+    if (address === undefined) return main.replaceChildren(...alert, make('button', { onclick: () => ask('status') }, t.retry))
+    const field = make('input', { type: 'url', value: address, placeholder: 'https://', required: true, spellcheck: false })
+    main.replaceChildren(...alert, make('form', { noValidate: true, onsubmit: event => { event.preventDefault(); drawn = undefined; field.value.trim() ? ask('address', field.value.trim()) : ask('status') } },
+      make('label', {}, t.address, field), make('button', {}, t.save)))
   }
 
-  async function ask(what) {
-    try {
-      const before = server
-      server = await orca.plugin.request(what)
-      if (code && server.devices.some(d => !before.devices.some(b => b.id === d.id))) { code = undefined; joined = true }
-      draw()
-    } catch (error) { wrong(error) }
+  const request = (what, input) => orca.plugin.request(what, input).catch(error => ({ problem: error.message }))
+
+  async function ask(what, input) {
+    const reply = await request(what, input), before = server
+    if (!reply.devices) return code && Date.now() < code.until ? undefined : wrong(reply)
+    server = reply
+    if (code && server.devices.some(d => !before.devices.some(b => b.id === d.id))) { code = undefined; joined = true }
+    draw()
   }
 
   async function pair() {
-    try {
-      code = await orca.plugin.request('pair')
-      joined = false
-      draw()
-      watch()
-    } catch (error) { wrong(error) }
+    const reply = await request('pair')
+    if (!reply.url) return wrong(reply)
+    code = reply
+    joined = false
+    draw()
+    watch()
   }
 
   /** Only while a code is on screen: until it is used or dies. */
