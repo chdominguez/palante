@@ -1,0 +1,119 @@
+import Foundation
+import Testing
+@testable import Deck
+
+/// Answers requests without a network.
+nonisolated final class Stub: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var reply: (URLRequest, Data) throws -> (Int, String) = { _, _ in (200, "{}") }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        var body = Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var part = [UInt8](repeating: 0, count: 4096)
+            while case let n = stream.read(&part, maxLength: part.count), n > 0 { body.append(contentsOf: part[..<n]) }
+        }
+        do {
+            let (status, text) = try Stub.reply(request, body)
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(text.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+}
+
+@Suite(.serialized) struct ServerTests {
+    let server: Server = {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Stub.self]
+        return Server(URL(string: "https://deck.example.com:8490")!, session: URLSession(configuration: config)) { "tok" }
+    }()
+
+    @Test func addressesBecomeOrigins() {
+        #expect(Server.address("Deck.Example.com:8490/")?.absoluteString == "https://deck.example.com:8490")
+        #expect(Server.address(" https://deck.example.com:443/x?y ")?.absoluteString == "https://deck.example.com")
+        #expect(Server.address("http://localhost:4190")?.absoluteString == "http://localhost:4190")
+        for wrong in ["", "deck", "ftp://a.example", "https://", "hello there"] { #expect(Server.address(wrong) == nil, "\(wrong)") }
+    }
+
+    @Test func anAddressCanCarryACode() {
+        let scanned = " https://deck.example.com:8490/#pair=aB-_9 \n"
+        #expect(Server.address(scanned)?.absoluteString == "https://deck.example.com:8490")
+        #expect(Server.code(scanned) == "aB-_9")
+        #expect(Server.code("https://deck.example.com:8490/") == nil)
+        #expect(Server.code("https://deck.example.com/#other") == nil)
+    }
+
+    @Test func aCodeBecomesATokenInTheKeychain() async throws {
+        defer { Keys.forget(server.origin) }
+        Stub.reply = { request, body in
+            #expect(request.url!.path() == "/api/pair")
+            let sent = try JSONDecoder().decode([String: String].self, from: body)
+            #expect(sent == ["code": "c1", "name": "iPhone"])
+            return (200, #"{"token":"t1"}"#)
+        }
+        try await server.pair(code: "c1", name: "iPhone")
+        #expect(Keys.read(server.origin) == "t1")
+        #expect(Keys.read(URL(string: "https://other.example.com")!) == nil)
+        Stub.reply = { _, _ in throw URLError(.cannotFindHost) }
+        await server.signOut()
+        #expect(Keys.read(server.origin) == nil, "gone from the phone even if the server cannot be told")
+    }
+
+    @Test func everyRequestCarriesTheToken() async throws {
+        Stub.reply = { request, _ in
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Device tok")
+            return (200, "{}")
+        }
+        try await server.act("a", .undo)
+    }
+
+    @Test func readsWhatTheServerSends() async throws {
+        Stub.reply = { request, _ in
+            #expect(request.url?.absoluteString == "https://deck.example.com:8490/api/deck")
+            return (200, #"{"asked":1,"error":"","cards":[{"id":"a","title":"parser","repo":"sample","branch":"x","since":1798653733164,"picker":false,"question":"Merge?","why":"","options":[{"label":"Merge","risky":true}],"recommended":0,"blocks":"","pr":42,"state":"open","busy":false,"laterUntil":0,"thread":[{"q":"why?","a":"because"}],"answer":"","releaseAt":0,"error":"changed","updatedAt":1,"canAsk":true}],"later":[],"done":[{"id":"b","answer":"Red","title":"t"}],"undoSeconds":5,"voice":true,"signOut":false}"#)
+        }
+        let deck = try await server.deck()
+        #expect(deck.cards[0].options == [Option(label: "Merge", risky: true)])
+        #expect(deck.cards[0].thread == [Exchange(q: "why?", a: "because")])
+        #expect(deck.voice && deck.asked == 1 && deck.done.count == 1)
+    }
+
+    @Test func answersCarryTheOriginTheServerAsksFor() async throws {
+        nonisolated(unsafe) var seen: [(String, String?, String)] = []
+        Stub.reply = { request, body in seen.append((request.url!.path(), request.value(forHTTPHeaderField: "Origin"), String(decoding: body, as: UTF8.self))); return (200, "{}") }
+        try await server.act("a", .answer(option: 2))
+        try await server.act("a", .reply("green"))
+        try await server.act("a", .ask("why?", option: nil))
+        try await server.act("a", .undo)
+        #expect(seen.map(\.0) == ["/api/cards/a/answer", "/api/cards/a/answer", "/api/cards/a/ask", "/api/cards/a/undo"])
+        #expect(seen.allSatisfy { $0.1 == "https://deck.example.com:8490" })
+        #expect(seen.map(\.2) == [#"{"option":2}"#, #"{"text":"green"}"#, #"{"text":"why?"}"#, "{}"])
+    }
+
+    @Test func soundGoesWithItsCard() async throws {
+        Stub.reply = { request, body in
+            #expect(request.value(forHTTPHeaderField: "Content-Type") == "audio/l16")
+            #expect(body.count == 4)
+            return request.url!.query() == "partial" ? (200, #"{"text":"the sec"}"#) : (200, #"{"text":"the second one","do":"answer","option":1}"#)
+        }
+        #expect(try await server.words(Data(count: 4), card: "a") == "the sec")
+        #expect(try await server.hear(Data(count: 4), card: "a") == Heard(do: .answer, option: 1, text: "the second one"))
+    }
+
+    @Test(arguments: [(401, Trouble.signIn), (403, .forbidden), (409, .closed), (410, .expired), (421, .stranger), (502, .unreachable), (500, .failed)])
+    func eachRefusalHasItsName(status: Int, trouble: Trouble) async {
+        Stub.reply = { _, _ in (status, "{}") }
+        await #expect(throws: trouble) { try await server.deck() }
+    }
+    @Test func noNetworkIsNotADeadServer() async {
+        Stub.reply = { _, _ in throw URLError(.notConnectedToInternet) }
+        await #expect(throws: Trouble.offline) { try await server.deck() }
+        Stub.reply = { _, _ in throw URLError(.cannotFindHost) }
+        await #expect(throws: Trouble.unreachable) { try await server.deck() }
+        Stub.reply = { _, _ in (200, "<html>") }
+        await #expect(throws: Trouble.stranger) { try await server.deck() }
+    }
+}

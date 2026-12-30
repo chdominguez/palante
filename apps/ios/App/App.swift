@@ -1,0 +1,131 @@
+import SwiftUI
+
+@main struct App: SwiftUI.App {
+    static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
+    static let version = Bundle.main.object(forInfoDictionaryKey: "AppVersion") as? String ?? ""
+
+    #if DEBUG
+    init() {
+        // For the tests: as if it had just been installed.
+        if CommandLine.arguments.contains("-fresh") { UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!) }
+    }
+    #endif
+
+    private var look: ColorScheme? {
+        #if DEBUG
+        // For the tests: -look dark
+        if UserDefaults.standard.string(forKey: "look") == "dark" { return .dark }
+        #endif
+        return nil
+    }
+
+    var body: some Scene {
+        WindowGroup { RootView().preferredColorScheme(look) }
+            .backgroundTask(.appRefresh(Alerts.task)) { await Alerts.look() }
+    }
+}
+
+struct RootView: View {
+    @AppStorage("server") private var server = ""
+    @AppStorage("taught") private var taught = false
+    @State private var learning = false
+
+    var body: some View {
+        ZStack {
+            if !taught {
+                if learning { TutorialView { taught = true }.transition(.opacity) } else { WelcomeView { learning = true }.transition(.opacity) }
+            } else if let service {
+                HomeView(service: service).id(server).transition(.opacity)
+            } else {
+                ConnectView { server = $0.absoluteString }.transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.3), value: learning)
+        .animation(.smooth(duration: 0.3), value: taught)
+        .animation(.smooth(duration: 0.3), value: server)
+    }
+
+    private var service: (any DeckService)? {
+        #if DEBUG
+        // For the tests: -server sample, or long, offline and unreachable
+        switch server {
+        case "sample": return SampleDeck()
+        case "long": return SampleDeck([.long])
+        case "offline", "unreachable":
+            let deck = SampleDeck()
+            deck.broken = server == "offline" ? .offline : .unreachable
+            return deck
+        default: break
+        }
+        #endif
+        return URL(string: server).flatMap { server.isEmpty ? nil : Server($0) }
+    }
+}
+
+struct HomeView: View {
+    @State private var model: DeckModel
+    @State private var settings = false
+    @Environment(\.scenePhase) private var phase
+
+    init(service: any DeckService) { _model = State(initialValue: DeckModel(service)) }
+
+    var body: some View {
+        DeckView(model: model) { settings = true }
+            .sheet(isPresented: $settings) { SettingsView(model: model) }
+            .onChange(of: model.deck) { if let deck = model.deck, model.service is Server { Alerts.saw(deck) } }
+            .onChange(of: model.trouble) { if model.trouble == .signIn { Alerts.clear() } }
+            .onChange(of: phase) { if phase == .background { Alerts.schedule() } }
+            .task(id: model.deck == nil) {
+                // Asked once there is a deck to be told about.
+                if model.deck != nil, model.service is Server, Alerts.on { _ = await Alerts.ask() }
+            }
+    }
+}
+
+struct SettingsView: View {
+    let model: DeckModel
+    @AppStorage("server") private var server = ""
+    @AppStorage("alerts") private var alerts = true
+    @State private var learning = false
+    @State private var moving = false
+    @State private var denied = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Server") {
+                    Button { moving = true } label: {
+                        HStack {
+                            Text(URL(string: server)?.host() ?? server).font(.code(.callout)).foregroundStyle(.text).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text("Change").foregroundStyle(.goText)
+                        }
+                    }
+                    if model.deck?.signOut == true, let service = model.service as? Server {
+                        Button("Disconnect", role: .destructive) { Task { await service.signOut(); Alerts.clear(); dismiss(); server = "" } }
+                    }
+                }
+                Section {
+                    Toggle("Alerts for new cards", isOn: $alerts).tint(.goText)
+                    if denied { Button("Allow in Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
+                    Button("Repeat the tutorial") { learning = true }.foregroundStyle(.text).accessibilityIdentifier("tutorial")
+                }
+                Section { LabeledContent("Version", value: App.version) }
+            }
+            .strong()
+            .scrollContentBackground(.hidden)
+            .background(.ink)
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { dismiss() } } }
+        }
+        .task(id: alerts) {
+            if alerts, model.service is Server { denied = await !Alerts.ask() } else { denied = false }
+            if let deck = model.deck, model.service is Server { Alerts.saw(deck) }
+        }
+        .fullScreenCover(isPresented: $learning) { TutorialView { learning = false } }
+        .fullScreenCover(isPresented: $moving) { ConnectView(close: { moving = false }) { moving = false; server = $0.absoluteString } }
+    }
+}

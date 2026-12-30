@@ -1,0 +1,51 @@
+import SwiftUI
+
+/// One finger over the whole card. UIKit's recognizer tells a cancelled touch from a finished one, which SwiftUI's does not.
+struct CardPan: UIGestureRecognizerRepresentable {
+    enum Phase { case began(vertical: Bool, at: CGPoint), moved(CGSize), ended(cancelled: Bool) }
+    /// The card scrolls, so up and down belong to the scroll.
+    var sideways = false
+    let handle: (Phase) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Judge { Judge() }
+    func makeUIGestureRecognizer(context: Context) -> Pan {
+        let pan = Pan()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        context.coordinator.sideways = sideways
+        return pan
+    }
+    func updateUIGestureRecognizer(_ pan: Pan, context: Context) { context.coordinator.sideways = sideways }
+
+    func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {
+        // The window's coordinates: SwiftUI's .global ones.
+        let now = pan.location(in: nil), by = CGPoint(x: now.x - pan.start.x, y: now.y - pan.start.y)
+        switch pan.state {
+        case .began:
+            handle(.began(vertical: abs(by.y) >= abs(by.x), at: pan.start))
+            handle(.moved(CGSize(width: by.x, height: by.y)))
+        case .changed: handle(.moved(CGSize(width: by.x, height: by.y)))
+        case .ended: handle(.ended(cancelled: false))
+        case .cancelled, .failed: handle(.ended(cancelled: true))
+        default: break
+        }
+    }
+
+    /// Measures from where the finger landed. The system's own translation leaves out the first stretch of a quick push.
+    final class Pan: UIPanGestureRecognizer {
+        private(set) var start = CGPoint.zero
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            if numberOfTouches == 0, let touch = touches.first { start = touch.location(in: nil) }
+            super.touchesBegan(touches, with: event)
+        }
+    }
+
+    final class Judge: NSObject, UIGestureRecognizerDelegate {
+        var sideways = false
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard sideways, let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let speed = pan.velocity(in: pan.view)
+            return abs(speed.x) > abs(speed.y)
+        }
+    }
+}

@@ -1,0 +1,92 @@
+import Foundation
+
+/// A deck with made-up cards that lives in the phone and sends nothing. The tutorial and the tests run on it.
+final class SampleDeck: DeckService {
+    private var all: [Card]
+    private var put: Set<String> = []
+    private var held: [(card: Card, answer: String)] = []
+    private var asked: [String: Exchange] = [:]
+    private let undoSeconds: Double
+    private let patience: Duration
+    private(set) var log: [String] = []
+    /// Fails like a server that went away.
+    var broken: Trouble?
+
+    static let colour = Card(
+        id: "colour", title: String(localized: "palette", table: "Sample"), repo: "sample", branch: "button-colour",
+        question: String(localized: "Which colour for the button?", table: "Sample"), why: String(localized: "Both can be read in dark mode", table: "Sample"),
+        options: [.init(label: String(localized: "Green", table: "Sample")), .init(label: String(localized: "Blue", table: "Sample"))], recommended: 0)
+    static let merge = Card(
+        id: "merge", title: String(localized: "parser", table: "Sample"), repo: "sample", branch: "keep-comments",
+        question: String(localized: "Merge #42 now?", table: "Sample"), why: String(localized: "One check is still running", table: "Sample"),
+        options: [.init(label: String(localized: "Merge #42", table: "Sample"), risky: true), .init(label: String(localized: "Wait", table: "Sample"))],
+        recommended: 0, blocks: String(localized: "the release", table: "Sample"))
+
+    init(_ cards: [Card] = [colour, merge], undoSeconds: Double = 5, patience: Duration = .seconds(1.6)) {
+        all = cards
+        self.undoSeconds = undoSeconds
+        self.patience = patience
+    }
+
+    func deck() async throws -> Deck {
+        if let broken { throw broken }
+        let open = all.filter { card in asked[card.id] == nil && !held.contains { $0.card.id == card.id } }
+        return Deck(
+            cards: open.filter { !put.contains($0.id) }, later: open.filter { put.contains($0.id) }, asked: asked.count,
+            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true)
+    }
+
+    func detail(_ id: String) async throws -> Detail {
+        guard id == "merge" else { return Detail(text: String(localized: "The button works in both themes.\n\n- `Button.swift` changed\n- Contrast is **5.2:1** with green and **4.8:1** with blue", table: "Sample")) }
+        return Detail(text: String(localized: "The parser keeps the comments now. `unit` is green and `e2e` is still running.\n\nMerging it starts the release.", table: "Sample"), pull: Pull(
+            number: 42, title: "Parser: keep comments", url: "https://example.com/pull/42", files: 1, add: 3, del: 1,
+            checks: [.init(name: "e2e", state: .pending), .init(name: "unit", state: .ok)],
+            diff: [.init(path: "src/parser.ts", add: 3, del: 1, lines: [
+                .init(kind: .hunk, n: 0, text: "@@ -10,4 +10,6 @@ export function parse"),
+                .init(kind: .same, n: 10, text: "  const tokens = scan(source)"),
+                .init(kind: .del, n: 11, text: "  return build(tokens)"),
+                .init(kind: .add, n: 11, text: "  const comments = tokens.filter(isComment)"),
+                .init(kind: .add, n: 12, text: "  const code = tokens.filter(isCode)"),
+                .init(kind: .add, n: 13, text: "  return build(code, comments)"),
+                .init(kind: .same, n: 14, text: "}"),
+            ])]))
+    }
+
+    func act(_ id: String, _ action: Action) async throws {
+        if let broken { throw broken }
+        guard let i = all.firstIndex(where: { $0.id == id }) else { throw Trouble.closed }
+        switch action {
+        case .answer(let option): held.append((all[i], all[i].options[option].label)); log.append("\(id) = \(all[i].options[option].label)")
+        case .reply(let text): held.append((all[i], text)); log.append("\(id) = \(text)")
+        case .undo:
+            guard let last = held.lastIndex(where: { $0.card.id == id }) else { throw Trouble.closed }
+            held.remove(at: last)
+            log.append("\(id) undone")
+        case .later: put.insert(id); log.append("\(id) later")
+        case .back: put.remove(id); log.append("\(id) back")
+        case .ask(let text, _):
+            asked[id] = Exchange(q: text)
+            log.append("\(id) ? \(text)")
+            Task {
+                try? await Task.sleep(for: patience)
+                asked[id] = nil
+                all[i].thread.append(Exchange(q: text, a: String(localized: "A flaky link test. It passes now.", table: "Sample")))
+            }
+        }
+    }
+
+    func hear(_ sound: Data, card: String?) async throws -> Heard { Heard(do: .nothing) }
+    func words(_ sound: Data, card: String?) async throws -> String { "" }
+}
+
+#if DEBUG
+extension Card {
+    /// The worst that fits in a card, for the pictures.
+    static let long = Card(
+        id: "merge", title: "Rewrite the payments importer so that it survives partial files", repo: "a-very-long-organisation-name", branch: "feature/importer-that-survives-partial-files-and-retries",
+        since: 0, question: "The importer drops the last batch when the bank closes the connection early: retry the whole file, or keep what arrived and mark it as partial?",
+        why: "Retrying is safer but takes about forty minutes and blocks every other import while it runs",
+        options: [.init(label: "Retry the whole file every time, even if it takes longer"), .init(label: "Keep what arrived and mark the file as partial", risky: true), .init(label: "Delete the partial batch and tell the bank", risky: true), .init(label: "Wait")],
+        recommended: 1, blocks: "the release and two more agents", thread: [Exchange(q: "How often does it happen?", a: "Eleven times in the last month, always between two and four in the morning, when the bank restarts its servers.")])
+}
+#endif

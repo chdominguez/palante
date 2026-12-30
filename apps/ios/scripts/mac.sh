@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Builds and tests the app on a Mac over SSH.
+#   scripts/mac.sh test [xcodebuild args...]   unit and interface tests in a simulator of its own; logs and pictures in build/out
+#   scripts/mac.sh demo                        the app against real servers with made-up agents, run here and reached through a tunnel
+#   scripts/mac.sh ipa                         unsigned device build of the release tag at HEAD: build/out/Deck.ipa
+# Settings, from the environment or ~/.config/palante/mac.conf (KEY=value lines):
+#   MAC_HOST    SSH name of the Mac
+#   MAC_DIR     work folder there (default Builds/deck-ios)
+#   MAC_LOCK    folder that marks the Mac as busy, if others build on it too (default Builds/.deck-lock)
+#   MAC_SIM     simulator to test in (default iPhone-17), like iPad-Pro-11-inch-M5-12GB
+#   XCODEGEN    path of XcodeGen there (default xcodegen)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/palante/mac.conf
+# What the environment says wins over the file.
+if [ -f "$conf" ]; then while IFS='=' read -r key value; do [[ $key =~ ^(MAC_[A-Z]+|XCODEGEN)$ ]] && [ -z "${!key:-}" ] && export "$key=$value"; done < "$conf"; fi
+: "${MAC_HOST:?set MAC_HOST to the SSH name of a Mac, in the environment or in $conf}"
+DIR=${MAC_DIR:-Builds/deck-ios} LOCK=${MAC_LOCK:-Builds/.deck-lock} GEN=${XCODEGEN:-xcodegen} SIM=${MAC_SIM:-iPhone-17}
+what=${1:?test, demo or ipa}; shift
+
+short=0.0.0 build=1 version=dev
+if [ "$what" = ipa ]; then
+  version=$(git describe --tags --exact-match --match 'v20*' HEAD | sed 's/^v//') || { echo "mac: HEAD has no release tag, see scripts/release.sh" >&2; exit 1; }
+  [ -z "$(git status --porcelain . ../../name.xcconfig)" ] || { echo "mac: there are changes without a commit" >&2; exit 1; }
+  IFS=. read -r y m d n <<< "$version"
+  # iOS takes three numbers and a build number that only goes up: 2026.1.5 and 2026010502 for 2026.01.05.2.
+  short="$y.$((10#$m)).$((10#$d))" build=$(printf '%s%s%s%02d' "$y" "$m" "$d" "$n")
+fi
+
+# A lock untouched for an hour was left behind.
+until ssh -n -o ConnectTimeout=10 "$MAC_HOST" "mkdir -p Builds; find $LOCK -maxdepth 0 -mmin +60 -exec rmdir {} \; 2>/dev/null; mkdir $LOCK" 2>/dev/null; do
+  echo "mac: busy, waiting"; sleep 15
+done
+trap 'ssh -n "$MAC_HOST" "rmdir $LOCK" 2>/dev/null || true; [ -z "${demos:-}" ] || kill $demos 2>/dev/null || true; rm -rf "${keys:-}"' EXIT
+ssh -n "$MAC_HOST" "mkdir -p $DIR/apps/ios"
+rsync -az ../../name.xcconfig "$MAC_HOST:$DIR/"
+rsync -az --delete --exclude /build --exclude /Deck.xcodeproj ./ "$MAC_HOST:$DIR/apps/ios/"
+rm -rf build/out && mkdir -p build/out
+
+tunnel=()
+if [ "$what" = demo ]; then
+  # One as behind Tailscale, and one that asks for an account, which needs https.
+  keys=$(mktemp -d)
+  openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=localhost -addext subjectAltName=DNS:localhost -addext extendedKeyUsage=serverAuth \
+    -keyout "$keys/key.pem" -out "$keys/cert.pem" 2>/dev/null
+  PORT=4190 node ../../test/demo.ts > build/out/demo.log & demos=$!
+  PORT=4191 SIGN_IN=1 ORIGIN=https://localhost:4443 TLS="$keys" node ../../test/demo.ts > build/out/demo-sign-in.log & demos="$demos $!"
+  ssh -n "$MAC_HOST" "mkdir -p $DIR/apps/ios/build"
+  rsync -a "$keys/cert.pem" "$MAC_HOST:$DIR/apps/ios/build/demo.pem"
+  tunnel=(-o ExitOnForwardFailure=yes -R 4190:127.0.0.1:4190 -R 4443:127.0.0.1:4443)
+fi
+
+code=0
+ssh "${tunnel[@]}" "$MAC_HOST" caffeinate -i bash -s -- "$DIR" "$GEN" "$what" "$short" "$build" "$version" "$SIM" "$@" <<'REMOTE' || code=$?
+set -euo pipefail
+dir=$1 gen=$2 what=$3 short=$4 build=$5 version=$6 sim=$7; shift 7
+cd "$HOME/$dir/apps/ios"
+rm -rf build/out && mkdir -p build/out
+"${gen/#\~/$HOME}" generate --quiet
+fail() { { grep -E '(error|warning): |^error:' "$1" | grep -v 'appintentsmetadata' | sort -u | head -40 || true; } >&2; tail -5 "$1" >&2; exit 1; }
+if [ "$what" = ipa ]; then
+  xcodebuild build -project Deck.xcodeproj -scheme Deck -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+    CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$short" CURRENT_PROJECT_VERSION="$build" APP_VERSION="$version" > build/out/build.log 2>&1 || fail build/out/build.log
+  mkdir build/out/Payload && cp -R build/dd/Build/Products/Release-iphoneos/Deck.app build/out/Payload/
+  cd build/out && zip -qry Deck.ipa Payload && rm -rf Payload
+  exit
+fi
+xcodebuild build-for-testing -project Deck.xcodeproj -scheme Deck -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
+  ARCHS=arm64 CODE_SIGN_IDENTITY=- > build/out/build.log 2>&1 || fail build/out/build.log
+runtime=$(xcrun simctl list runtimes | sed -n 's/.*\(com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*\).*/\1/p' | tail -1)
+udid=$(xcrun simctl list devices available | sed -n "s/^ *deck-tests-$sim (\([0-9A-F-]*\)).*/\1/p" | head -1)
+[ -n "$udid" ] || udid=$(xcrun simctl create "deck-tests-$sim" "com.apple.CoreSimulator.SimDeviceType.$sim" "$runtime")
+trap 'xcrun simctl shutdown "$udid" 2>/dev/null || true' EXIT
+xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
+xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 2>/dev/null || true
+if [ "$what" = demo ]; then
+  xcrun simctl keychain "$udid" add-root-cert build/demo.pem
+  export TEST_RUNNER_DEMO=http://localhost:4190 TEST_RUNNER_DEMO_SIGN_IN=https://localhost:4443
+  set -- -only-testing:UITests/ServerUITests "$@"
+fi
+code=0
+xcodebuild test-without-building -project Deck.xcodeproj -scheme Deck -derivedDataPath build/dd -destination "id=$udid" -parallel-testing-enabled NO \
+  -resultBundlePath build/out/result.xcresult "$@" > build/out/test.log 2>&1 || code=$?
+xcrun xcresulttool export attachments --path build/out/result.xcresult --output-path build/out/shots > /dev/null 2>&1 || true
+grep -E "✘|^/.*error:|\*\* TEST|Test Case.*(failed|passed)|Test run with" build/out/test.log | sort -u | tail -60
+exit $code
+REMOTE
+rsync -az --exclude '*.xcresult' "$MAC_HOST:$DIR/apps/ios/build/out/" build/out/ || true
+if [ "$code" = 0 ] && [ "$what" = ipa ]; then echo "mac: build/out/Deck.ipa, $version ($short, build $build)"; fi
+exit "$code"
