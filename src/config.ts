@@ -47,7 +47,8 @@ function clients(path: string, raw: unknown): Record<string, Client> {
   }))
 }
 
-export function loadConfig(path = configPath()): Config {
+/** Without `secrets` there is no sign-in either, for commands that serve nothing: only the service can read them. */
+export function loadConfig(path = configPath(), secrets = true): Config {
   if (!existsSync(path)) throw new Error(`No config at ${path}. Copy config.example.json there.`)
   const raw = JSON.parse(readFileSync(path, 'utf8'))
   if (typeof raw.origin !== 'string' || new URL(raw.origin).origin !== raw.origin) {
@@ -58,7 +59,7 @@ export function loadConfig(path = configPath()): Config {
     origin: raw.origin,
     port: raw.port ?? 4180,
     logins: raw.logins,
-    signIn: raw.signIn && clients(path, raw.signIn),
+    signIn: secrets && raw.signIn ? clients(path, raw.signIn) : undefined,
     owner: raw.owner ?? '',
     language: raw.language === 'es' ? 'es' : 'en',
     undoSeconds: raw.undoSeconds ?? 5,

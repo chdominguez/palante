@@ -1,25 +1,30 @@
 #!/usr/bin/env node
-import { mkdirSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdirSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { databasePath, inboxToken, loadConfig } from './config.ts'
+import { databasePath, inboxToken, loadConfig, type Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
 import { NAME } from './name.ts'
 import { Orca } from './orca.ts'
-import { print, qr } from './qr.ts'
+import { path, print, qr } from './qr.ts'
 import { createApp } from './server.ts'
 import { SignIn } from './signin.ts'
 import { Store } from './store.ts'
 import { httpTranscriber } from './voice.ts'
 
 const HELP = `palante serve
-palante pair              a QR code and an address that connect one phone
+palante start             the same, in the background
+palante status [--json]   whether it is running, and the phones that are connected
+palante pair [--json]     a QR code and an address that connect one phone
 palante devices           the phones that are connected
 palante remove <id>       ends one
 palante ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
              [--why <text>] [--blocks <text>] [--title <text>] [--text <text>] [--pr <n>] [--no-wait]`
+
+const settings = () => loadConfig(undefined, false)
 
 function serve() {
   const config = loadConfig()
@@ -36,8 +41,12 @@ function serve() {
     signIn: config.signIn && new SignIn(store, config.origin, config.logins, config.signIn),
     transcribe: config.transcriber ? httpTranscriber(config.transcriber, config.language) : undefined,
   })
+  app.on('error', (error: NodeJS.ErrnoException) => {
+    console.error(error.code === 'EADDRINUSE' ? `Port ${config.port} is taken by another program` : error.message)
+    process.exit(1)
+  })
   // Loopback only: the login header is trusted, so nothing but the local proxy may reach this port.
-  app.listen(config.port, '127.0.0.1', () => console.log(`${NAME} on 127.0.0.1:${config.port}, open ${config.origin}`))
+  app.listen(config.port, '127.0.0.1', () => console.log(`${NAME} on 127.0.0.1:${config.port}, process ${process.pid}, open ${config.origin}`))
   engine.tick()
   const timer = setInterval(() => engine.tick(), 4000)
   const stop = () => { clearInterval(timer); engine.stop(); app.close(); app.closeAllConnections(); store.close(); process.exit(0) }
@@ -45,15 +54,49 @@ function serve() {
   process.on('SIGINT', stop)
 }
 
+/** Whether what listens on the port is this server: only it knows the token. */
+async function running(config: Config) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${config.port}/api/questions/none`, {
+      headers: { authorization: `Bearer ${inboxToken(config.stateDir)}` }, signal: AbortSignal.timeout(3000),
+    })
+    return ((await response.json()) as any).error === 'No such card'
+  } catch { return false }
+}
+
+/** shortcut: it ends with the session or service it was started from. deploy/palante.service keeps it up for good. */
+async function start() {
+  const config = settings()
+  if (await running(config)) return console.log(`${NAME} is already running`)
+  mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
+  const log = join(config.stateDir, 'serve.log'), out = openSync(log, 'w', 0o600)
+  const child = spawn(process.execPath, [import.meta.filename, 'serve'], { detached: true, stdio: ['ignore', out, out] })
+  child.unref()
+  for (let i = 0; i < 50 && child.exitCode === null; i++) {
+    await new Promise(resolve => setTimeout(resolve, 200))
+    if (await running(config)) return console.log(`${NAME} is running, open ${config.origin}`)
+  }
+  child.kill()
+  throw new Error(readFileSync(log, 'utf8').trim().split('\n')[0] || `It did not start. See ${log}`)
+}
+
+async function status(json: boolean) {
+  const config = settings(), on = await running(config)
+  if (json) return console.log(JSON.stringify({ running: on, origin: config.origin, devices: phones().list().map(({ id, name, since }) => ({ id, name, since })) }))
+  console.log(on ? `${NAME} is running, open ${config.origin}` : `${NAME} is not running`)
+  list()
+}
+
 /** Straight to the state on disk, which the server reads: the token for programs must not let phones in. */
 function phones() {
-  const config = loadConfig()
+  const config = settings()
   mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
   return new Devices(new Store(databasePath(config.stateDir)), config.origin, config.logins)
 }
-function pair() {
-  const { url, until } = phones().offer()
-  console.log(`${print(qr(url))}\n\n${url}\n\nWorks once, until ${new Date(until).toTimeString().slice(0, 5)}`)
+function pair(json: boolean) {
+  const { url, until } = phones().offer(), code = qr(url)
+  if (json) return console.log(JSON.stringify({ url, until, size: code.length, path: path(code) }))
+  console.log(`${print(code)}\n\n${url}\n\nWorks once, until ${new Date(until).toTimeString().slice(0, 5)}`)
 }
 function list() {
   const day = (time: number) => new Date(time).toISOString().slice(0, 10)
@@ -71,7 +114,7 @@ async function ask(args: string[]) {
     },
   })
   if (positionals.length !== 1) throw new Error(HELP)
-  const config = loadConfig()
+  const config = settings()
   const call = async (path: string, body?: unknown) => {
     const response = await fetch(`http://127.0.0.1:${config.port}/api/questions${path}`, {
       method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
@@ -98,7 +141,9 @@ const [command, ...args] = process.argv.slice(2)
 try {
   if (command === 'serve') serve()
   else if (command === 'ask') await ask(args)
-  else if (command === 'pair') pair()
+  else if (command === 'start') await start()
+  else if (command === 'status') await status(args.includes('--json'))
+  else if (command === 'pair') pair(args.includes('--json'))
   else if (command === 'devices') list()
   else if (command === 'remove') remove(args[0])
   else {
