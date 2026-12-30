@@ -31,18 +31,18 @@ const app = createApp({
 await new Promise<void>(resolve => app.listen(0, '127.0.0.1', resolve))
 after(() => { engine.stop(); app.close(); elsewhere.close() })
 
-function call(path: string, headers: Record<string, string> = {}, method = 'GET'): Promise<{ status: number; text: string; location: string; cookie: string }> {
+function call(path: string, headers: Record<string, string> = {}, method = 'GET', body: unknown = {}): Promise<{ status: number; text: string; location: string; cookie: string }> {
   return new Promise((resolve, reject) => {
     const req = request({ port: (app.address() as AddressInfo).port, method, path, headers: { host: 'deck.example.com', ...headers } }, async res => {
       let text = ''
       for await (const chunk of res) text += chunk
       resolve({ status: res.statusCode!, text, location: res.headers.location ?? '', cookie: res.headers['set-cookie']?.[0] ?? '' })
     }).on('error', reject)
-    req.end(method === 'POST' ? '{}' : undefined)
+    req.end(method === 'POST' ? JSON.stringify(body) : undefined)
   })
 }
-async function trip(name: string) {
-  const { location, cookie } = await call(`/auth/${name}`)
+async function trip(name: string, app = '') {
+  const { location, cookie } = await call(`/auth/${name}${app && `?app=${app}`}`)
   const query = new URL(location).searchParams
   return { query, cookie: cookie.split(';')[0]!, back: `/auth/${name}/callback?code=c1&state=${query.get('state')}` }
 }
@@ -89,4 +89,30 @@ test('anyone else is refused', async () => {
   assert.equal(await enter('github', me, t => ({ ...t, back: t.back.replace('github', 'google') })), '/?refused')
   assert.equal(await enter('google', { email: 'me@example.com', email_verified: true }), '/')
   assert.equal(await enter('google', { email: 'me@example.com', email_verified: false }), '/?refused')
+})
+
+test('the phone app trades a code for its own session, once and only with its secret', async () => {
+  account = { login: 'octocat', id: 1 }
+  const verifier = 'v'.repeat(43)
+  const app = createHash('sha256').update(verifier).digest('base64url')
+  const code = async () => {
+    const { back, cookie } = await trip('github', app)
+    const done = await call(back, { cookie })
+    assert.equal(done.cookie, '', 'the browser gets no session')
+    return done.location.match(/^agentdeck:\/\/signed-in\?code=([\w-]{43})$/)![1]
+  }
+  const redeem = (body: unknown) => call('/auth/app', { 'content-type': 'application/json' }, 'POST', body)
+  const first = await code()
+  assert.equal((await redeem({ code: first, verifier: 'x'.repeat(43) })).status, 401, 'someone else who saw the code')
+  assert.equal((await redeem({ code: first, verifier })).status, 401, 'and it is spent')
+  const second = await code()
+  const { status, cookie } = await redeem({ code: second, verifier })
+  assert.equal(status, 200)
+  assert.equal((await call('/api/deck', { cookie: cookie.split(';')[0]! })).status, 200)
+  assert.equal((await redeem({ code: second, verifier })).status, 401)
+  assert.equal((await redeem({})).status, 401)
+  assert.equal((await call('/auth/github?app=short')).status, 404)
+  account = { login: 'mallory', id: 2 }
+  const { back, cookie: flow } = await trip('github', app)
+  assert.equal((await call(back, { cookie: flow })).location, 'agentdeck://signed-in?refused')
 })

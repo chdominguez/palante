@@ -103,6 +103,7 @@ decklane ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two
 ```bash
 npm ci && npm run typecheck && npm test
 npx playwright install chromium && npm run e2e
+npm run demo   # a deck of made-up agents on http://localhost:4190
 ```
 
 MIT. Icons by [Phosphor](https://phosphoricons.com) (MIT), code font [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL).

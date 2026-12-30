@@ -1,0 +1,55 @@
+import { join } from 'node:path'
+import { createApp } from '../src/server.ts'
+import { SignIn, type Provider } from '../src/signin.ts'
+import { httpTranscriber } from '../src/voice.ts'
+import { setup } from './helpers.ts'
+
+/**
+ * A deck with made-up agents, to try a client without touching a real one: npm run demo
+ * ORIGIN is the address the client opens. SIGN_IN=1 asks for an account and accepts anyone. TRANSCRIBER adds auto voice.
+ */
+const port = Number(process.env.PORT ?? 4190)
+const origin = process.env.ORIGIN ?? `http://localhost:${port}`
+const { store, host, engine } = setup({ undoSeconds: 5 })
+const send = host.send.bind(host)
+host.send = async (id, text) => {
+  await send(id, text)
+  console.log(`to ${id}: ${text.split('\n')[0]}`)
+  if (text.startsWith('About')) setTimeout(() => host.say(id, 'A flaky link test. It passes now.'), 2000)
+}
+
+const provider: Provider = { authorize: `${origin}/demo/authorize`, token: `http://127.0.0.1:${port}/demo/token`, user: `http://127.0.0.1:${port}/demo/user`, scope: '', names: () => ['demo'] }
+const app = createApp({
+  config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: '' },
+  store, engine, token: 'demo', web: join(import.meta.dirname, '../web'),
+  transcribe: process.env.TRANSCRIBER ? httpTranscriber(process.env.TRANSCRIBER, 'en') : undefined,
+  signIn: process.env.SIGN_IN ? new SignIn(store, origin, ['github:demo'], { github: { id: 'demo', secret: 'demo' } }, { github: provider }) : undefined,
+  pull: async () => ({
+    number: 42, title: 'Parser: keep comments', url: 'https://github.com/example/sample/pull/42', files: 3, add: 58, del: 12,
+    checks: [{ name: 'e2e', state: 'pending' }, { name: 'unit', state: 'ok' }],
+    diff: [{ path: 'src/parser.ts', add: 2, del: 1, lines: [
+      { kind: 'hunk', n: 0, text: '@@ -10,3 +10,4 @@ export function parse' }, { kind: 'same', n: 10, text: '  const tokens = scan(source)' },
+      { kind: 'del', n: 11, text: '  return build(tokens)' }, { kind: 'add', n: 11, text: '  const comments = tokens.filter(isComment)' },
+      { kind: 'add', n: 12, text: '  return build(tokens, comments)' },
+    ] }],
+  }),
+})
+const [handle] = app.listeners('request') as ((...args: any[]) => void)[]
+app.removeAllListeners('request')
+app.on('request', (req, res) => {
+  const url = new URL(req.url!, origin)
+  // Stands in for the account server and for the proxy that adds the login.
+  if (url.pathname === '/demo/authorize') {
+    return res.writeHead(302, { location: `${url.searchParams.get('redirect_uri')}?code=demo&state=${url.searchParams.get('state')}` }).end()
+  }
+  if (url.pathname.startsWith('/demo/')) return res.end('{"access_token":"demo"}')
+  req.headers['tailscale-user-login'] = 'me@example.com'
+  handle!(req, res)
+})
+app.listen(port, '127.0.0.1', () => console.log(`demo deck on 127.0.0.1:${port}, open ${origin}`))
+
+host.say('parser', 'PR 42 is ready and the tests pass.\nQ: Merge the parser? | *!Merge #42 | Wait')
+host.say('palette', 'The button works in both themes.\n\n- `Button.tsx` changed\n- Contrast is **5.2:1**\n\nQ: Red or blue? | *Red | Blue | Keep both')
+host.say('docs', 'The first draft has no title yet.\n\nQ: What is the guide called?')
+engine.tick()
+setInterval(() => engine.tick(), 1000)

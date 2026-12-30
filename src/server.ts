@@ -167,18 +167,18 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   /** The way in: a list of providers, a trip to one of them and the way back. */
   async function auth(req: IncomingMessage, res: ServerResponse, url: URL, signIn: SignIn) {
     const [, , name = '', back, ...rest] = url.pathname.split('/')
-    if (req.method !== 'GET' || rest.length) throw new HttpError(404, 'Not found')
-    const send = (location: string, cookie?: string) =>
-      void res.writeHead(302, { ...HEADERS, location, 'cache-control': 'no-store', ...(cookie && { 'set-cookie': cookie }) }).end()
-    if (!name) return void res.writeHead(200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(signIn.names))
-    if (back === 'callback') {
-      const cookie = await signIn.finish(name, url.searchParams, req.headers.cookie)
-        .catch(error => (console.error('sign-in:', error.message), null))
-      return cookie ? send('/', cookie) : send('/?refused')
+    if (req.method === 'POST' && name === 'app' && back === undefined) {
+      const { code, verifier } = await readBody(req)
+      const cookie = signIn.redeem(code, verifier)
+      if (!cookie) throw new HttpError(401, 'Sign in')
+      return void res.writeHead(200, { ...HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': cookie }).end('{}')
     }
-    const trip = back === undefined ? signIn.start(name) : null
-    if (!trip) throw new HttpError(404, 'Not found')
-    send(trip.location, trip.cookie)
+    if (req.method !== 'GET' || rest.length) throw new HttpError(404, 'Not found')
+    if (!name) return void res.writeHead(200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(signIn.names))
+    const next = back === 'callback' ? await signIn.finish(name, url.searchParams, req.headers.cookie)
+      : back === undefined ? signIn.start(name, url.searchParams.get('app') ?? '') : null
+    if (!next) throw new HttpError(404, 'Not found')
+    res.writeHead(302, { ...HEADERS, location: next.location, 'cache-control': 'no-store', ...(next.cookie && { 'set-cookie': next.cookie }) }).end()
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
