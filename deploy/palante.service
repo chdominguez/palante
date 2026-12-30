@@ -1,12 +1,12 @@
 # Copy to ~/.config/systemd/user/, set the path to your clone, then:
-#   systemctl --user daemon-reload && systemctl --user enable --now decklane
+#   systemctl --user daemon-reload && systemctl --user enable --now palante
 #   loginctl enable-linger
 [Unit]
-Description=Decklane
+Description=Palante
 After=network-online.target
 
 [Service]
-ExecStart=/usr/bin/env node %h/decklane/src/cli.ts serve
+ExecStart=/usr/bin/env node %h/palante/src/cli.ts serve
 # The agents' CLI, gh and node must be on this path.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Restart=on-failure

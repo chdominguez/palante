@@ -2,7 +2,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { inboxToken, loadConfig } from './config.ts'
+import { databasePath, inboxToken, loadConfig } from './config.ts'
 import { Devices } from './devices.ts'
 import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
@@ -14,17 +14,17 @@ import { SignIn } from './signin.ts'
 import { Store } from './store.ts'
 import { httpTranscriber } from './voice.ts'
 
-const HELP = `decklane serve
-decklane pair              a QR code and an address that connect one phone
-decklane devices           the phones that are connected
-decklane remove <id>       ends one
-decklane ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
+const HELP = `palante serve
+palante pair              a QR code and an address that connect one phone
+palante devices           the phones that are connected
+palante remove <id>       ends one
+palante ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
              [--why <text>] [--blocks <text>] [--title <text>] [--text <text>] [--pr <n>] [--no-wait]`
 
 function serve() {
   const config = loadConfig()
   mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
-  const store = new Store(join(config.stateDir, 'decklane.db'))
+  const store = new Store(databasePath(config.stateDir))
   const engine = new Engine(
     store,
     config.orca && new Orca(config.orca.command),
@@ -49,7 +49,7 @@ function serve() {
 function phones() {
   const config = loadConfig()
   mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
-  return new Devices(new Store(join(config.stateDir, 'decklane.db')), config.origin, config.logins)
+  return new Devices(new Store(databasePath(config.stateDir)), config.origin, config.logins)
 }
 function pair() {
   const { url, until } = phones().offer()
@@ -59,7 +59,7 @@ function list() {
   const day = (time: number) => new Date(time).toISOString().slice(0, 10)
   for (const d of phones().list()) console.log(`${d.id}  ${d.name}  connected ${day(d.since)}  seen ${day(d.seen)}`)
 }
-function remove(id = '') { if (!phones().remove(id)) throw new Error('No such device. See: decklane devices') }
+function remove(id = '') { if (!phones().remove(id)) throw new Error('No such device. See: palante devices') }
 
 async function ask(args: string[]) {
   const { values, positionals } = parseArgs({

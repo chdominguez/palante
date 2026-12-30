@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { PROVIDERS, type Client } from './signin.ts'
 
 export interface Config {
@@ -25,8 +25,17 @@ export interface Config {
   stateDir: string
 }
 
-const home = (env: string, fallback: string) => join(process.env[env] || join(homedir(), fallback), 'decklane')
-export const configPath = () => process.env.DECKLANE_CONFIG || join(home('XDG_CONFIG_HOME', '.config'), 'config.json')
+const NAMES = ['palante', 'decklane']
+/** Where a file is, or would go. The project had another name once, and what was saved under it still counts. */
+function home(env: string, fallback: string, file: (name: string) => string) {
+  const places = NAMES.map(name => join(process.env[env] || join(homedir(), fallback), name, file(name)))
+  return places.find(p => existsSync(p)) ?? places[0]!
+}
+export const configPath = () => process.env.PALANTE_CONFIG || process.env.DECKLANE_CONFIG || home('XDG_CONFIG_HOME', '.config', () => 'config.json')
+export function databasePath(stateDir: string) {
+  const places = NAMES.map(name => join(stateDir, `${name}.db`))
+  return places.find(p => existsSync(p)) ?? places[0]!
+}
 
 /** Secrets come from the service manager, never from the config file. */
 function clients(path: string, raw: unknown): Record<string, Client> {
@@ -57,7 +66,7 @@ export function loadConfig(path = configPath()): Config {
     orca: raw.orca && { command: ['orca'], exclude: [], maxAgeDays: 7, ...raw.orca },
     extractor: raw.extractor,
     transcriber: raw.transcriber && new URL(raw.transcriber).href,
-    stateDir: raw.stateDir ?? home('XDG_STATE_HOME', '.local/state'),
+    stateDir: raw.stateDir ?? dirname(home('XDG_STATE_HOME', '.local/state', name => `${name}.db`)),
   }
 }
 
