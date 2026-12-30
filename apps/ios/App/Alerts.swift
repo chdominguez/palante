@@ -4,7 +4,8 @@ import UserNotifications
 /// Notices of new cards without a push service: iOS wakes the app now and then, and it looks. The icon carries the count.
 enum Alerts {
     static let task = "\(Bundle.main.bundleIdentifier!).refresh"
-    static var on: Bool { UserDefaults.standard.object(forKey: "alerts") as? Bool ?? true }
+    /// `bool` also reads the NO of a launch argument, which is text.
+    static var on: Bool { UserDefaults.standard.object(forKey: "alerts") == nil || UserDefaults.standard.bool(forKey: "alerts") }
     private static var seen: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: "seen") ?? []) }
         set { UserDefaults.standard.set(Array(newValue), forKey: "seen") }

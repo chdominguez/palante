@@ -56,6 +56,9 @@ import XCTest
         words.typeText("Why did e2e fail?")
         drag(app.descendants(matching: .any)["send"].firstMatch, 260, 0)
         question("Red or blue?")
+        // Once the reply is in, that card goes before the rest.
+        let back = expectation(for: NSPredicate(format: "value == '3'"), evaluatedWith: app.descendants(matching: .any)["count"].firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 15), .completed)
         drag(lane("Blue"), 260, 0)
         question("Merge the parser?")
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'flaky link test'")).firstMatch.waitForExistence(timeout: 8))
