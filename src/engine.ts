@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { byUrgency, toDecision, type Card } from './cards.ts'
+import { byUrgency, toDecision, toLabel, type Card } from './cards.ts'
 import type { Extraction, Extractor } from './extract.ts'
-import type { Agent, AgentHost, Entry, Place } from './orca.ts'
+import type { Agent, Entry, Place, Source } from './source.ts'
 import type { Store } from './store.ts'
 
 export interface EngineOptions {
@@ -31,13 +31,14 @@ const SAY = {
 }
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
+const sourceOf = (card: Card) => card.source ?? 'orca'
 const lastIndex = (entries: Entry[], role: string) => entries.findLastIndex(e => e.kind === 'message' && e.role === role && e.text)
-const pendingQuestion = (entries: Entry[]) => entries.findLast(e => e.kind === 'question' && e.pending)?.text
+const pendingQuestion = (entries: Entry[]) => entries.findLast(e => e.kind === 'question' && e.pending && e.text)
 
 export class Engine {
   error = ''
   #store: Store
-  #host: AgentHost | undefined
+  #sources: Record<string, Source>
   #extract: Extractor
   #options: EngineOptions
   #ticking = false
@@ -45,9 +46,9 @@ export class Engine {
   /** Chats whose last read failed, and when to try again. Keeps a broken extractor from running on every tick. */
   #retryAt = new Map<string, number>()
 
-  constructor(store: Store, host: AgentHost | undefined, extract: Extractor, options: EngineOptions) {
+  constructor(store: Store, sources: Record<string, Source>, extract: Extractor, options: EngineOptions) {
     this.#store = store
-    this.#host = host
+    this.#sources = sources
     this.#extract = extract
     this.#options = options
     for (const card of store.live()) {
@@ -76,29 +77,31 @@ export class Engine {
 
   /** Reads the agents once. Safe to call on a timer: overlapping calls are dropped. */
   async tick() {
-    if (this.#ticking || !this.#host) return
+    if (this.#ticking) return
     this.#ticking = true
-    try {
-      const [agents, places] = await Promise.all([this.#host.agents(), this.#host.places()])
-      const live = new Map(this.#store.live().filter(c => c.session).map(c => [c.session, c]))
-      const recent = Date.now() - this.#options.maxAgeDays * 86_400_000
-      const queue = agents.filter(a => live.has(a.id) || (a.updatedAt > recent && !this.#excluded(a)))
-      // A few at a time: each one may start a model.
-      await Promise.all(Array.from({ length: 4 }, async () => {
-        for (let agent; (agent = queue.shift());) await this.#follow(agent, places.get(agent.worktree), live.get(agent.id))
-      }))
-      const known = new Set(agents.map(a => a.id))
-      for (const card of live.values()) {
-        if (known.has(card.session)) continue
-        const current = this.#store.get(card.id)!
-        if (current.state === 'open' || current.state === 'asked') this.#store.save({ ...current, state: 'gone' })
-      }
-      this.error = ''
-    } catch (error) {
-      this.error = 'agents'
-      console.error('tick:', (error as Error).message)
-    } finally {
-      this.#ticking = false
+    // One that is down must not hide the agents of the others.
+    const down = await Promise.all(Object.keys(this.#sources).map(name => this.#visit(name).then(() => false, error => {
+      console.error(`${name}:`, error.message)
+      return true
+    })))
+    this.error = down.includes(true) ? 'agents' : ''
+    this.#ticking = false
+  }
+
+  async #visit(source: string) {
+    const [agents, places] = await Promise.all([this.#sources[source]!.agents(), this.#sources[source]!.places()])
+    const live = new Map(this.#store.live().filter(c => c.session && sourceOf(c) === source).map(c => [c.session, c]))
+    const recent = Date.now() - this.#options.maxAgeDays * 86_400_000
+    const queue = agents.filter(a => live.has(a.id) || (a.updatedAt > recent && !this.#excluded(a)))
+    // A few at a time: each one may start a model.
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let agent; (agent = queue.shift());) await this.#follow(source, agent, places.get(agent.worktree), live.get(agent.id))
+    }))
+    const known = new Set(agents.map(a => a.id))
+    for (const card of live.values()) {
+      if (known.has(card.session)) continue
+      const current = this.#store.get(card.id)!
+      if (current.state === 'open' || current.state === 'asked') this.#store.save({ ...current, state: 'gone' })
     }
   }
 
@@ -106,7 +109,7 @@ export class Engine {
     return this.#options.exclude.some(x => x === agent.id || x.toLowerCase() === agent.title.toLowerCase())
   }
 
-  async #follow(agent: Agent, place: Place | undefined, card: Card | undefined) {
+  async #follow(source: string, agent: Agent, place: Place | undefined, card: Card | undefined) {
     if (agent.state === 'working') {
       if (card?.state === 'open' && !card.busy) this.#store.save({ ...card, busy: true })
       return
@@ -117,7 +120,7 @@ export class Engine {
     if (Date.now() - agent.updatedAt < (this.#options.settleMs ?? 8000)) return
     if ((this.#retryAt.get(agent.id) ?? 0) > Date.now()) return
     try {
-      await this.#readChat(agent, place, card, seen?.hash)
+      await this.#readChat(source, agent, place, card, seen?.hash)
       this.#retryAt.delete(agent.id)
     } catch (error) {
       this.#retryAt.set(agent.id, Date.now() + 300_000)
@@ -125,13 +128,14 @@ export class Engine {
     }
   }
 
-  async #readChat(agent: Agent, place: Place | undefined, card: Card | undefined, seenHash: string | undefined) {
-    const entries = await this.#host!.read(agent.id)
+  async #readChat(source: string, agent: Agent, place: Place | undefined, card: Card | undefined, seenHash: string | undefined) {
+    const entries = await this.#sources[source]!.read(agent.id)
     const at = lastIndex(entries, 'assistant')
     const picker = pendingQuestion(entries)
     const message = entries[at]?.text ?? ''
     if (!message && !picker) return
-    const key = hash(picker ?? message)
+    const answerable = !!picker?.id && !!this.#sources[source]!.answer
+    const key = hash(picker ? `${picker.id ?? ''}${picker.text}` : message)
     const asked = card?.state === 'asked' ? card.thread.at(-1)!.q : undefined
     if (card && asked) {
       const question = entries.findLastIndex(e => e.role === 'user' && e.text?.includes(asked))
@@ -147,7 +151,7 @@ export class Engine {
     }
 
     const { decision: found, same, reply }: Extraction = picker
-      ? { decision: toDecision({ question: picker }), reply: '' }
+      ? { decision: toDecision({ question: picker.text, options: picker.options?.map(label => ({ label })) }), reply: '' }
       : await this.#extract({
         message, asked,
         prompt: entries.slice(0, at).findLast(e => e.role === 'user' && e.text)?.text,
@@ -171,7 +175,8 @@ export class Engine {
         ...(card ?? this.#blank()),
         ...decision,
         ...(kept ? {} : { thread: [], laterUntil: 0, error: '' as const, since: agent.updatedAt }),
-        session: agent.id, hash: key, text: picker && !message ? picker : message, picker: !!picker, busy: false,
+        source, session: agent.id, hash: key, text: message || picker?.text || '', busy: false,
+        picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined,
         title: place?.name || agent.title, repo: place?.repo || agent.repo, branch: place?.branch ?? '', path: place?.path ?? '',
       })
     } else if (card) {
@@ -233,11 +238,12 @@ export class Engine {
     const card = this.#open(id)
     const text = typeof question === 'string' ? question.trim().slice(0, 4000) : ''
     if (!text) throw new Conflict('Empty question')
-    if (!card.session || !this.#host || card.picker) throw new Conflict('This asker cannot be asked back')
+    const source = this.#sources[sourceOf(card)]
+    if (!card.session || !source || card.picker || card.pending) throw new Conflict('This asker cannot be asked back')
     const about = Number.isInteger(option) ? card.options[option as number]?.label ?? '' : ''
     this.#store.save({ ...card, state: 'sending', error: '' })
     try {
-      await this.#host.send(card.session, SAY[this.#options.language].ask(card.question, about, text))
+      await source.send(card.session, SAY[this.#options.language].ask(card.question, about, text))
     } catch (error) {
       this.#store.save({ ...card, state: 'open', error: 'failed' })
       throw error
@@ -260,14 +266,21 @@ export class Engine {
     this.#store.save({ ...card, state: 'sending' })
     if (card.session) {
       try {
-        const entries = await this.#host!.read(card.session)
-        if (hash(entries[lastIndex(entries, 'assistant')]?.text ?? '') !== card.hash) {
+        const source = this.#sources[sourceOf(card)]
+        if (!source) throw new Error(`${sourceOf(card)} is no longer in the config`)
+        const entries = await source.read(card.session)
+        const question = pendingQuestion(entries)
+        const same = card.pending ? question?.id === card.pending
+          : hash(entries[lastIndex(entries, 'assistant')]?.text ?? '') === card.hash
+        if (!same) {
           // The agent has said something else since: an old yes must not approve a new question.
           this.#store.forget(`seen:${card.session}`)
           this.#store.save({ ...card, state: 'open', error: 'changed' })
           return
         }
-        await this.#host!.send(card.session, SAY[this.#options.language].answer(card.question, card.answer))
+        // The card shortens long options, and the source wants its own words back.
+        if (card.pending) await source.answer!(card.session, card.pending, question?.options?.find(o => toLabel(o) === card.answer) ?? card.answer)
+        else await source.send(card.session, SAY[this.#options.language].answer(card.question, card.answer))
       } catch (error) {
         this.#store.save({ ...card, state: 'open', error: 'failed' })
         throw error

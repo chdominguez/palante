@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Conflict } from '../src/engine.ts'
+import { Conflict, Engine } from '../src/engine.ts'
 import { fakeExtract, setup, wait } from './helpers.ts'
 
 test('a finished chat with a question becomes a card, a report does not', async () => {
@@ -163,6 +163,48 @@ test('an on-screen question is shown but not answered from here', async () => {
   const [card] = engine.view().cards
   assert.deepEqual([card!.question, card!.picker], ['Which colour?', true])
   assert.throws(() => engine.answer(card!.id, { text: 'Green' }), Conflict)
+})
+
+test('an on-screen question is answered from here when its source can', async () => {
+  const { store, host } = setup()
+  const long = `Keep the old one ${'and all of its settings '.repeat(4)}`.trim()
+  const got: string[][] = []
+  const source = Object.assign(host, { answer: async (...args: string[]) => { got.push(args) } })
+  const engine = new Engine(store, { other: source }, fakeExtract, { exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0 })
+  host.say('a', 'Let me check.', 'waiting')
+  const entries = host.chats.get('a')!.entries
+  entries.push({ kind: 'question', id: 'q1', text: 'Which one?', options: ['Deploy the new one', long], pending: true })
+  await engine.tick()
+  const [card] = engine.view().cards
+  assert.deepEqual([card!.picker, card!.options.map(o => o.risky)], [false, [true, false]])
+  await assert.rejects(engine.ask(card!.id, 'Why?', undefined), Conflict)
+
+  // Another question took its place meanwhile: the answer must not reach that one.
+  engine.answer(card!.id, { option: 1 })
+  entries.at(-1)!.id = 'q2'
+  await wait(80)
+  assert.deepEqual([got, engine.view().cards[0]!.error], [[], 'changed'])
+
+  await engine.tick()
+  engine.answer(card!.id, { option: 1 })
+  await wait(80)
+  assert.deepEqual([got, host.sent], [[['a', 'q2', long]], []])
+})
+
+test('a source that is down does not take the agents of the others with it', async () => {
+  const { store, host } = setup()
+  const other = setup().host
+  const engine = new Engine(store, { orca: host, other }, fakeExtract, { exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0 })
+  host.say('a', 'Q: Red or blue?')
+  other.say('b', 'Q: Left or right? | Left')
+  await engine.tick()
+  assert.equal(engine.view().cards.length, 2)
+  host.broken = true
+  await engine.tick()
+  assert.deepEqual([engine.view().cards.length, engine.view().error], [2, 'agents'])
+  engine.answer(engine.view().cards.find(c => c.session === 'b')!.id, { option: 0 })
+  await wait(80)
+  assert.deepEqual([host.sent.length, other.sent.length], [0, 1])
 })
 
 test('an extractor that fails is not retried on every tick', async () => {
