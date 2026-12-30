@@ -28,6 +28,7 @@ export const PROVIDERS: Record<string, Provider> = {
   },
 }
 
+// The project's first name: another one here would end every session.
 const SESSION = '__Host-decklane'
 const FLOW = '__Host-decklane-flow'
 const YEAR = 365 * 86_400
@@ -124,7 +125,7 @@ export class SignIn {
       }),
     })
     if (typeof access_token !== 'string') return null
-    const account = await ask(user, { headers: { authorization: `Bearer ${access_token}`, accept: 'application/json', 'user-agent': 'decklane' } })
+    const account = await ask(user, { headers: { authorization: `Bearer ${access_token}`, accept: 'application/json', 'user-agent': 'palante' } })
     return names(account).map(n => `${name}:${n}`.toLowerCase()).find(n => this.#logins.has(n)) ?? null
   }
 

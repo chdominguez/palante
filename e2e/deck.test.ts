@@ -23,7 +23,7 @@ const pull: Pull = {
 }
 
 /** What the browser's fake microphone hears: a quiet room with a hum of 0.6 s every 2.5 s. `saying` is what it means. */
-const folder = mkdtempSync(join(tmpdir(), 'decklane-'))
+const folder = mkdtempSync(join(tmpdir(), 'palante-'))
 const sound = join(folder, 'mic.wav')
 let saying = ''
 {

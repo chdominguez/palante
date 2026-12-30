@@ -1,12 +1,12 @@
 {
-  "name": "decklane",
+  "name": "palante",
   "version": "0.1.0",
   "description": "Swipe through the decisions your coding agents are waiting on",
   "license": "MIT",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
-  "bin": { "decklane": "src/cli.ts" },
+  "bin": { "palante": "src/cli.ts" },
   "scripts": {
     "start": "node src/cli.ts serve",
     "typecheck": "tsc",
