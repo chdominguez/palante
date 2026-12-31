@@ -51,7 +51,7 @@ The phone still has to reach the server: with Tailscale, it needs Tailscale on. 
 
 ## iPhone and iPad
 
-[`apps/ios`](apps/ios) is a native app for iOS 26 or later: the same cards and rules, with a tutorial you learn by doing, haptics, VoiceOver actions for every gesture, and the number of open cards on its icon. It connects with the [QR code or its address](#connect-a-phone). The address of the deck alone is enough behind Tailscale, or with [Sign-in](#sign-in). New cards arrive as notifications when iOS lets the app look for them in the background, which it decides by itself. There is no push service.
+[`apps/ios`](apps/ios) is a native app for iOS 26 or later: the same cards and rules, with a tutorial you learn by doing, the steps to connect, haptics, VoiceOver actions for every gesture, and the number of open cards on its icon. It connects with the [QR code or its address](#connect-a-phone). The address of the deck alone is enough behind Tailscale, or with [Sign-in](#sign-in). New cards arrive as notifications when iOS lets the app look for them in the background, which it decides by itself. There is no push service.
 
 The steps to connect show the address of the repository the build came from: `scripts/mac.sh` takes it from `origin`, and `REPO_URL` sets another.
 
@@ -152,4 +152,4 @@ npx playwright install chromium && npm run e2e
 npm run demo   # a deck of made-up agents on http://localhost:4190
 ```
 
-MIT. Icons by [Phosphor](https://phosphoricons.com) (MIT), code font [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL).
+MIT. Icons by [Phosphor](https://phosphoricons.com) (MIT), those of the Orca sidebar by [Lucide](https://lucide.dev) (ISC), code font [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL).
