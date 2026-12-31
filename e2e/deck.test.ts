@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +9,7 @@ import playwright, { type Browser, type BrowserContext, type Page } from 'playwr
 import { createApp } from '../src/server.ts'
 import { SignIn } from '../src/signin.ts'
 import type { Pull } from '../src/pull.ts'
-import { answersOnScreen, closes, creates, EXPORT, setup } from '../test/helpers.ts'
+import { answersOnScreen, closes, creates, EXPORT, setup, thinks } from '../test/helpers.ts'
 
 const name = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit'
 const SHOTS = process.env.SHOTS
@@ -52,13 +53,13 @@ before(async () => { browser = await playwright[name].launch(name === 'chromium'
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${sound}`],
 } : {}) })
 after(async () => { await browser.close(); world.engine.stop(); app.close(); rmSync(folder, { recursive: true }) })
-const start = async (accounts = false, work?: string) => {
+const start = async (accounts = false, work?: string, projects?: string) => {
   await context?.close()
   world?.engine.stop()
   app?.close()
   saying = ''
   hearing = 0
-  world = setup({ undoSeconds: 3 })
+  world = setup({ undoSeconds: 3, projects })
   await serve(accounts, work)
 }
 const serve = async (accounts = false, work?: string) => {
@@ -514,6 +515,84 @@ test('a hidden repo shows up only when its name is written', async () => {
   await go().click()
   await runs()
   assert.deepEqual(started.map(s => s[0]), ['.old-shop'])
+})
+
+test('a new agent takes the model that was chosen, and the next one opens with it', async () => {
+  const started = creates(world.host, REPOS)
+  thinks(world.host)
+  await open(COLOUR)
+  await plus().click()
+  await task().fill('Add a compact mode')
+  await page.getByRole('button', { name: 'Model: Claude' }).click()
+  await page.getByRole('heading', { name: 'Older' }).waitFor()
+  assert.deepEqual((await page.locator('.repos button').allTextContents()).slice(0, 6), ['Default', 'Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5', 'Opus 5.5'])
+  await shot('create-models')
+  await page.getByRole('button', { name: 'OpenRouter' }).click()
+  await page.getByRole('button', { name: 'a-model' }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Default' }).count(), 0, 'it could run with the other provider')
+  await shot('create-models-router')
+  await page.getByRole('button', { name: 'a-model' }).click()
+  await shot('create-model-long')
+  await page.getByRole('button', { name: /^Model: OpenRouter, a-model/ }).click()
+  await page.getByRole('searchbox').fill('router deep')
+  await shot('create-models-search')
+  await page.getByRole('button', { name: 'DeepSeek V4.1 Flash OpenRouter' }).click()
+  await page.getByLabel('Effort').selectOption('High')
+  await go().click()
+  await page.getByRole('button', { name: 'api' }).click()
+  await shot('create-model')
+  await go().click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Model: OpenRouter, DeepSeek V4.1 Flash' }).waitFor()
+  assert.equal(await page.getByLabel('Effort').inputValue(), 'high')
+  await go().click()
+  await runs()
+  assert.deepEqual(started, [['api', 'Add a compact mode', { program: 'opencode', model: 'deepseek-v4.1-flash', effort: 'high' }]])
+  await page.reload()
+  await plus().click()
+  await page.getByRole('button', { name: 'Model: OpenRouter, DeepSeek V4.1 Flash' }).waitFor()
+})
+
+test('a new project gets its agent, and a folder that is there is offered', async () => {
+  const projects = join(folder, 'projects')
+  for (const name of ['old-site', 'papers']) mkdirSync(join(projects, name), { recursive: true })
+  execFileSync('git', ['-C', join(projects, 'old-site'), 'init', '-q'])
+  execFileSync('git', ['-C', join(projects, 'old-site'), '-c', 'user.name=a', '-c', 'user.email=a@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'One'])
+  writeFileSync(join(projects, 'papers', 'a.txt'), 'a')
+  await start(false, undefined, projects)
+  const started = creates(world.host, REPOS), name = page.getByRole('textbox', { name: 'Name or path' }), use = page.getByRole('button', { name: 'Continue' })
+  await open(COLOUR)
+  await plus().click()
+  await task().fill('Set up the shop')
+  await go().click()
+  await page.getByRole('heading', { name: 'Not added' }).waitFor()
+  await shot('create-places')
+  await page.getByRole('button', { name: 'New project' }).click()
+  await name.fill('papers')
+  await use.click()
+  await page.getByText('papers is there, without git').waitFor()
+  await name.fill('old site')
+  await use.click()
+  await page.getByText('old-site already exists').waitFor()
+  await shot('create-there')
+  await page.getByRole('button', { name: 'Use it' }).click()
+  await page.getByRole('button', { name: 'Repo: old-site' }).click()
+  await page.getByRole('button', { name: 'New project' }).click()
+  await name.fill('Corner Shop')
+  await shot('create-project')
+  await name.press('Enter')
+  await page.getByRole('button', { name: 'Repo: corner-shop' }).waitFor()
+  await go().click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Repo: corner-shop' }).waitFor()
+  assert.equal(existsSync(join(projects, 'corner-shop')), false, 'nothing is made before its time')
+  await go().click()
+  await runs()
+  assert.deepEqual(started.map(s => s[0]), ['corner-shop'])
+  assert.equal(existsSync(join(projects, 'corner-shop', '.git')), true)
+  await title('Red or blue?')
+  await plus().click()
+  await page.getByRole('button', { name: 'Repo: corner-shop' }).waitFor()
 })
 
 test('an agent that does not start opens the box again with its words and the reason', async () => {

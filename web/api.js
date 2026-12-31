@@ -27,7 +27,10 @@ export async function transcribe(pcm, card = '', as = '') {
   return response.json()
 }
 export const getRepos = () => call('repos')
-export const launch = (repo, task) => call('launches', { repo, task })
+export const getPrograms = () => call('programs')
+/** What a name for a project, or the path of a folder, would give. Nothing is made yet. */
+export const findProject = name => call('projects', { name })
+export const launch = (repo, task, choice) => call('launches', { repo, task, ...choice })
 export const undoLaunch = id => call(`launches/${id}/undo`, {})
 export const retryLaunch = id => call(`launches/${id}/retry`, {})
 export const act = (id, action, body = {}) => call(`cards/${id}/${action}`, body)
