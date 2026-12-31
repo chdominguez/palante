@@ -113,10 +113,10 @@ Every decision is kept for good in the database of the server, with its question
 
 | Count | It is |
 |---|---|
-| `accepted` | A lane that goes ahead as proposed: a yes, the recommended one, or the only one that does not stop |
-| `denied` | A lane that stops: "No", "Wait", "Leave it as it is" |
+| `accepted` | A lane that goes ahead as proposed: a yes, the recommended one, or the only one that does not stop. Also your own words when they start with a yes |
+| `denied` | A lane that stops, even when it is the recommended one: "No", "Wait", "Leave it as it is". Also your own words when they start with a no |
 | `chosen` | Another of several lanes that go ahead, or several questions at once |
-| `replied` | Your own words |
+| `replied` | Any other words of your own |
 | `asked` | A question back, which decides nothing |
 
 ## Auto voice

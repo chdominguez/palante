@@ -36,17 +36,21 @@ export interface Act extends By {
 const YES = /^(sí|yes|ok|okay|vale|adelante|go ahead|allow|permit\w*|aprob\w*|aprueb\w*|approv\w*|acept\w*|accept\w*)(?!\p{L})/iu
 const REJECTS = /^(cancel|reject|declin|deny|deneg|denieg|rechaz)/iu
 const QUESTION = /\?\s*$|^[¿\s]*((y|pero|and|but)\s+)?(por qu[eé]|qué|cómo|cuál(es)?|cuándo|dónde|cuánt[oa]s?|quién(es)?|why|what|how|which|where|who)(?!\p{L})/iu
+/** Without its accents, only what cannot be an order: "que lo haga" and "como quieras" are. */
+const BARE = /^((y|pero)\s+)?(que (significa|es|son|pasa|paso|ha|han|hace|hay|hiciste|diferencia)|como (es|va|funciona|lleg\w+)|cual(es)? (es|son)|donde esta|cuanto (cuesta|tarda|falta|queda))(?!\p{L})/iu
+const LEAVES = /^(keep|leave|dej|mant)/iu
 
-/** A lane that stops what the agent proposes. Its first words tell: "Wait, I will look at it". */
-function denies(label: string) {
-  const first = label.normalize('NFD').replace(/\p{M}/gu, '').split(/[,;:.(]|\s(?:y|o|and|or)\s/iu)[0]!.trim()
-  return saysNo(first) || REJECTS.test(first)
-}
+/** The first words of a label tell: "Wait, I will look at it". */
+const start = (label: string) => label.normalize('NFD').replace(/\p{M}/gu, '').split(/[,;:.(]|\s(?:y|o|and|or)\s/iu)[0]!.trim()
+const denies = (label: string) => saysNo(start(label)) || REJECTS.test(start(label))
 
 /** Accepting is to go ahead as proposed: with a yes, with what the agent recommends, or with the only lane that does not stop. */
 export function laneKind(options: string[], choice: number, recommended = -1): Kind {
-  if (denies(options[choice]!)) return 'deny'
-  return YES.test(options[choice]!) || choice === recommended || options.filter(o => !denies(o)).length === 1 ? 'accept' : 'choose'
+  // Leaving it as it is only stops something when no other lane does: next to a "Wait", it is one of the ways to go.
+  const outright = options.some(o => denies(o) && !LEAVES.test(start(o)))
+  const stops = (label: string) => denies(label) && !(outright && LEAVES.test(start(label)))
+  if (stops(options[choice]!)) return 'deny'
+  return YES.test(options[choice]!) || choice === recommended || options.filter(o => !stops(o)).length === 1 ? 'accept' : 'choose'
 }
 
 export function kindOf({ steps, replies, options, choice = -1, recommended, permission, answer }: Card): Kind {
@@ -57,7 +61,8 @@ export function kindOf({ steps, replies, options, choice = -1, recommended, perm
   }
   if (choice >= 0) return laneKind(options.map(o => o.label), choice, recommended)
   // There, words are a no with its reason.
-  return permission ? 'deny' : QUESTION.test(answer) ? 'ask' : 'reply'
+  if (permission) return 'deny'
+  return QUESTION.test(answer) || BARE.test(answer) ? 'ask' : YES.test(answer) ? 'accept' : denies(answer) ? 'deny' : 'reply'
 }
 
 export function toAct(card: Card, kind: Kind, at: number, by: By = {}): Act {
