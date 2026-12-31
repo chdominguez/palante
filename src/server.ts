@@ -6,7 +6,7 @@ import type { Card } from './cards.ts'
 import type { Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { Conflict, type Engine } from './engine.ts'
-import type { Launch } from './launch.ts'
+import { placeId, type Launch } from './launch.ts'
 import { NAME } from './name.ts'
 import { Now } from './now.ts'
 import { readPull, type Pull } from './pull.ts'
@@ -73,8 +73,8 @@ const publicCard = ({ origin, hash, path, text, session, source, pending, choice
   picker: card.picker || !!card.steps,
 })
 
-const publicLaunch = ({ id, where, task, state, releaseAt, branch, error, unsure, resume, source, repo }: Launch) =>
-  ({ id, where, task, state, releaseAt, branch, error, repo: `${source}:${repo}`, unsure, canRetry: state === 'failed' && (!unsure || !!resume) })
+const publicLaunch = ({ id, where, task, state, releaseAt, branch, error, unsure, resume, source, repo, folder, choice }: Launch) =>
+  ({ id, where, task, state, releaseAt, branch, error, repo: folder ? placeId(folder) : `${source}:${repo}`, ...choice, unsure, canRetry: state === 'failed' && (!unsure || !!resume) })
 
 export interface Deps {
   config: Config; store: Store; engine: Engine; token: string; web: string
@@ -194,10 +194,13 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       return hear(sound, transcribe, config.language, card?.options, card?.recommended)
     }
 
-    if (route === 'GET repos') return engine.launches.repos()
+    if (route === 'GET repos') return { ...await engine.launches.repos(), folders: await engine.launches.folders() }
+    if (route === 'GET programs') return engine.launches.programs.list()
+    // Only looks: the folder is made when the agent starts.
+    if (route === 'POST projects') return engine.launches.find((await readBody(req)).name)
     if (route === 'POST launches') {
-      const { repo, task } = await readBody(req)
-      return publicLaunch(await engine.launches.add(repo, task))
+      const { repo, task, ...choice } = await readBody(req)
+      return publicLaunch(await engine.launches.add(repo, task, choice))
     }
     if (route === 'POST launches/:id/undo') return publicLaunch(engine.launches.undo(id))
     if (route === 'POST launches/:id/retry') return publicLaunch(engine.launches.retry(id))

@@ -55,8 +55,10 @@ function serve() {
       ...(config.t3 && { t3: new T3({ ...config.t3, language: config.language }) }),
     },
     config.extractor ? commandExtractor(config.extractor, config.owner) : plainExtractor,
-    { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes },
+    { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes, projects: config.projects },
   )
+  // The first lists of models take a while.
+  engine.launches.programs.list().catch(error => console.error('programs:', error.message))
   const app = createApp({
     config, store, engine, token: inboxToken(config.stateDir), web: join(import.meta.dirname, '../web'),
     signIn: config.signIn && new SignIn(store, config.origin, config.logins, config.signIn),

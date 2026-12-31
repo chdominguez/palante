@@ -1,6 +1,7 @@
+import { basename } from 'node:path'
 import type { Context, Extraction } from '../src/extract.ts'
 import { Engine, type EngineOptions } from '../src/engine.ts'
-import type { Agent, Asked, Entry, Place, Reply, Source } from '../src/source.ts'
+import type { Agent, Asked, Entry, Model, Place, Reply, Repo, Source, Start } from '../src/source.ts'
 import { nameOf } from '../src/orca.ts'
 import { Store } from '../src/store.ts'
 
@@ -59,17 +60,37 @@ export const EXPORT: Asked[] = [
   { question: 'Where does the button go?', options: ['At the top', 'In the menu'] },
 ]
 
+const models = (names: string, efforts: string[] = [], group?: string): Model[] => names.split(', ').map(name => ({ id: name.toLowerCase().replaceAll(' ', '-'), name, efforts, ...(group && { group }) }))
+/** Lets a source that starts agents choose their program and model. */
+export function thinks(host: FakeHost) {
+  const lists: Record<string, Model[]> = {
+    claude: models('Opus 5.6, Fable 5.2, Sonnet 5.6, Haiku 5.5, Opus 5.5, Sonnet 5.5, Fable 5.1, Haiku 4.5', ['low', 'medium', 'high', 'xhigh', 'max']),
+    codex: models('GPT-6 Luna, GPT-5.6 Luna', ['low', 'high']),
+    opencode: [...models('DeepSeek V4.1 Flash, Kimi K3, Qwen 4 Coder, Qwen 3 Coder, a-model-with-a-name-that-is-far-too-long-for-the-pill', ['none', 'high'], 'OpenRouter'), ...models('GLM 5.1', [], 'NanoGPT')],
+    claw: [],
+  }
+  Object.assign(host, {
+    programs: async () => [['claude', 'Claude'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['claw', 'OpenClaw']].map(([id, name]) => ({ id, name })),
+    models: async (id: string) => ({ models: lists[id] }),
+  })
+}
+
 /** Lets a source start agents, in repos that are hidden when the name starts with a dot, except the ones `refuse` has a reason for. */
 export function creates(host: FakeHost, repos: string[], refuse: (task: string) => Error | undefined = () => undefined, ms = 0) {
-  const started: string[][] = []
+  const started: [repo: string, task: string, start: Start][] = [], added: Repo[] = []
   Object.assign(host, {
-    repos: async () => repos.map(name => ({ id: name, name, hidden: name.startsWith('.') })),
-    create: async (...args: string[]) => {
+    repos: async () => [...repos.map(name => ({ id: name, name, hidden: name.startsWith('.') })), ...added],
+    addRepo: async (path: string) => {
+      const name = basename(path)
+      added.push({ id: name, name, path })
+      return name
+    },
+    create: async (...args: [string, string, Start]) => {
       started.push(args)
       await wait(ms)
-      const reason = refuse(args[1]!)
+      const reason = refuse(args[1])
       if (reason) throw reason
-      const id = nameOf(args[1]!)
+      const id = nameOf(args[1])
       host.say(id, 'On it.', 'working')
       return id
     },

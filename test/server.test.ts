@@ -65,6 +65,7 @@ test('the owner starts agents, a program does not', async () => {
   const program = { authorization: 'Bearer abc123', 'content-type': 'application/json' }
   assert.equal((await call('GET', '/api/repos', program)).status, 403)
   assert.equal((await call('POST', '/api/launches', program, { repo: 'orca:r1', task: 'Hi' })).status, 403)
+  for (const [method, path] of [['GET', '/api/programs'], ['POST', '/api/projects']] as const) assert.equal((await call(method, path, program, method === 'POST' ? { name: 'x' } : undefined)).status, 403)
   assert.equal((await call('POST', '/api/launches', { ...owner, origin: 'https://evil.example' }, { repo: 'orca:r1', task: 'Hi' })).status, 403)
   assert.deepEqual((await call('GET', '/api/repos', owner)).json, { repos: [{ id: 'orca:r1', name: 'web' }], hidden: [], recent: [] })
   assert.equal((await call('POST', '/api/launches', owner, { repo: 'orca:r9', task: 'Hi' })).status, 409)

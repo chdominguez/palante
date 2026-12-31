@@ -32,8 +32,15 @@ export interface Asked { question: string; options: string[]; /** Takes more tha
 export interface Reply { options: number[]; text?: string }
 
 /** Where a new agent can work. The id means something only to its source. One that was put away is only found by its name. */
-export interface Repo { id: string; name: string; hidden?: boolean }
+export interface Repo { id: string; name: string; hidden?: boolean; /** Its folder, when it is on this machine. */ path?: string }
+/** A program that agents run in, and what it can think with. `group` is who serves a model, when there are several. */
+export interface Program { id: string; name: string }
+export interface Model { id: string; name: string; group?: string; efforts: string[] }
+/** How to start an agent, besides where and with what task. `resume` comes from the `Unsure` of an earlier try. */
+export interface Start { program?: string; model?: string; effort?: string; resume?: string }
 
+/** The request does not fit the state of things. */
+export class Conflict extends Error {}
 /** Nobody knows whether the agent started, so starting it again could make two. `resume` asks the source about that same try. */
 export class Unsure extends Error {
   resume?: string
@@ -52,9 +59,15 @@ export interface Source {
   repos?(): Promise<Repo[]>
   /**
    * Starts an agent in a new workspace. It resolves once the agent has the task, with the agent's id,
-   * or with none when `agents` will never list it. `resume` comes from the `Unsure` of an earlier try.
+   * or with none when `agents` will never list it.
    */
-  create?(repo: string, task: string, resume?: string): Promise<string>
+  create?(repo: string, task: string, start?: Start): Promise<string>
+  /** What `create` can start. Leave both out when there is nothing to choose. */
+  programs?(): Promise<Program[]>
+  /** `partial` when it was cut short. */
+  models?(program: string): Promise<{ models: Model[]; partial?: boolean }>
+  /** Puts a folder of this machine in `repos`, and gives its id. The same one twice is not an error. */
+  addRepo?(path: string): Promise<string>
   /** Closes a workspace. It must refuse rather than lose work. */
   close?(worktree: string): Promise<void>
 }

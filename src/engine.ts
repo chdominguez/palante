@@ -12,6 +12,8 @@ export interface EngineOptions {
   language: 'en' | 'es'
   undoSeconds: number
   laterMinutes: number
+  /** Folder where new projects go. */
+  projects?: string
   /** A chat must be quiet this long before it is read: agents often start again at once. */
   settleMs?: number
   /** Stands in for git in the tests. */
@@ -78,7 +80,7 @@ export class Engine {
     this.#sources = sources
     this.#extract = extract
     this.#options = options
-    this.launches = new Launches(store, sources, options.undoSeconds)
+    this.launches = new Launches(store, sources, options.undoSeconds, options.projects)
     this.closings = new Closings(store, sources, options)
     for (const card of store.live()) {
       if (card.state === 'held') this.#releaseLater(card)

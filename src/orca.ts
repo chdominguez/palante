@@ -1,18 +1,22 @@
 import { basename, dirname } from 'node:path'
 import { answerOnScreen, onScreen, type Pairing } from './orca-phone.ts'
 import { run } from './run.ts'
-import { Unsure, type Agent, type Entry, type Place, type Reply, type Repo, type Source } from './source.ts'
+import { Unsure, type Agent, type Entry, type Model, type Place, type Reply, type Repo, type Source, type Start } from './source.ts'
 
 class Refused extends Error {
   reason: string
   resume?: string
   unsure: boolean
+  models?: any[]
+  unsupported: boolean
   constructor(what: string, error?: any) {
     const reason = error?.message ?? 'failed'
     super(`${what}: ${reason}`)
     this.reason = reason
     this.unsure = error?.data?.launchOutcome === 'unknown' || error?.code === 'agent_session_operation_unknown'
     this.resume = error?.data?.operationId
+    this.models = error?.data?.models
+    this.unsupported = error?.code === 'capability_unsupported'
   }
 }
 
@@ -91,16 +95,41 @@ export class Orca implements Source {
     const git = repos.filter((r: any) => r.kind === 'git')
     // Two with one name are told apart by the folder they are in.
     const twice = (r: any) => git.filter((other: any) => other.displayName === r.displayName).length > 1
-    return git.map((r: any): Repo => ({ id: r.id, name: twice(r) ? `${r.displayName} (${basename(dirname(r.path))})` : r.displayName, hidden: !!r.hiddenAt }))
+    return git.map((r: any): Repo => ({ id: r.id, name: twice(r) ? `${r.displayName} (${basename(dirname(r.path))})` : r.displayName, hidden: !!r.hiddenAt, path: r.path }))
+  }
+  async addRepo(path: string) { return (await this.#call(['repo', 'add', '--path', path])).repo.id as string }
+
+  /** The one of the config goes first. */
+  async programs() {
+    const { agents } = await this.#call(['agent', 'installed'])
+    return agents.map((a: any) => ({ id: a.id as string, name: a.name as string })).sort((a: any, b: any) => Number(b.id === this.#agent) - Number(a.id === this.#agent))
+  }
+  async models(program: string) {
+    let partial = false
+    const { models } = await this.#call(['agent', 'models', '--agent', program], 60_000).catch(error => {
+      // Out of patience with a slow one, Orca still says those that it knows.
+      if (error instanceof Refused && error.models?.length) return partial = true, { models: error.models }
+      // This one takes no model.
+      if (error instanceof Refused && error.unsupported) return { models: [] }
+      throw error
+    })
+    return {
+      partial,
+      // Another name for one that is in the list is left out.
+      models: models.filter((m: any) => !m.resolvedModel || m.resolvedModel === m.id || !models.some((o: any) => o.id === m.resolvedModel)).map((m: any): Model => {
+        const [group, name] = m.label?.match(/^(.+?) \/ (.+)$/)?.slice(1) ?? [undefined, m.label || m.id]
+        return { id: m.id, name, ...(group && { group }), efforts: (m.efforts ?? []).map((e: any) => e.value).filter((e: string) => e !== 'default') }
+      }),
+    }
   }
 
-  async create(repo: string, task: string, resume?: string) {
+  async create(repo: string, task: string, { program = this.#agent, model, effort, resume }: Start = {}) {
     let launch: any
     try {
       const { launch: result } = await this.#call([
         'worktree', 'create', '--repo', `id:${repo}`, '--name', nameOf(task), '--no-parent',
         // As one argument: a task may start with dashes.
-        '--agent', this.#agent, '--surface', 'chat', `--prompt=${task}`, ...(resume ? ['--retry-launch', resume] : []),
+        '--agent', program, ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '--surface', 'chat', `--prompt=${task}`, ...(resume ? ['--retry-launch', resume] : []),
       ], 300_000)
       launch = result
     } catch (error) {

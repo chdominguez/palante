@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { Conflict } from '../src/launch.ts'
+import { newestFirst } from '../src/programs.ts'
+import { slug } from '../src/projects.ts'
+import { run } from '../src/run.ts'
 import { nameOf, Orca } from '../src/orca.ts'
 import { Unsure } from '../src/source.ts'
 import { setup, wait } from './helpers.ts'
 
 /** A deck whose source can start agents. `fail` is thrown by the next start. */
-function deck() {
-  const made = setup(), started: string[][] = [], fail: Error[] = []
+function deck(options = {}) {
+  const made = setup(options), started: any[][] = [], fail: Error[] = []
   Object.assign(made.host, {
     repos: async () => [{ id: 'r1', name: 'web' }, { id: 'r2', name: 'api' }],
-    create: async (...args: string[]) => {
+    create: async (...args: any[]) => {
       started.push(args)
       if (fail.length) throw fail.pop()
       made.host.say('new', 'On it.', 'working')
@@ -29,7 +32,7 @@ test('a new agent starts after the undo window and is on when it shows up', asyn
   assert.equal(engine.launches.view()[0]!.state, 'held')
   assert.equal(started.length, 0)
   await wait(90)
-  assert.deepEqual(started, [['r2', 'Add a compact mode', undefined]])
+  assert.deepEqual(started, [['r2', 'Add a compact mode', {}]])
   assert.equal(engine.launches.view()[0]!.state, 'sent')
   await engine.tick()
   assert.deepEqual(engine.launches.view().map(l => [l.id, l.state, l.branch, l.where]), [[id, 'on', 'fix/new', 'api']])
@@ -72,7 +75,7 @@ test('one that may have started is not started twice', async () => {
   await wait(90)
   engine.launches.retry(id)
   await wait(90)
-  assert.deepEqual(started.map(s => s[2]), [undefined, 'try-1'], 'the same try')
+  assert.deepEqual(started.map(s => s[2].resume), [undefined, 'try-1'], 'the same try')
 
   fail.push(new Unsure('No answer'))
   const other = await engine.launches.add('orca:r1', 'Two')
@@ -83,6 +86,10 @@ test('one that may have started is not started twice', async () => {
   store.write(`launch:${other.id}`, { ...other, state: 'starting' })
   assert.throws(() => make().launches.retry(other.id), Conflict)
   assert.equal(started.length, 3)
+
+  // Cut while its folder was being made, there is no agent yet.
+  store.write(`launch:${other.id}`, { ...other, state: 'starting', folder: { path: '/none', fresh: false } })
+  assert.equal(make().launches.retry(other.id).state, 'held')
 })
 
 const folder = mkdtempSync(join(tmpdir(), 'palante-'))
@@ -100,8 +107,8 @@ const launched = (outcome: string, kind = 'structured') => ({ ok: true, result: 
 
 test('Orca gets the task as one argument', async () => {
   const { source, args } = orca(launched('journaled'))
-  assert.equal(await source.create('r1', '--force $(id); "x"', 'try-1'), 's1')
-  for (const arg of ['id:r1', '--no-parent', '--prompt=--force $(id); "x"', '--retry-launch', 'try-1']) assert.ok(args().includes(arg), arg)
+  assert.equal(await source.create('r1', '--force $(id); "x"', { program: 'codex', model: 'gpt-6-luna', effort: 'high', resume: 'try-1' }), 's1')
+  for (const arg of ['codex', 'gpt-6-luna', 'high', 'id:r1', '--no-parent', '--prompt=--force $(id); "x"', '--retry-launch', 'try-1']) assert.ok(args().includes(arg), arg)
   assert.ok(!args().includes('--force'))
   assert.equal(nameOf('¡Añade un modo compacto a la lista!'), 'anade-un-modo-compacto-a')
   assert.equal(nameOf('修复'), 'task')
@@ -129,5 +136,115 @@ test('a repo that was put away is not offered, but it can still be chosen', asyn
   await engine.launches.add('orca:r2', 'Hi')
   assert.deepEqual(await engine.launches.repos(), { repos: [{ id: 'orca:r1', name: 'web' }], hidden: [{ id: 'orca:r2', name: 'old' }], recent: [] })
   await wait(90)
-  assert.deepEqual(started, [['r2', 'Hi', undefined]])
+  assert.deepEqual(started, [['r2', 'Hi', {}]])
+})
+
+const plain = (id: string, efforts: string[] = []) => ({ id, name: id, efforts })
+test('a model is chosen from what each program has, and the last one is remembered', async () => {
+  const { host, engine, started } = deck()
+  Object.assign(host, {
+    programs: async () => [{ id: 'claude', name: 'Claude' }, { id: 'open', name: 'OpenCode' }, { id: 'claw', name: 'Claw' }],
+    models: async (program: string) => program === 'claude' ? { models: [plain('opus', ['low', 'high'])] }
+      : program === 'open' ? { models: [{ ...plain('router/a'), group: 'Router' }, { ...plain('nano/b'), group: 'Nano' }] } : { models: [] },
+  })
+  const { programs, chosen } = await engine.launches.programs.list()
+  assert.deepEqual(programs.map(p => [p.id, p.name, p.models.map(m => m.id)]), [
+    ['orca:claude', 'Claude', ['opus']], ['orca:open/Router', 'Router', ['router/a']], ['orca:open/Nano', 'Nano', ['nano/b']], ['orca:claw', 'Claw', []],
+  ])
+  assert.deepEqual(chosen, [])
+  for (const wrong of [{ program: 'orca:other' }, { program: 'orca:open/Router' }, { program: 'orca:claude', model: 'router/a' }, { program: 'orca:claude', model: 'opus', effort: 'max' }, { program: 'orca:claude', effort: 'low' }]) {
+    await assert.rejects(engine.launches.add('orca:r1', 'Hi', wrong), Conflict)
+  }
+  await engine.launches.add('orca:r1', 'Hi', { program: 'orca:open/Router', model: 'router/a' })
+  await engine.launches.add('orca:r1', 'Hi', { program: 'orca:claude', model: 'opus', effort: 'high' })
+  await wait(90)
+  assert.deepEqual(started.map(s => s[2]), [{ program: 'open', model: 'router/a' }, { program: 'claude', model: 'opus', effort: 'high' }])
+  assert.deepEqual((await engine.launches.programs.list()).chosen.map(c => c.model), ['opus', 'router/a'])
+})
+
+test('a program that is slow, fails or cuts its list short does not take the others with it', async () => {
+  const { host, engine, store } = deck()
+  let open = async (): Promise<any> => ({ models: [plain('a'), plain('b')] })
+  Object.assign(host, {
+    programs: async () => [{ id: 'claude', name: 'Claude' }, { id: 'open', name: 'OpenCode' }],
+    models: (program: string) => program === 'claude' ? Promise.resolve({ models: [plain('opus')] }) : open(),
+  })
+  const lists = async () => (await engine.launches.programs.list()).programs.map(p => p.models.length)
+  const stale = () => store.write('models:orca:open', { ...store.read<{}>('models:orca:open'), at: 0 })
+  assert.deepEqual(await lists(), [1, 2])
+  for (const next of [async () => ({ models: [plain('a')], partial: true }), async () => { throw new Error('slow') }, () => new Promise(() => {})]) {
+    open = next
+    stale()
+    assert.deepEqual(await lists(), [1, 2])
+    await wait(5)
+    assert.deepEqual(await lists(), [1, 2])
+  }
+})
+
+test('models with a newer version go last', () => {
+  const names = ['Opus 5', 'Opus 5.6', 'Sonnet 5.6', 'GPT-5.6-Luna', 'GPT-6-Luna', 'Haiku 4.10', 'Haiku 4.9', 'Flash Latest', 'V4.1 Flash 1214', 'V4.1 Flash (free)', 'V4 Flash 0731', 'Kimi K2.6', 'Kimi K3']
+  assert.deepEqual(newestFirst(names.map(name => ({ name }))).map(m => m.name + (m.old ? ' old' : '')), [
+    'Opus 5.6', 'Sonnet 5.6', 'GPT-6-Luna', 'Haiku 4.10', 'Flash Latest', 'V4.1 Flash 1214', 'V4.1 Flash (free)', 'Kimi K3',
+    'Opus 5 old', 'GPT-5.6-Luna old', 'Haiku 4.9 old', 'V4 Flash 0731 old', 'Kimi K2.6 old',
+  ])
+})
+
+test('Orca says the models it knows even when a list does not end', async () => {
+  const model = (id: string, more = {}) => ({ id, label: id, efforts: [{ value: 'default', label: 'Default' }, { value: 'low', label: 'Low' }], ...more })
+  const list = await orca({ ok: true, result: { models: [model('opus', { resolvedModel: 'opus-5' }), model('opus-5', { isDefault: true }), model('router/x', { label: 'Router / Maker / X' })] } }).source.models('any')
+  assert.deepEqual(list, { partial: false, models: [
+    { id: 'opus-5', name: 'opus-5', efforts: ['low'] }, { id: 'router/x', name: 'Maker / X', group: 'Router', efforts: ['low'] },
+  ] })
+  const cut = await orca({ ok: false, error: { code: 'model_catalog_timeout', message: 'Timed out', data: { models: [model('a')] } } }, 1).source.models('any')
+  assert.deepEqual([cut.partial, cut.models.map((m: { id: string }) => m.id)], [true, ['a']])
+  assert.deepEqual((await orca({ ok: false, error: { code: 'capability_unsupported', message: 'No' } }, 1).source.models('any')).models, [])
+  await assert.rejects(orca({ ok: false, error: { code: 'model_catalog_timeout', message: 'Timed out' } }, 1).source.models('any'), /Timed out/)
+})
+
+test('a new project is made when its agent starts, and a folder that is there is offered', async () => {
+  const projects = realpathSync(mkdtempSync(join(folder, 'projects-'))), added: string[] = [], git = (name: string, ...args: string[]) => run(['git', '-C', join(projects, name), ...args])
+  const { host, engine, started, fail } = deck({ projects })
+  Object.assign(host, {
+    repos: async () => [{ id: 'r1', name: 'web', path: join(projects, 'web') }, ...added.map(path => ({ id: path, name: path, path }))],
+    addRepo: async (path: string) => { added.push(path); return path },
+  })
+  const { launches } = engine, find = async (name: string) => { const { state, id } = await launches.find(name); return [state, id] }
+  for (const name of ['web', 'old', 'notes', 'empty']) mkdirSync(join(projects, name))
+  for (const name of ['web', 'old']) { await git(name, 'init', '-q'); await git(name, '-c', 'user.name=a', '-c', 'user.email=a@b', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'One') }
+  writeFileSync(join(projects, 'notes', 'a.txt'), 'mine')
+  writeFileSync(join(projects, 'file'), 'mine')
+
+  assert.deepEqual(await launches.folders(), [{ id: `folder:${projects}/old`, name: 'old' }])
+  assert.deepEqual(await find('../../Café  de Olé!'), ['new', 'new:cafe-de-ole'])
+  assert.deepEqual(await find('empty'), ['new', 'new:empty'])
+  assert.deepEqual(await find('web'), ['listed', 'orca:r1'])
+  assert.deepEqual(await find('old'), ['there', `folder:${projects}/old`])
+  assert.deepEqual(await find(`${projects}/old/`), ['there', `folder:${projects}/old`])
+  assert.deepEqual([await find('notes'), await find('file'), await find(`${projects}/notes`)], [['taken', undefined], ['taken', undefined], ['taken', undefined]])
+  assert.deepEqual([await find(`${projects}/none`), await find('..'), await find('/'), await find('')], [['missing', undefined], ['invalid', undefined], ['invalid', undefined], ['invalid', undefined]])
+  for (const id of ['new:../out', 'new:notes', 'new:Shop', `folder:${projects}/notes`, 'folder:/none', `folder:${projects}/../${projects}/old`]) await assert.rejects(launches.add(id, 'Hi'), Conflict, id)
+
+  // Undone in time, there is nothing to clean.
+  launches.undo((await launches.add('new:shop', 'Start it')).id)
+  await wait(90)
+  assert.equal(existsSync(join(projects, 'shop')), false)
+
+  fail.push(new Error('No space left'))
+  const { id } = await launches.add('new:shop', 'Start it')
+  await wait(400)
+  launches.retry(id)
+  await wait(200)
+  assert.deepEqual([started.map(s => s[0]), added], [[join(projects, 'shop'), join(projects, 'shop')], [join(projects, 'shop')]])
+  assert.equal((await git('shop', 'log', '--format=%s', 'main')).trim(), 'Start')
+  assert.deepEqual((await launches.repos()).recent, [`orca:${join(projects, 'shop')}`])
+
+  await launches.add(`folder:${projects}/old`, 'Go on')
+  await wait(200)
+  assert.equal(started.at(-1)![0], join(projects, 'old'))
+  assert.equal((await git('old', 'log', '--format=%s')).trim(), 'One', 'nothing is added to it')
+  assert.equal(slug('.git'), 'git')
+
+  const without = deck().engine.launches
+  assert.equal(await without.folders(), undefined)
+  await assert.rejects(without.add('new:shop', 'Hi'), Conflict)
 })
