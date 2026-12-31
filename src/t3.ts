@@ -59,7 +59,7 @@ export class T3 implements Source {
   }
 
   /** The threads of the owner, without those that agents start for themselves. */
-  async #threads() {
+  async #threads(): Promise<{ thread: any; project: any }[]> {
     const { projects, threads } = await this.#call('/api/orchestration/shell')
     const folders = new Map<string, any>(projects.map((p: any) => [p.id, p]))
     return threads.filter((t: any) => !t.lineage?.parentThreadId && !t.archivedAt && !t.settledAt && !t.deletedAt)
@@ -67,7 +67,7 @@ export class T3 implements Source {
   }
 
   async agents() {
-    return (await this.#threads()).map(({ thread, project }: any): Agent => ({
+    return (await this.#threads()).map(({ thread, project }): Agent => ({
       id: thread.id,
       title: thread.title,
       repo: project?.title ?? '',
@@ -78,7 +78,7 @@ export class T3 implements Source {
   }
 
   async places() {
-    return new Map<string, Place>((await this.#threads()).map(({ thread, project }: any) => [thread.id, {
+    return new Map<string, Place>((await this.#threads()).map(({ thread, project }) => [thread.id, {
       path: thread.worktreePath ?? project?.workspaceRoot ?? '',
       branch: thread.branch ?? '',
       repo: project?.title ?? '',
