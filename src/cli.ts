@@ -106,6 +106,13 @@ async function setup(source: Host = 'orca') {
   if (!HOSTS.includes(source)) throw new Error(HELP)
   if (!existsSync(configPath())) await configure(configPath(), source)
   else if (add(configPath(), source) && await running(settings())) console.log('Restart the server to add it')
+  // Without it the phone would connect to an empty deck.
+  if (source === 't3') {
+    const { t3, language } = settings()
+    await new T3({ ...t3!, language }).agents().catch(error => {
+      throw new Error(`T3 Code did not answer: ${(error as Error).message.split('\n')[0]}\nOpen it, check that its t3 command works in this terminal, and run this again`)
+    })
+  }
   await start()
   await publish(loadConfig(undefined, false))
   if (source === 'orca' && await panel()) return console.log('\nIn Orca, press "Connect a phone"')
