@@ -135,13 +135,13 @@ import XCTest
 
     func testHoldingTheButtonDownOpensTheBoxListening() {
         openDeck("-fresh")
-        any("new").press(forDuration: 0.8)
+        any("new").press(forDuration: 1.2) // a busy Mac sees a shorter one as a tap
         XCTAssert(any("task").waitForExistence(timeout: 5))
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(NSPredicate(format: "label IN {'Allow', 'Permitir', 'OK'}")).firstMatch
         if allow.waitForExistence(timeout: 4) { allow.tap() }
         XCTAssert(any("dictate").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
         shot("new-listening")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "listening: \(any("dictate").value ?? "")")
         app.buttons["close-new"].tap()
         XCTAssert(any("task").waitForNonExistence(timeout: 5))
         question("Which colour for the button?")
