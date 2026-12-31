@@ -28,7 +28,7 @@ targets:
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).refresh]
         NSCameraUsageDescription: Reads the QR code of your server
-        NSMicrophoneUsageDescription: Hears your answers in auto voice
+        NSMicrophoneUsageDescription: Hears your answers and your tasks
         # A server in your own network, without a certificate.
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         NSLocalNetworkUsageDescription: Reaches a server in your own network

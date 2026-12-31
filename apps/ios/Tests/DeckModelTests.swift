@@ -164,6 +164,76 @@ import Testing
     }
 }
 
+@Suite(.serialized) struct NewAgentTests {
+    let service = SampleDeck(undoSeconds: 0.2, patience: .milliseconds(100))
+    let model: DeckModel
+    init() async {
+        NewAgent.draft = ""
+        model = DeckModel(service)
+        model.calm = true
+        await model.refresh()
+    }
+    private func fill(_ task: String, _ repo: String?) -> NewAgent {
+        model.create()
+        model.creating!.write(task)
+        if let repo { model.creating!.choose(repo) }
+        return model.creating!
+    }
+
+    @Test func undoneItGivesTheWordsBackAndNothingStarts() async throws {
+        await fill("Add a compact mode", "web").submit()
+        #expect(model.creating == nil && NewAgent.draft.isEmpty && model.deck?.waiting == 1)
+        await model.back(model.toast?.step)
+        #expect(model.creating?.text == "Add a compact mode" && model.creating?.repo == "web")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(service.log == ["undone: Add a compact mode"])
+    }
+    @Test func itSaysThatItRunsOnceAndTheRepoIsTheNextOne() async throws {
+        await fill("Add a compact mode", "web").submit()
+        try await Task.sleep(for: .milliseconds(500))
+        model.toast.map { _ in model.say("") }
+        await model.refresh()
+        #expect(model.toast?.running == "compact-mode" && service.log == ["web < Add a compact mode"])
+        model.say("")
+        await model.refresh()
+        #expect(model.toast?.running == nil)
+        model.create()
+        await model.creating?.load()
+        #expect(model.creating?.repo == "web" && model.creating?.text == "")
+    }
+    @Test func oneThatDidNotStartComesBackWithTheReason() async throws {
+        await fill("Please fail", "web").submit()
+        try await Task.sleep(for: .milliseconds(500))
+        model.say("")
+        await model.refresh()
+        let box = try #require(model.creating)
+        #expect(box.text == "Please fail" && box.again && box.reason?.contains("The base branch is gone") == true)
+        box.write("Please fail, or not")
+        #expect(!box.again)
+        model.creating = nil
+        #expect(NewAgent.draft == "Please fail, or not")
+        try await Task.sleep(for: .milliseconds(50))
+        await model.refresh()
+        #expect(model.deck?.launches == [])
+    }
+    @Test func aDeadServerKeepsTheWords() async {
+        let box = fill("Add a compact mode", "web")
+        service.broken = .offline
+        await box.submit()
+        #expect(model.creating === box && box.reason != nil && NewAgent.draft == "Add a compact mode")
+    }
+    @Test func aNamedRepoIsProposedButNeverOverOneChosenByHand() async {
+        let box = fill("", nil)
+        await box.submit()
+        #expect(!box.picking, "without words there is nothing to send yet")
+        box.hear(Dictated(text: "In web shop, fix the cart", repo: "web-shop"))
+        #expect(box.repo == "web-shop" && service.log.isEmpty && model.deck?.waiting == 0)
+        box.choose("api")
+        box.hear(Dictated(text: "and in web the footer", repo: "web"))
+        #expect(box.repo == "api" && box.text == "In web shop, fix the cart and in web the footer")
+    }
+}
+
 @Suite struct LessonTests {
     @Test func eachStepTakesOnlyItsGesture() async {
         let lesson = Lesson(), model = lesson.model

@@ -4,8 +4,8 @@ import SwiftUI
 enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voice }
 
 @Observable final class DeckModel {
-    struct Step: Equatable { let id: String; let action: Action; let until: Date; let way: Way }
-    struct Toast: Equatable { let id = UUID(); let text: String; var step: Step?; let until: Date }
+    struct Step: Equatable { let id: String; let action: Action; let until: Date; let way: Way; var launch = false }
+    struct Toast: Equatable { let id = UUID(); let text: String; var running: String?; var step: Step?; let until: Date }
     struct Draft { let id: String; var text: String; var at: Date }
     struct Composer: Identifiable {
         enum Mode { case answer, ask }
@@ -32,6 +32,12 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
     private(set) var taken: [Step] = []
     private(set) var toast: Toast?
     var composer: Composer?
+    /// The box of a new agent.
+    var creating: NewAgent? { didSet { if creating == nil { oldValue?.closed() } } }
+    private(set) var repos: Repos?
+    /// Another screen is over the deck.
+    @ObservationIgnored var away = false
+    @ObservationIgnored private var told: Set<String> = []
     var details: Card?
     var confirming: LaneID?
     private(set) var nudged: [LaneID: Int] = [:]
@@ -72,6 +78,7 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
         guard !busy else { return }
         await load()
         settle()
+        tell()
     }
 
     private func load() async {
@@ -82,13 +89,13 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
         } catch let error as Trouble {
             trouble = error
             // Out: what was on screen is not for this phone any more.
-            if error == .signIn { deck = nil; shown = nil; details = nil; composer = nil; read = [:] }
+            if error == .signIn { deck = nil; shown = nil; details = nil; composer = nil; creating = nil; repos = nil; read = [:] }
         } catch {}
     }
 
     /// Puts the right card on screen, unless somebody is in the middle of something.
     private func settle() {
-        guard let deck, !busy, composer == nil, !holding, confirming == nil else { return }
+        guard let deck, !busy, composer == nil, creating == nil, !holding, confirming == nil else { return }
         let now = deck.cards.first { $0.id == shown?.id } ?? deck.cards.first
         if now != shown {
             if now?.id != shown?.id, offset == .zero, !calm { withAnimation(.smooth(duration: 0.25)) { shown = now } } else { shown = now }
@@ -206,6 +213,7 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
         taken.removeAll { $0 == step }
         if toast?.step == step { toast = nil }
         rest()
+        if step.launch { return await undoLaunch(step.id) }
         if await perform(step.id, step.action) {
             await show(step.id, from: step.way)
             did?(move)
@@ -265,10 +273,46 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
         settle()
     }
 
+    // New agents
+
+    func create(listening: Bool = false) {
+        guard deck?.canCreate == true, creating == nil, composer == nil, !busy else { return }
+        creating = NewAgent(self)
+        if listening { voice.hark() }
+    }
+    func created(_ launch: Launch) {
+        creating = nil
+        let step = Step(id: launch.id, action: .undo, until: .now + (deck?.undoSeconds ?? 5), way: .right, launch: true)
+        taken.append(step)
+        say(String(localized: "Creating"), step)
+        Task { await refresh() }
+    }
+    private func undoLaunch(_ id: String) async {
+        do { creating = NewAgent(self, back: try await service.undoLaunch(id)) }
+        catch { say(error as? Trouble == .closed ? String(localized: "Already started") : Say.trouble(error)) }
+        await refresh()
+    }
+    /// The last list serves while a new one comes.
+    func loadRepos() async -> Bool {
+        do { repos = try await service.repos(); return true } catch { return false }
+    }
+    /// Says that a new agent is running, or opens the box again for one that is not.
+    private func tell() {
+        guard let launches = deck?.launches, !away, !busy, !holding, creating == nil, composer == nil, details == nil, confirming == nil, toast?.step == nil else { return }
+        if let failed = launches.first(where: { $0.state == .failed && !told.contains("\($0.id)\($0.releaseAt)") }) {
+            told.insert("\(failed.id)\(failed.releaseAt)")
+            Haptics.failed()
+            creating = NewAgent(self, back: failed)
+        } else if let on = launches.first(where: { $0.state == .on && !told.contains($0.id) }) {
+            told.insert(on.id)
+            say(String(localized: "\(on.name) is running"), running: on.name)
+        }
+    }
+
     // Notices
 
-    func say(_ text: String, _ step: Step? = nil) {
-        let toast = Toast(text: text, step: step, until: step?.until ?? .now + 3)
+    func say(_ text: String, _ step: Step? = nil, running: String? = nil) {
+        let toast = Toast(text: text, running: running, step: step, until: step?.until ?? .now + 3)
         withAnimation(calm ? nil : .snappy) { self.toast = toast }
         AccessibilityNotification.Announcement(text).post()
         toastTimer?.cancel()

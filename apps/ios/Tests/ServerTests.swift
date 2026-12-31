@@ -79,6 +79,25 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         #expect(deck.cards[0].options == [Option(label: "Merge", risky: true)])
         #expect(deck.cards[0].thread == [Exchange(q: "why?", a: "because")])
         #expect(deck.voice && deck.asked == 1 && deck.done.count == 1)
+        #expect(deck.canCreate == nil && deck.waiting == 1, "a server from before new agents still works")
+    }
+
+    @Test func newAgentsGoWithTheirRepo() async throws {
+        nonisolated(unsafe) var seen: [String] = []
+        Stub.reply = { request, body in
+            seen.append(request.url!.path())
+            if request.url!.path() == "/api/repos" { return (200, #"{"repos":[{"id":"orca:1","name":"web"}],"recent":["orca:1"]}"#) }
+            if request.url!.query() == "task" { return (200, #"{"text":"In web, fix it","repo":"orca:1"}"#) }
+            #expect(request.url!.path() != "/api/launches" || (try? JSONDecoder().decode([String: String].self, from: body)) == ["repo": "orca:1", "task": "Fix it"])
+            return (200, #"{"id":"l","where":"web","task":"Fix it","state":"failed","releaseAt":1798653733164,"branch":"","error":"No","repo":"orca:1","unsure":true,"canRetry":false}"#)
+        }
+        #expect(try await server.repos().recent == ["orca:1"])
+        #expect(try await server.dictated(Data(count: 4)) == Dictated(text: "In web, fix it", repo: "orca:1"))
+        let launch = try await server.launch("orca:1", task: "Fix it")
+        #expect(launch.state == .failed && launch.unsure && launch.name == "web")
+        _ = try await server.undoLaunch("l")
+        _ = try await server.retryLaunch("l")
+        #expect(seen == ["/api/repos", "/api/hear", "/api/launches", "/api/launches/l/undo", "/api/launches/l/retry"])
     }
 
     @Test func answersCarryTheOriginTheServerAsksFor() async throws {

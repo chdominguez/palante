@@ -325,7 +325,7 @@ function create({ task, repo, failed, listening } = {}) {
   const input = h('textarea', { rows: 3, 'aria-label': t.task, placeholder: t.task, enterkeyhint: 'enter' }, task ?? localStorage.task ?? '')
   const live = h('p.live', { 'aria-hidden': 'true' })
   const place = h('button.repo', { type: 'button', onclick: () => pick() })
-  const ear = h('button.ear', { type: 'button', 'aria-label': t.dictate, onclick: () => { input.blur(); mic ? hush() : hark() } }, icon('microphone'))
+  const ear = h('button.ear', { type: 'button', 'aria-label': t.dictate, onclick: () => { input.blur(); if (!mic) return hark(); finish(); hush() } }, icon('microphone'))
   const go = h('button.go', { type: 'button', onclick: () => submit() })
   const box = h('.box')
 
@@ -343,7 +343,7 @@ function create({ task, repo, failed, listening } = {}) {
   const drawEar = () => {
     ear.setAttribute('aria-pressed', String(!!mic))
     ear.replaceChildren(icon(mic ? 'waveform' : 'microphone'))
-    live.textContent = phrase?.box === composer ? phrase.text : ''
+    live.textContent = (phrase?.box === composer && phrase.text) || composer.tail || ''
   }
   const close = () => {
     if (failed) { store(); undoLaunch(failed.id).catch(() => {}) }
@@ -357,12 +357,17 @@ function create({ task, repo, failed, listening } = {}) {
     draw()
   }
   async function submit() {
-    const task = [input.value.trim(), live.textContent].filter(Boolean).join(' ')
     if (sending) return
-    if (!task) return input.focus()
-    if (!chosen) return pick()
     sending = go.disabled = true
     try {
+      // The last words may still be on their way.
+      finish()
+      await turn
+      const task = input.value.trim()
+      if (!composer || !task || !chosen) {
+        sending = go.disabled = false
+        return !composer ? undefined : task ? pick() : input.focus()
+      }
       const made = again() ? await retryLaunch(failed.id) : await launch(chosen, task)
       if (failed && made.id !== failed.id) undoLaunch(failed.id).catch(() => {})
       kept ? localStorage.task = kept : localStorage.removeItem('task')
@@ -423,6 +428,7 @@ function create({ task, repo, failed, listening } = {}) {
   composer.task = true
   composer.drawEar = drawEar
   composer.hear = ({ text, repo: named }) => {
+    composer.tail = ''
     input.value = `${input.value} ${text}`.trim()
     if (!failed) store()
     if (named && !byHand && named !== chosen) {
@@ -523,15 +529,10 @@ function stayAwake() {
 function onSound(event, phrases) {
   document.documentElement.style.setProperty('--level', Math.min(1, phrases.level * 8).toFixed(2))
   if (event === 'start') {
-    phrase = { card: composer?.task ? undefined : cardNow(), box: composer?.task && composer, text: '', asked: Date.now() }
+    phrase = { card: composer?.task ? undefined : cardNow(), box: composer?.task && composer, sound: phrases, text: '', asked: Date.now() }
     stayAwake()
   } else if (event === 'end') {
-    const said = phrase
-    phrase = undefined
-    const words = transcribe(phrases.pcm, said.card?.id, said.box ? 'task' : '')
-    words.catch(() => {})
-    // One after another: "send it" must not overtake the words it sends.
-    turn = turn.then(() => words).then(heard => (said.box || composer?.task ? said.box === composer && composer.hear(heard) : obey(heard, said.card)), () => toast(t.deaf)).finally(drawSaid)
+    finish()
   } else if (phrase && !phrase.waiting && Date.now() - phrase.asked > 700) {
     // The words so far, to show them while they are said.
     const said = phrase
@@ -542,6 +543,19 @@ function onSound(event, phrases) {
       if (said === phrase) drawSaid()
     })
   }
+}
+
+/** The phrase is over: its words go where it began. */
+function finish() {
+  if (!phrase) return
+  const { sound, card, box, text } = phrase
+  phrase = undefined
+  if (box) box.tail = text
+  // A task is only written down, so the words that were on screen will do when the last answer does not come.
+  const words = transcribe(sound.pcm, card?.id, box ? 'task' : '').catch(error => { if (box && text) return { text }; throw error })
+  words.catch(() => {})
+  // One after another: "send it" must not overtake the words it sends.
+  turn = turn.then(() => words).then(heard => (box || composer?.task ? box === composer && composer.hear(heard) : obey(heard, card)), () => toast(t.deaf)).finally(drawSaid)
 }
 
 /** Does what a phrase says. It belongs to the card that was on screen when it began. */

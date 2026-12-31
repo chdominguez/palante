@@ -38,7 +38,34 @@ nonisolated struct Deck: Codable, Equatable, Sendable {
     var undoSeconds = 5.0
     var voice = false
     var signOut = false
+    // Not in the servers from before new agents.
+    var launches: [Launch]?
+    var canCreate: Bool?
+
+    var waiting: Int { asked + (launches ?? []).filter { $0.state != .on && $0.state != .failed }.count }
 }
+
+/// An agent that was asked for.
+nonisolated struct Launch: Codable, Equatable, Identifiable, Sendable {
+    enum State: String, Codable, Sendable { case held, starting, sent, on, failed }
+    var id: String
+    var `where`: String
+    var repo: String
+    var task: String
+    var state = State.held
+    var releaseAt = 0.0
+    var branch = ""
+    var error = ""
+    /// It failed, and an agent may be running all the same.
+    var unsure = false
+    var canRetry = false
+
+    var name: String { branch.split(separator: "/").last.map(String.init) ?? `where` }
+}
+nonisolated struct Repo: Codable, Equatable, Identifiable, Sendable { var id: String; var name: String }
+nonisolated struct Repos: Codable, Equatable, Sendable { var repos: [Repo]; var recent: [String] }
+/// Words for a new agent, and the repo they name.
+nonisolated struct Dictated: Codable, Equatable, Sendable { var text: String; var repo: String? }
 
 nonisolated struct Detail: Codable, Equatable, Sendable { var text: String; var pull: Pull? }
 nonisolated struct Pull: Codable, Equatable, Sendable {
