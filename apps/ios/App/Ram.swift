@@ -164,7 +164,7 @@ enum RamScene: CaseIterable {
         let dash = before ? pow(max(0, (t - 1.14) / (hit - 1.14)), 2) : 1 - ease(t, off, sit)
         let rump = t < sit ? ease(t, off, sit + 0.02) : 1 - ease(t, up - 0.06, up + 0.4)
         let squash = pulse(t, hit - 0.01, off + 0.04), walk = hold(t, up + 0.05, up + 0.2, up + 0.8, up + 0.95)
-        var pose = Pose(feet: before ? Self.gallop((t - 1.14) * 3.2, 80 * dash, 46 * dash) : Self.steps((t - up) * 2.2, 22 * walk, 26 * walk, [0, 0.5, 0.5, 0.02]))
+        var pose = Pose(feet: t < sit ? Self.gallop((min(t, hit) - 1.14) * 3.2, 80 * dash, 46 * dash) : Self.steps((t - up) * 2.2, 22 * walk, 26 * walk, [0, 0.5, 0.5, 0.02]))
         pose.x = 95 * dash - 66 * back - 5 * squash
         pose.y = 12 * low + 16 * back + 10 * squash + 42 * rump
         pose.pitch = 4 * low + 2 * back - 17 * rump
