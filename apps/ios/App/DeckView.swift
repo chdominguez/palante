@@ -131,7 +131,6 @@ private struct TopBar: View {
     let model: DeckModel
     let spots: Spots
     let openSettings: (() -> Void)?
-    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
@@ -160,9 +159,10 @@ private struct TopBar: View {
                     Label(notice, systemImage: "exclamationmark.triangle.fill").lineLimit(1).foregroundStyle(.caution).pill()
                 }
                 Spacer(minLength: 0)
-                if let deck = model.deck, deck.voice { VoiceButton(voice: model.voice, short: notice != nil || deck.waiting > 0 || size >= .xxxLarge).floating(.voice, in: spots) }
+                let create = openSettings != nil && model.deck?.canCreate == true
+                if create { CreateButton(model: model) }
+                if let deck = model.deck, deck.voice { VoiceButton(voice: model.voice, short: create || notice != nil).floating(.voice, in: spots) }
                 if let openSettings { RoundButton(icon: "gearshape.fill", label: "Settings", action: openSettings).accessibilityIdentifier("settings") }
-                if openSettings != nil, model.deck?.canCreate == true { CreateButton(model: model) }
             }
         }
         .padding(.horizontal, 16)
