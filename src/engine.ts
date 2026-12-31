@@ -220,7 +220,9 @@ export class Engine {
         return
       }
     } else if (sameTurn(key, seen?.hash)) {
-      this.#store.write(`seen:${agent.id}`, { ...seen, at: agent.updatedAt, hash: key })
+      // A task that came after it and got no answer is not finished.
+      const more = entries.slice(at + 1).some(e => e.role === 'user' && e.text)
+      this.#store.write(`seen:${agent.id}`, { ...seen, at: agent.updatedAt, hash: key, ...(more && { outcome: undefined }) })
       if (card?.busy) this.#store.save({ ...card, busy: false })
       return
     }

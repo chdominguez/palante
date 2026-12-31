@@ -75,7 +75,7 @@ import XCTest
         drag(app.descendants(matching: .any)["send"].firstMatch, 260, 0)
         // Loose ends go last.
         question("2 things left")
-        drag(lane("Leave it"), 260, 0)
+        drag(lane("Go on with it"), 260, 0)
         // Finished work goes after everything.
         question("3 finished")
         drag(lane("Close all 3"), 330, 0)

@@ -10,8 +10,8 @@ export interface Agent {
 }
 export interface Place {
   path: string; branch: string; repo: string; name: string; pr: number
-  /** For `close`. How many agents it has, how many workspaces hang from it, and whether it has to stay whatever happens. */
-  agents?: number; children?: number; fixed?: boolean
+  /** For `close`. How many agents it has, how many workspaces hang from it, how many terminals of its own are open, and whether it has to stay whatever happens. */
+  agents?: number; children?: number; terminals?: number; fixed?: boolean
 }
 export interface Entry {
   kind: string

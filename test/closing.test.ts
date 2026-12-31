@@ -91,6 +91,39 @@ test('everything is checked again right before closing', async () => {
   assert.deepEqual(closed, [], 'an agent that started again keeps its workspace')
 })
 
+test('an agent that starts while git is looking keeps its workspace', async () => {
+  let start = () => {}
+  const { host, engine } = setup({ inspect: async () => { start(); return { gone: 'unchanged' } } })
+  const closed = closes(host)
+  host.say('a', 'All done.')
+  await engine.tick()
+  assert.equal(engine.view().cards[0]!.since, host.chats.get('a')!.agent.updatedAt, 'the card is the same on every look')
+  engine.answer(engine.view().cards[0]!.id, { option: 0 })
+  start = () => host.state('a', 'working')
+  await wait(90)
+  assert.deepEqual(closed, [])
+})
+
+test('a task that got no answer is not finished, and neither is a workspace with a terminal of its own', async () => {
+  const { host, engine } = setup()
+  closes(host)
+  host.say('a', 'All done.')
+  await engine.tick()
+  assert.equal(engine.view().cards.length, 1)
+  const { agent, entries } = host.chats.get('a')!
+  entries.push({ kind: 'message', role: 'user', text: 'Now the other screen' })
+  agent.updatedAt++
+  await engine.tick()
+  assert.equal(engine.view().cards.length, 0)
+  host.say('a', 'That one is done too.')
+  host.place = { terminals: 1 }
+  await engine.tick()
+  assert.deepEqual([engine.view().cards.length, engine.view().kept], [0, 1])
+  host.place = {}
+  await engine.tick()
+  assert.equal(engine.view().cards.length, 1)
+})
+
 test('a refusal is told on its lane, and a restart keeps the undo window', async () => {
   const { host, engine, make } = setup()
   let refuses = ''
@@ -159,6 +192,9 @@ test('git decides what would be lost', async () => {
     mkdirSync(join(tree, 'backups'))
     for (const name of ['a', 'b']) writeFileSync(join(tree, 'backups', name), name)
     assert.deepEqual(await inspect(tree, 'topic'), { kept: 'ignored', count: 3 })
+    assert.deepEqual(await inspect('', 'topic'), { kept: 'unknown', count: 0 })
+    git(tree, 'update-index', '--skip-worktree', 'one')
+    assert.deepEqual(await inspect(tree, 'topic'), { kept: 'dirty', count: 1 })
     assert.deepEqual(await inspect(root, 'topic'), { kept: 'unknown', count: 0 })
   } finally { rmSync(root, { recursive: true }) }
 })

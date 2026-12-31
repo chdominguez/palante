@@ -67,8 +67,10 @@ export class Orca implements Source {
       pr: w.linkedPR?.number ?? 0,
       agents: w.agents?.length ?? 0,
       children: w.childWorktreeIds?.length ?? 0,
-      // The checkout of the repo itself, a plain folder, or the home of a bot.
-      fixed: w.workspaceKind !== 'git' || w.isMainWorktree !== false || !!w.defaultBranch || !!w.bot || !!w.botHome,
+      // The ones that no agent of the list runs in: a server or a long job.
+      terminals: Math.max(0, (w.liveTerminalCount ?? 0) - (w.agents ?? []).filter((a: any) => !String(a.paneKey).startsWith('structured-agent-session')).length),
+      // The checkout of the repo itself, a plain folder, or the home of a bot. Not what a bot started for the owner.
+      fixed: w.workspaceKind !== 'git' || w.isMainWorktree !== false || !!w.defaultBranch || !!w.botHome,
     }]))
   }
 

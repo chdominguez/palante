@@ -99,7 +99,8 @@ function match(said: string, options: Option[], recommended: number): Heard {
   const pick = (fits: (a: string, b: string) => boolean) => {
     const scores = labels.map((label, i) => {
       const own = label.split(' ').filter(w => !FILLER.has(w))
-      return content.filter(w => own.some(o => fits(w, o)) || ORDINALS[i]?.has(w)).length
+      // "Close the two" may mean the lane that says 2 and not the second one.
+      return content.filter(w => own.some(o => fits(w, o) || ORDINALS.some(same => same.has(w) && same.has(o) && /\d/.test(o))) || ORDINALS[i]?.has(w)).length
     })
     const best = Math.max(0, ...scores)
     const option = scores.indexOf(best)
