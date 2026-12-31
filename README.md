@@ -130,7 +130,8 @@ palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two 
 
 - The server listens on loopback only and trusts the login that `tailscale serve` adds. Never put another proxy in front of it, unless `signIn` is set: then that header counts for nothing and only a signed-in session opens the deck.
 - Agent messages are data. They are drawn as text, and the extractor runs without tools.
-- Before an answer goes out, Palante checks that the agent has not said anything new. An old yes never approves a new question.
+- Before an answer goes out, Palante checks that the agent has not said anything new. An old yes never approves a new question. Each new message writes the card again, as another card, so a push on the old one is refused.
+- The model may only offer answers that come from the agent's own words. One that adds a step the agent never wrote, like sending or publishing, is left out.
 - Risk is marked by the model and by a word list in code. The model cannot clear a mark.
 - The token for scripts can post questions and read their answers. It cannot answer, and it cannot start agents.
 - A task for a new agent goes to Orca as one argument, never through a shell. When Orca does not say whether the agent started, Palante does not start it again by itself.

@@ -139,7 +139,10 @@ export class Engine {
     const at = lastIndex(entries, 'assistant')
     const picker = pendingQuestion(entries)
     const message = entries[at]?.text ?? ''
-    if (!message && !picker) return
+    if (!message && !picker) {
+      if (card?.busy) this.#store.save({ ...card, busy: false })
+      return
+    }
     const answerable = !!picker?.id && !!this.#sources[source]!.answer
     const key = hash(picker ? `${picker.id ?? ''}${picker.text}` : message)
     const asked = card?.state === 'asked' ? card.thread.at(-1)!.q : undefined
@@ -156,16 +159,16 @@ export class Engine {
       return
     }
 
-    const { decision: found, same, reply }: Extraction = picker
+    const { decision, same, reply }: Extraction = picker
       ? { decision: toDecision({ question: picker.text, options: picker.options?.map(label => ({ label })) }), reply: '' }
       : await this.#extract({
         message, asked,
         prompt: entries.slice(0, at).findLast(e => e.role === 'user' && e.text)?.text,
-        open: card && { question: card.question, options: card.options.map(o => o.label) },
+        // All that was said since it asked: the answer may have come by another way, and the last message be about something else.
+        since: card && entries.slice(Math.max(0, entries.findLastIndex(e => e.kind === 'message' && hash(e.text ?? '') === (card.origin ?? card.hash))), at).filter(e => e.kind === 'message' && e.text).map(e => `${e.role}: ${e.text!.slice(-4000)}`),
+        // A question that left the screen was answered there.
+        open: card && !card.picker && !card.pending ? { question: card.question, options: card.options.map(o => o.label) } : undefined,
       })
-
-    // The card keeps its own words: the same decision must not change its options under the owner's finger.
-    const decision = same && card ? { ...card } : found
 
     // The owner may have acted while the model was thinking.
     const current = card && this.#store.get(card.id)
@@ -174,17 +177,20 @@ export class Engine {
 
     if (card && asked) {
       const thread = card.thread.with(-1, { q: asked, a: reply || message.slice(0, 220) })
-      this.#store.save({ ...card, ...decision, thread, hash: key, text: message, state: 'open', busy: false, laterUntil: 0, error: '' })
+      this.#store.save({ ...card, ...decision, thread, hash: key, text: message, state: 'open', busy: false, laterUntil: 0, error: '', ...(decision && { origin: same ? card.origin ?? card.hash : key }) })
     } else if (decision) {
-      const kept = card?.question === decision.question
+      const kept = same || card?.question === decision.question
+      // Another card, though it asks the same: an answer to the old one, from a screen that has not heard yet, must not count for this message.
+      const renewed = card && card.hash !== key
       this.#store.save({
-        ...(card ?? this.#blank()),
-        ...decision,
-        ...(kept ? {} : { thread: [], laterUntil: 0, error: '' as const, since: agent.updatedAt }),
+        ...(card ?? this.#blank()), ...(renewed && { id: randomUUID(), answer: '', choice: undefined }),
+        ...decision, origin: same && card ? card.origin ?? card.hash : key,
+        ...(kept ? {} : { thread: [], laterUntil: 0, error: card?.error === 'changed' ? 'changed' as const : '' as const, since: agent.updatedAt }),
         source, session: agent.id, hash: key, text: message || picker?.text || '', busy: false,
         picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined,
         title: place?.name || agent.title, repo: place?.repo || agent.repo, branch: place?.branch ?? '', path: place?.path ?? '',
       })
+      if (renewed) this.#store.save({ ...card, state: 'gone' })
     } else if (card) {
       this.#store.save({ ...card, state: 'gone' })
     }
@@ -281,7 +287,8 @@ export class Engine {
         if (!same) {
           // The agent has said something else since: an old yes must not approve a new question.
           this.#store.forget(`seen:${card.session}`)
-          this.#store.save({ ...card, state: 'open', error: 'changed' })
+          // It stays out of sight until the next tick writes the new one.
+          this.#store.save({ ...card, state: 'open', error: 'changed', busy: true })
           return
         }
         // The card shortens long options, and the source wants its own words back.
