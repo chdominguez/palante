@@ -119,6 +119,6 @@ test('Orca says no, or says nothing', async () => {
 
 test('repos with one name are told apart', async () => {
   const repos = [['web', '/a/web'], ['web', '/b/web'], ['api', '/a/api']].map(([displayName, path], i) => ({ id: `r${i}`, kind: 'git', displayName, path }))
-  const { source } = orca({ ok: true, result: { repos: [...repos, { id: 'f', kind: 'folder', displayName: 'home', path: '/' }] } })
+  const { source } = orca({ ok: true, result: { repos: [...repos, { id: 'f', kind: 'folder', displayName: 'home', path: '/' }, { id: 'h', kind: 'git', displayName: 'api', path: '/old/api', hiddenAt: 1 }] } })
   assert.deepEqual((await source.repos()).map(r => r.name), ['web (a)', 'web (b)', 'api'])
 })
