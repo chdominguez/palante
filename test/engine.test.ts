@@ -78,10 +78,10 @@ test('an old yes does not approve a new question', async () => {
   engine.answer(id, { option: 0 })
   await wait(90)
   assert.equal(host.sent.length, 0)
-  assert.equal(engine.view().cards[0]!.error, 'changed')
+  assert.equal(engine.view().cards.length, 0, 'the old question is not shown again')
   await engine.tick()
-  assert.equal(engine.view().cards[0]!.question, 'Delete the original?')
-  assert.equal(engine.view().cards[0]!.error, '')
+  const [card] = engine.view().cards
+  assert.deepEqual([card!.question, card!.error, card!.answer], ['Delete the original?', 'changed', ''])
 })
 
 test('asking sends the card away until the agent replies', async () => {
@@ -184,10 +184,10 @@ test('an on-screen question is answered from here when its source can', async ()
   engine.answer(card!.id, { option: 1 })
   entries.at(-1)!.id = 'q2'
   await wait(80)
-  assert.deepEqual([got, engine.view().cards[0]!.error], [[], 'changed'])
+  assert.deepEqual([got, store.get(card!.id)!.error], [[], 'changed'])
 
   await engine.tick()
-  engine.answer(card!.id, { option: 2 })
+  engine.answer(engine.view().cards[0]!.id, { option: 2 })
   await wait(80)
   assert.deepEqual([got, host.sent], [[['a', 'q2', longer]], []])
 })
@@ -209,14 +209,14 @@ test('a source that is down does not take the agents of the others with it', asy
 })
 
 test('an answer does not go out once the agent has a question on screen', async () => {
-  const { host, engine } = setup()
+  const { store, host, engine } = setup()
   host.say('a', 'Q: Deploy it? | !Deploy')
   await engine.tick()
   const [card] = engine.view().cards
   engine.answer(card!.id, { option: 0 })
   host.chats.get('a')!.entries.push({ kind: 'question', text: 'Delete the database?', pending: true })
   await wait(80)
-  assert.deepEqual([host.sent.length, engine.view().cards[0]!.error], [0, 'changed'])
+  assert.deepEqual([host.sent.length, store.get(card!.id)!.error], [0, 'changed'])
 })
 
 test('an extractor that fails is not retried on every tick', async () => {
@@ -235,12 +235,51 @@ test('agents out of reach show as a problem', async () => {
   assert.equal(engine.view().error, 'agents')
 })
 
-test('the same decision in other words leaves the card as it was', async () => {
-  const { host, engine } = setup({}, async c => (c.open ? { ...(await fakeExtract({ message: 'Q: ¿La fusiono? | Sí' })), same: true } : fakeExtract(c)))
-  host.say('a', 'Q: Merge it? | !Merge | Wait')
+test('a new version of the work writes its question again, and a yes to the old one goes nowhere', async () => {
+  const { host, engine } = setup({}, async c => ({ ...(await fakeExtract(c)), same: !!c.open }))
+  host.say('a', 'Q: Approve the film of 11:18? | Approve it | Hear the end first')
   await engine.tick()
-  host.say('a', 'Also fixed a typo. ¿La fusiono?')
+  const old = engine.view().cards[0]!
+  host.say('a', 'Q: Approve the film of 11:37? | Approve it')
   await engine.tick()
-  const [card] = engine.view().cards
-  assert.deepEqual([card!.question, card!.options.length], ['Merge it?', 2])
+  const [card, ...more] = engine.view().cards
+  assert.deepEqual([card!.question, card!.options.map(o => o.label), more.length], ['Approve the film of 11:37?', ['Approve it'], 0])
+  assert.match(card!.text, /11:37/)
+  assert.throws(() => engine.answer(old.id, { option: 0 }), Conflict)
+  await wait(80)
+  assert.equal(host.sent.length, 0)
+})
+
+test('the same words about another message are another card, which stays put off', async () => {
+  const { host, engine } = setup({}, async c => ({ ...(await fakeExtract({ message: 'Q: Approve it? | Yes' })), same: !!c.open }))
+  host.say('a', 'The first draft.')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!
+  engine.later(id)
+  host.say('a', 'The second draft.')
+  await engine.tick()
+  const { cards, later: [card] } = engine.view()
+  assert.deepEqual([cards.length, card!.text, card!.id === id], [0, 'The second draft.', false])
+  assert.throws(() => engine.answer(id, { option: 0 }), Conflict)
+})
+
+test('what was said since a question asked goes to the extractor, from the message that asked it', async () => {
+  const seen: (string[] | undefined)[] = []
+  const { host, engine } = setup({}, async c => { seen.push(c.since); return { ...(await fakeExtract({ message: 'Q: Red or blue? | Red' })), same: !!c.open } })
+  for (const text of ['Red or blue?', 'I painted it red.', 'And I tidied the docs.']) { host.say('a', text); await engine.tick() }
+  assert.deepEqual(seen, [undefined, ['assistant: Red or blue?'], ['assistant: Red or blue?', 'assistant: I painted it red.']])
+})
+
+test('a question that was answered on the screen of its agent does not stay open', async () => {
+  const opens: unknown[] = []
+  const { host, engine } = setup({}, async c => { opens.push(c.open); return fakeExtract(c) })
+  host.say('a', 'Let me ask.')
+  const { entries } = host.chats.get('a')!
+  entries.push({ kind: 'question', text: 'Red or blue?', options: ['Red', 'Blue'], pending: true })
+  await engine.tick()
+  assert.equal(engine.view().cards.length, 1)
+  entries.pop()
+  host.say('a', 'Painted.')
+  await engine.tick()
+  assert.deepEqual([opens, engine.view().cards.length], [[undefined], 0])
 })

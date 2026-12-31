@@ -66,7 +66,7 @@ async function readBody(req: IncomingMessage): Promise<any> {
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 /** What the browser needs. The message goes with the details, and paths and hashes stay here. */
-const publicCard = ({ hash, path, text, session, source, pending, choice, ...card }: Card) => ({ ...card, canAsk: !!session && !card.picker && !pending })
+const publicCard = ({ origin, hash, path, text, session, source, pending, choice, ...card }: Card) => ({ ...card, canAsk: !!session && !card.picker && !pending })
 
 const publicLaunch = ({ id, where, task, state, releaseAt, branch, error, unsure, resume, source, repo }: Launch) =>
   ({ id, where, task, state, releaseAt, branch, error, repo: `${source}:${repo}`, unsure, canRetry: state === 'failed' && (!unsure || !!resume) })
