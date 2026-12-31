@@ -8,6 +8,7 @@ import { Devices } from './devices.ts'
 import { Conflict, type Engine } from './engine.ts'
 import type { Launch } from './launch.ts'
 import { NAME } from './name.ts'
+import { Now } from './now.ts'
 import { readPull, type Pull } from './pull.ts'
 import { path as draw, qr } from './qr.ts'
 import type { SignIn } from './signin.ts'
@@ -87,6 +88,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   const host = new URL(config.origin).host
   const logins = new Set(config.logins.map(l => l.toLowerCase()))
   const devices = new Devices(store, config.origin, config.logins)
+  const now = new Now(engine, config.work)
   const pulls = new Map<string, { at: number; pull: Promise<Pull | null> }>()
 
   const pullOf = (card: Card) => {
@@ -155,9 +157,12 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
 
     if (route === 'GET deck') {
       const { cards, later, done, ...rest } = engine.view()
+      // The deck does not wait for the machines: the next look has them.
+      void now.look()
       return {
         ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
         done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
+        working: now.view().rows.length,
         launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible,
         undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn || who === 'device',
       }
@@ -166,6 +171,12 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       const card = find(id)
       return { text: card.text, pull: await pullOf(card) }
     }
+
+    if (route === 'GET now') {
+      await now.look()
+      return now.view()
+    }
+    if (route === 'GET now/:id') return { text: await engine.said(id), pull: null }
 
     if (route === 'POST hear' || route === 'POST hear/:id') {
       if (!transcribe) throw new HttpError(404, 'No transcriber')

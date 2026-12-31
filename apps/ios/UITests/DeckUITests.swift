@@ -456,6 +456,27 @@ import XCTest
         }
     }
 
+    func testWhatRunsNow() {
+        for (server, language) in [("work", "en"), ("late", "es"), ("sample", "en")] {
+            open(["-taught", "YES", "-server", server], in: language)
+            XCTAssert(any("count").waitForExistence(timeout: 8))
+            any("count").tap()
+            XCTAssert(app.buttons["close"].waitForExistence(timeout: 5))
+            if server == "sample" { XCTAssert(any("nobody").waitForExistence(timeout: 5)) } else {
+                XCTAssert(app.buttons["row-filters"].waitForExistence(timeout: 5))
+                shot("now-\(server)")
+                app.buttons["row-filters"].tap()
+                XCTAssert(app.staticTexts["Rendering the last scene."].firstMatch.waitForExistence(timeout: 5))
+                shot("now-agent-\(server)")
+            }
+        }
+        open(["-taught", "YES", "-server", "late", "-look", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssert(any("count").waitForExistence(timeout: 8))
+        any("count").tap()
+        XCTAssert(app.buttons["row-filters"].waitForExistence(timeout: 5))
+        shot("now-largest")
+    }
+
     func testWithoutAServer() {
         for (server, says) in [("offline", "Offline"), ("unreachable", "Server not answering")] {
             open(["-taught", "YES", "-server", server])

@@ -9,6 +9,8 @@ const en = {
   phones: 'Connect a phone', qr: 'QR code', copy: 'Copy', copied: 'Copied', fresh: 'New code', remove: 'Remove', connected: 'Connected',
   create: 'Create', newAgent: 'New agent', task: 'Task', repo: 'Repo', search: 'Search', recent: 'Recent', all: 'All', dictate: 'Dictate',
   creating: 'Creating', running: 'is running', notStarted: x => `Didn't start: ${x}`, maybe: 'It may be running already', retry: 'Retry', late: 'Already started',
+  now: 'Now', nobody: 'Nobody working', queued: 'in the queue', atWork: 'Working now', working: x => `${x} working`, left: x => `${x} left`, over: x => `${x} over`,
+  away: x => `${x} not answering`, noQueue: 'Queue not answering',
   minutes: n => `${n} min`, hours: (h, m) => (m ? `${h} h ${m} min` : `${h} h`), days: n => `${n} d`,
 }
 const es = {
@@ -22,13 +24,16 @@ const es = {
   phones: 'Conectar un móvil', qr: 'Código QR', copy: 'Copiar', copied: 'Copiado', fresh: 'Código nuevo', remove: 'Quitar', connected: 'Conectado',
   create: 'Crear', newAgent: 'Nuevo agente', task: 'Encargo', repo: 'Repo', search: 'Buscar', recent: 'Recientes', all: 'Todos', dictate: 'Dictar',
   creating: 'Creando', running: 'en marcha', notStarted: x => `No ha arrancado: ${x}`, maybe: 'Puede que ya esté en marcha', retry: 'Reintentar', late: 'Ya ha arrancado',
+  now: 'Ahora', nobody: 'Nadie trabaja', queued: 'en cola', atWork: 'Trabajando ahora', working: x => `${x} trabajando`, left: x => `faltan ${x}`, over: x => `${x} de más`,
+  away: x => `${x} no contesta`, noQueue: 'La cola no contesta',
   minutes: en.minutes, hours: en.hours, days: en.days,
 }
 export const lang = navigator.language.startsWith('es') ? 'es' : 'en'
 export const t = lang === 'es' ? es : en
 
-export function age(since) {
-  const minutes = Math.max(1, Math.round((Date.now() - since) / 60_000))
+export const age = since => long(Date.now() - since)
+export function long(ms) {
+  const minutes = Math.max(1, Math.round(ms / 60_000))
   if (minutes < 60) return t.minutes(minutes)
   if (minutes < 1440) return t.hours(Math.floor(minutes / 60), minutes % 60)
   return t.days(Math.floor(minutes / 1440))

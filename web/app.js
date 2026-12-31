@@ -1,8 +1,8 @@
-import { act, ApiError, getDeck, getDetail, getDevices, getRepos, launch, offerDevice, removeDevice, retryLaunch, signOut, transcribe, undoLaunch } from './api.js'
+import { act, ApiError, getDeck, getDetail, getDevices, getNow, getRepos, getSaid, launch, offerDevice, removeDevice, retryLaunch, signOut, transcribe, undoLaunch } from './api.js'
 import { h, icon, prose, qr } from './dom.js'
 import { listen } from './ear.js'
 import { swipes } from './gestures.js'
-import { age, lang, t } from './strings.js'
+import { age, lang, long, t } from './strings.js'
 
 const stage = document.getElementById('stage')
 const top = document.getElementById('top')
@@ -49,10 +49,10 @@ function detail(card) {
 // Drawing
 
 function draw() {
-  const waiting = deck ? deck.asked + deck.launches.filter(l => l.state !== 'on' && l.state !== 'failed').length : 0
+  const waiting = deck ? deck.working + deck.launches.filter(l => l.state === 'held' || l.state === 'starting').length : 0
   top.replaceChildren(
-    deck ? h('.pill.count', {}, icon('cards-three', t.cards), String(deck.cards.length),
-      waiting > 0 && h('span.asked', {}, icon('hourglass-medium', t.waiting), String(waiting))) : '',
+    deck ? h('button.pill.count', { onclick: openNow }, icon('cards-three', t.cards), String(deck.cards.length),
+      waiting > 0 && h('span.asked', {}, icon('hourglass-medium', t.atWork), String(waiting))) : '',
     trouble ? h('.pill.trouble', { role: 'status' }, icon('warning'), trouble) : '',
     deck?.canCreate ? newButton : '',
     deck?.voice ? voiceButton : '',
@@ -689,9 +689,16 @@ async function obey(heard, card, at) {
   draft = { id: card.id, text: more ? `${draft.text} ${heard.text}` : heard.text, at: Date.now() }
 }
 
-async function openDetail() {
+function openDetail() {
   const card = cardNow()
-  if (!card) return
+  if (card) openSheet(async () => {
+    const { text, pull } = await detail(card)
+    return [...card.thread.map(drawReply), prose(text), ...(pull ? drawPull(pull, true) : [])]
+  })
+}
+
+/** A page over the deck, with what `read` brings. */
+async function openSheet(read) {
   const box = h('.scroll')
   const sheet = h('dialog.sheet', { 'aria-label': t.details },
     h('button.x', { onclick: () => sheet.close(), 'aria-label': t.close }, icon('x')), box)
@@ -702,13 +709,52 @@ async function openDetail() {
   document.body.append(sheet)
   sheet.showModal()
   try {
-    const { text, pull } = await detail(card)
-    box.replaceChildren(
-      ...card.thread.map(drawReply), prose(text),
-      ...(pull ? drawPull(pull, true) : []))
+    box.replaceChildren(...await read())
   } catch {
     box.replaceChildren(h('p.error', {}, icon('warning'), t.offline))
   }
+}
+
+// What runs now
+
+function openNow() {
+  const list = h('ul.now')
+  const sheet = h('dialog.sheet.low', { 'aria-label': t.now },
+    h('button.x', { onclick: () => sheet.close(), 'aria-label': t.close }, icon('x')), h('h1', {}, t.now), list)
+  let drawn
+  const show = (...found) => {
+    const rows = found.filter(Boolean)
+    const html = rows.map(r => r.outerHTML).join('')
+    // The same again would take the focus away.
+    if (html !== drawn) list.replaceChildren(...rows)
+    drawn = html
+  }
+  const look = () => getNow().then(({ rows, away, failed }) => show(
+    ...away.map(name => h('li.away', {}, icon('warning'), t.away(name))), failed && h('li.away', {}, icon('warning'), t.noQueue),
+    ...(rows.length ? rows.map(drawRow) : [h('li.nobody', {}, t.nobody)])),
+  () => show(h('li.away', {}, icon('warning'), t.offline)))
+  const timer = setInterval(look, 5000)
+  sheet.addEventListener('close', () => { clearInterval(timer); sheet.remove() })
+  // Outside of it, that is on the backdrop.
+  sheet.addEventListener('click', e => { if (e.target === sheet && e.offsetY < 0) sheet.close() })
+  let start
+  sheet.addEventListener('pointerdown', e => { start = list.scrollTop ? undefined : e.clientY })
+  sheet.addEventListener('pointerup', e => { if (e.clientY - start > 90) sheet.close() })
+  document.body.append(sheet)
+  sheet.showModal()
+  look()
+}
+
+function drawRow({ agent, name, machine, said, state, since, until }) {
+  const left = until - Date.now(), timed = state === 'running' && until
+  const [text, label] = state === 'waiting' ? [t.queued] : !timed ? [t.working(age(since))] : left > 0 ? [long(left), t.left(long(left))] : [`+${long(-left)}`, t.over(long(-left))]
+  const gone = h('i')
+  gone.style.width = `${Math.round(Math.min(1, (Date.now() - since) / (until - since)) * 100)}%`
+  const open = () => openSheet(async () => [h('h1', {}, name), prose((await getSaid(agent)).text)])
+  return h(`li${timed && left <= 0 ? '.late' : ''}`, {}, h(agent ? 'button' : 'div', agent ? { onclick: open } : {},
+    h('b', {}, name), h('time', { 'aria-label': label }, text),
+    machine && h('small', {}, machine), said && h('small', {}, said),
+    timed && h('.gone', { 'aria-hidden': 'true' }, gone)))
 }
 
 // Phones with the app

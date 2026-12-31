@@ -82,9 +82,24 @@ scripts/mac.sh ipa       # an unsigned build of that tag, to sign with your cert
 | `orca.maxAgeDays` | Chats quiet for longer are left out. |
 | `orca.agent` | Which agent starts when you create one: an id from `orca agent installed`. `claude` by default. |
 | `extractor` | Command that finds the decision in a message. |
+| `work` | What runs on your machines, for the [Now](#now) list. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
 
 **Extractor.** Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Palante only finds plain questions near the end of a message.
+
+## Now
+
+Tap the count for the agents that are at work and for how long. With a queue of jobs, it also says when each one ends, who goes over and who waits:
+
+```json
+"work": { "command": ["my-queue", "status", "--json"], "machines": { "box1": "Desktop", "box2": "Server" }, "here": "box2" }
+```
+
+`command` is any program that prints this. `started` is in seconds since 1970 and `min` is how many minutes the job should take. A machine that is `null` does not answer. `session` is the id of the agent the job belongs to, and can be left out. `machines` gives them names, and `here` is the one the agents are on.
+
+```json
+{ "machines": { "box1": {}, "box2": null }, "jobs": [{ "name": "build", "session": "...", "state": "running", "machine": "box1", "started": 1767225600, "min": 25 }, { "name": "tests", "state": "waiting" }] }
+```
 
 ## Auto voice
 

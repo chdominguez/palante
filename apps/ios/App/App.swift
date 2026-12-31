@@ -47,12 +47,16 @@ struct RootView: View {
 
     private var service: (any DeckService)? {
         #if DEBUG
-        // For the tests: -server sample, or long, steps, crowd, offline and unreachable
+        // For the tests: -server sample, or long, steps, crowd, work, late, offline and unreachable
         switch server {
         case "sample": return SampleDeck()
         case "long": return SampleDeck([.long])
         case "steps": return SampleDeck([.export, SampleDeck.colour])
         case "crowd": return SampleDeck([.crowd])
+        case "work", "late":
+            let deck = SampleDeck()
+            deck.work = .sample(late: server == "late")
+            return deck
         case "offline", "unreachable":
             let deck = SampleDeck()
             deck.broken = server == "offline" ? .offline : .unreachable

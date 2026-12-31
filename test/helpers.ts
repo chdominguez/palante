@@ -21,7 +21,7 @@ export class FakeHost implements Source {
   state(id: string, state: Agent['state']) { this.chats.get(id)!.agent.state = state }
   async agents() {
     if (this.broken) throw new Error('down')
-    return [...this.chats.values()].map(c => ({ ...c.agent }))
+    return [...this.chats.values()].map(c => ({ ...c.agent, said: c.entries.findLast(e => e.role === 'assistant')?.text }))
   }
   async places() {
     return new Map<string, Place>([...this.chats.keys()].map(id => [`w-${id}`, { path: '/tmp', branch: `fix/${id}`, repo: 'sample', name: id, pr: 0 }]))

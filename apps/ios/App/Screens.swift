@@ -86,8 +86,10 @@ struct TroubleView: View {
 
 /// The whole message, with its checks and its diff.
 struct DetailView: View {
-    let card: Card
-    let model: DeckModel
+    let title: String
+    var thread: [Exchange] = []
+    var teaching = false
+    let read: () async throws -> Detail
     @State private var detail: Detail?
     @State private var lost = false
     @State private var waiting = false
@@ -96,8 +98,8 @@ struct DetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text(card.question).font(.title2).fontWeight(.semibold).foregroundStyle(.text).padding(.trailing, 56).padding(.horizontal, 20).accessibilityAddTraits(.isHeader)
-                ForEach(Array(card.thread.enumerated()), id: \.offset) { Reply(said: $1).padding(.horizontal, 16) }
+                Text(title).font(.title2).fontWeight(.semibold).foregroundStyle(.text).padding(.trailing, 56).padding(.horizontal, 20).accessibilityAddTraits(.isHeader)
+                ForEach(Array(thread.enumerated()), id: \.offset) { Reply(said: $1).padding(.horizontal, 16) }
                 if let detail {
                     Prose(detail.text).padding(.horizontal, 20)
                     if let pull = detail.pull { PullView(pull: pull, all: true) }
@@ -114,14 +116,13 @@ struct DetailView: View {
         .overlay(alignment: .topTrailing) { RoundButton(icon: "xmark", label: "Close") { dismiss() }.padding(.trailing, 14).padding(.top, 8).accessibilityIdentifier("close") }
         .overlay { if waiting { GeometryReader { Pointer(place: Place(tap: CGPoint(x: $0.size.width - 36, y: 48))) } } }
         .task {
-            guard model.teaching else { return }
+            guard teaching else { return }
             // Time to read before the way out.
             try? await Task.sleep(for: .seconds(1.5))
             withAnimation { waiting = true }
         }
         .task {
-            detail = model.known(card)
-            if detail == nil { do { detail = try await model.detail(card) } catch { lost = true } }
+            do { detail = try await read() } catch { lost = true }
         }
     }
 }

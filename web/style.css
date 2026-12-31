@@ -237,3 +237,20 @@ textarea::placeholder { color: var(--muted) }
 .tighter .reply b { -webkit-line-clamp: 2 }
 .tighter .lanes { gap: 6px; margin-top: 10px }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important } }
+
+/* What runs now */
+button.count { pointer-events: auto }
+.low { top: auto; bottom: 0; height: min(82%, 720px); padding: 24px 0 0; border-radius: 28px 28px 0 0; background: var(--raised); overflow: hidden }
+.low[open] { display: flex; flex-direction: column; gap: 14px } .low::backdrop { background: #0a0b0cb0 }
+.low > .x { top: 14px; background: var(--knob) }
+.sheet .scroll > h1 { margin: 0 0 14px }
+.now { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 0 20px calc(var(--b) + 24px) }
+.now li + li { border-top: 1px solid var(--knob) }
+.now li > :not(.i) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; align-items: baseline; width: 100%; padding: 14px 0; text-align: left }
+.now b, .now small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .now b { font-weight: 600 }
+.now time { font-weight: 600; font-variant-numeric: tabular-nums } .now li:not(:has(.gone)) time { color: var(--muted) }
+.now small { grid-column: 1 / -1; font-size: 15px; color: var(--muted) }
+.gone { grid-column: 1 / -1; height: 4px; margin-top: 7px; border-radius: 2px; background: var(--knob); overflow: hidden } .gone i { display: block; height: 100%; border-radius: 2px; background: var(--accent) }
+.late time { color: var(--amber) } .late .gone i { background: var(--amber) }
+.now .away { display: flex; gap: 8px; align-items: center; min-height: 48px; color: var(--amber); font-weight: 600 }
+.now .nobody { height: 100%; display: grid; place-items: center; font-size: 21px; font-weight: 600 }

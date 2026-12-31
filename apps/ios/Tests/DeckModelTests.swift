@@ -396,6 +396,23 @@ import Testing
     }
 }
 
+@Suite struct NowTests {
+    @Test func theBarAndTheTimeOfEachRow() {
+        let now = Date(timeIntervalSince1970: 1000)
+        let row = Now.Row(id: "a", name: "a", state: .running, since: 400_000, until: 1_600_000)
+        #expect(row.gone(at: now) == 0.5 && row.left(at: now) == .seconds(600))
+        #expect(row.gone(at: now + 700) == 1 && row.left(at: now + 700) == .seconds(-100))
+        #expect(Now.Row(id: "b", name: "b", state: .working, since: 400_000).gone(at: now) == nil)
+        #expect(Now.Row(id: "b", name: "b", state: .working, since: 400_000).taken(at: now) == .seconds(600))
+    }
+    @Test func theCountTakesTheWorkWhenTheServerSendsIt() {
+        var deck = Deck(asked: 2, launches: [Launch(id: "l", where: "web", repo: "web", task: "x")])
+        #expect(deck.waiting == 3, "a server from before")
+        deck.working = 4
+        #expect(deck.waiting == 5)
+    }
+}
+
 @Suite struct AlertsTests {
     @Test func aReplyMakesACardNewAgain() {
         var card = SampleDeck.merge
