@@ -66,7 +66,7 @@ test('the owner starts agents, a program does not', async () => {
   assert.equal((await call('GET', '/api/repos', program)).status, 403)
   assert.equal((await call('POST', '/api/launches', program, { repo: 'orca:r1', task: 'Hi' })).status, 403)
   assert.equal((await call('POST', '/api/launches', { ...owner, origin: 'https://evil.example' }, { repo: 'orca:r1', task: 'Hi' })).status, 403)
-  assert.deepEqual((await call('GET', '/api/repos', owner)).json, { repos: [{ id: 'orca:r1', name: 'web' }], recent: [] })
+  assert.deepEqual((await call('GET', '/api/repos', owner)).json, { repos: [{ id: 'orca:r1', name: 'web' }], hidden: [], recent: [] })
   assert.equal((await call('POST', '/api/launches', owner, { repo: 'orca:r9', task: 'Hi' })).status, 409)
   const { json } = await call('POST', '/api/launches', owner, { repo: 'orca:r1', task: 'Hi' })
   assert.deepEqual([json.state, json.where, 'agent' in json], ['held', 'web', false])

@@ -18,8 +18,8 @@ export interface Entry {
   options?: string[]
 }
 
-/** Where a new agent can work. The id means something only to its source. */
-export interface Repo { id: string; name: string }
+/** Where a new agent can work. The id means something only to its source. One that was put away is only found by its name. */
+export interface Repo { id: string; name: string; hidden?: boolean }
 
 /** Nobody knows whether the agent started, so starting it again could make two. `resume` asks the source about that same try. */
 export class Unsure extends Error {

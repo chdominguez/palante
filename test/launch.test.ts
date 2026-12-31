@@ -120,5 +120,14 @@ test('Orca says no, or says nothing', async () => {
 test('repos with one name are told apart', async () => {
   const repos = [['web', '/a/web'], ['web', '/b/web'], ['api', '/a/api']].map(([displayName, path], i) => ({ id: `r${i}`, kind: 'git', displayName, path }))
   const { source } = orca({ ok: true, result: { repos: [...repos, { id: 'f', kind: 'folder', displayName: 'home', path: '/' }, { id: 'h', kind: 'git', displayName: 'api', path: '/old/api', hiddenAt: 1 }] } })
-  assert.deepEqual((await source.repos()).map(r => r.name), ['web (a)', 'web (b)', 'api'])
+  assert.deepEqual((await source.repos()).map(r => [r.name, r.hidden]), [['web (a)', false], ['web (b)', false], ['api (a)', false], ['api (old)', true]])
+})
+
+test('a repo that was put away is not offered, but it can still be chosen', async () => {
+  const { host, engine, started } = deck()
+  Object.assign(host, { repos: async () => [{ id: 'r1', name: 'web' }, { id: 'r2', name: 'old', hidden: true }] })
+  await engine.launches.add('orca:r2', 'Hi')
+  assert.deepEqual(await engine.launches.repos(), { repos: [{ id: 'orca:r1', name: 'web' }], hidden: [{ id: 'orca:r2', name: 'old' }], recent: [] })
+  await wait(90)
+  assert.deepEqual(started, [['r2', 'Hi', undefined]])
 })

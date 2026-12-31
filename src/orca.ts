@@ -63,11 +63,10 @@ export class Orca implements Source {
 
   async repos(): Promise<Repo[]> {
     const { repos } = await this.#call(['repo', 'list'])
-    // One hidden in the sidebar was put away on purpose.
-    const git = repos.filter((r: any) => r.kind === 'git' && !r.hiddenAt)
+    const git = repos.filter((r: any) => r.kind === 'git')
     // Two with one name are told apart by the folder they are in.
     const twice = (r: any) => git.filter((other: any) => other.displayName === r.displayName).length > 1
-    return git.map((r: any): Repo => ({ id: r.id, name: twice(r) ? `${r.displayName} (${basename(dirname(r.path))})` : r.displayName }))
+    return git.map((r: any): Repo => ({ id: r.id, name: twice(r) ? `${r.displayName} (${basename(dirname(r.path))})` : r.displayName, hidden: !!r.hiddenAt }))
   }
 
   async create(repo: string, task: string, resume?: string) {

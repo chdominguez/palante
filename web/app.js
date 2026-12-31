@@ -311,7 +311,7 @@ let held = false   // the button was held down, which opens the box listening
   for (const end of ['pointerup', 'pointercancel', 'pointerleave']) newButton.addEventListener(end, () => clearTimeout(timer))
   newButton.addEventListener('contextmenu', e => e.preventDefault())
 }
-let repos          // { repos, recent }, from the last time they were asked for
+let repos          // { repos, hidden, recent }, from the last time they were asked for
 
 /**
  * The task and its repo. What is written stays on this device until an agent has it. `failed` is one that did not
@@ -334,7 +334,8 @@ function create({ task, repo, failed, listening } = {}) {
     words ? localStorage.task = words : localStorage.removeItem('task')
   }
   const again = () => failed?.canRetry && input.value.trim() === failed.task && chosen === failed.repo
-  const name = () => repos?.repos.find(r => r.id === chosen)?.name ?? failed?.where
+  const known = () => [...repos?.repos ?? [], ...repos?.hidden ?? []].find(r => r.id === chosen)
+  const name = () => known()?.name ?? failed?.where
   const drawFoot = () => {
     place.replaceChildren(icon('git-branch'), h('span', {}, name() ?? t.repo), icon('caret-down'))
     place.setAttribute('aria-label', [t.repo, name()].filter(Boolean).join(': '))
@@ -396,7 +397,7 @@ function create({ task, repo, failed, listening } = {}) {
       h('span', {}, r.name), r.id === chosen && icon('check'))
     const fill = () => {
       if (!repos) return list.replaceChildren(h('p', {}, '…'))
-      const found = repos.repos.filter(r => plain(r.name).includes(plain(search.value)))
+      const found = (plain(search.value) ? [...repos.repos, ...repos.hidden] : repos.repos).filter(r => plain(r.name).includes(plain(search.value)))
       const recent = search.value ? [] : repos.recent.map(id => repos.repos.find(r => r.id === id))
       list.replaceChildren(
         ...(recent.length ? [h('h2', {}, t.recent), ...recent.map(row), h('h2', {}, t.all)] : []),
@@ -414,7 +415,7 @@ function create({ task, repo, failed, listening } = {}) {
   }
   const load = () => getRepos().then(got => {
     repos = got
-    if (!got.repos.some(r => r.id === chosen)) chosen = got.recent[0]
+    if (!known()) chosen = got.recent[0]
     if (!box.contains(place)) return
     drawFoot()
   }, () => toast(t.offline))

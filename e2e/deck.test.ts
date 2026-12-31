@@ -327,6 +327,22 @@ test('a new agent: the task, its repo, undo with the words back, and the notice 
   await page.getByRole('button', { name: 'Repo: web-shop' }).waitFor()
 })
 
+test('a hidden repo shows up only when its name is written', async () => {
+  const started = creates(world.host, ['web', '.old-shop'])
+  await open(COLOUR)
+  await plus().click()
+  await task().fill('Add a compact mode')
+  await go().click()
+  await page.getByRole('button', { name: 'web' }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '.old-shop' }).count(), 0)
+  await page.getByRole('searchbox').fill('shop')
+  await page.getByRole('button', { name: '.old-shop' }).click()
+  await page.getByRole('button', { name: 'Repo: .old-shop' }).waitFor()
+  await go().click()
+  await runs()
+  assert.deepEqual(started.map(s => s[0]), ['.old-shop'])
+})
+
 test('an agent that does not start opens the box again with its words and the reason', async () => {
   let gone = true
   const started = creates(world.host, REPOS, () => (gone ? new Error('The base branch is gone') : undefined))
