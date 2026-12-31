@@ -1,12 +1,13 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer } from 'node:https'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { Devices } from '../src/devices.ts'
 import { createApp } from '../src/server.ts'
 import { SignIn, type Provider } from '../src/signin.ts'
 import { httpTranscriber } from '../src/voice.ts'
-import { answersOnScreen, closes, creates, EXPORT, setup } from './helpers.ts'
+import { answersOnScreen, closes, creates, EXPORT, setup, thinks } from './helpers.ts'
 
 /**
  * A deck with made-up agents, to try a client without touching a real one: npm run demo
@@ -15,10 +16,11 @@ import { answersOnScreen, closes, creates, EXPORT, setup } from './helpers.ts'
  */
 const port = Number(process.env.PORT ?? 4190)
 const origin = process.env.ORIGIN ?? `http://localhost:${port}`
-const { store, host, engine } = setup({ undoSeconds: 5, inspect: async (_, branch) => (branch.endsWith('invoices') ? { kept: 'unpushed', count: 1 } : { gone: branch.endsWith('questions') ? 'unchanged' : 'merged' }) })
+const { store, host, engine } = setup({ undoSeconds: 5, projects: mkdtempSync(join(tmpdir(), 'palante-demo-')), inspect: async (_, branch) => (branch.endsWith('invoices') ? { kept: 'unpushed', count: 1 } : { gone: branch.endsWith('questions') ? 'unchanged' : 'merged' }) })
 // A task with "fail" does not start.
 creates(host, ['api', 'blog', 'catalog', 'docs-site', 'infrastructure-and-deploy-scripts', 'mobile', 'notes', 'sample', 'web', 'web-shop', 'website-2024'],
   task => (task.includes('fail') ? new Error('The base branch is gone') : undefined), 2500)
+thinks(host)
 const send = host.send.bind(host)
 host.send = async (id, text) => {
   await send(id, text)

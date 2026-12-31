@@ -27,6 +27,8 @@ export interface Config {
   transcriber?: string
   /** Where the times of the running work come from, see src/now.ts. */
   work?: Partial<Work>
+  /** Folder where new projects go. Without it, only the repos that exist can be chosen. */
+  projects?: string
   stateDir: string
 }
 
@@ -74,6 +76,7 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     extractor: raw.extractor,
     transcriber: raw.transcriber && new URL(raw.transcriber).href,
     work: raw.work,
+    projects: raw.projects?.replace(/^~(?=\/|$)/, homedir()),
     stateDir: raw.stateDir ?? dirname(home('XDG_STATE_HOME', '.local/state', name => `${name}.db`)),
   }
 }

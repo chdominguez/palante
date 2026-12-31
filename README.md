@@ -82,7 +82,8 @@ scripts/mac.sh ipa       # an unsigned build of that tag, to sign with your cert
 | `undoSeconds`, `laterMinutes` | How long an answer can be undone, and how long "not now" lasts. |
 | `orca.exclude` | Workspace names or session ids to leave out. |
 | `orca.maxAgeDays` | Chats quiet for longer are left out. |
-| `orca.agent` | Which agent starts when you create one: an id from `orca agent installed`. `claude` by default. |
+| `orca.agent` | Which agent starts until you choose another: an id from `orca agent installed`. `claude` by default. |
+| `projects` | Folder where new projects go, like `~/Projects`. Without it, only repos that are already in Orca can be chosen. |
 | `t3.url` | Address of the server of [T3 Code](docs/t3-code.md). |
 | `extractor` | Command that finds the decision, or what is left undone, in a message. |
 | `work` | What runs on your machines, for the [Now](#now) list. |
@@ -166,6 +167,7 @@ palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two 
 - Risk is marked by the model and by a word list in code. The model cannot clear a mark.
 - The token for scripts can post questions and read their answers. It cannot answer, and it cannot start agents.
 - A task for a new agent goes to Orca as one argument, never through a shell. When Orca does not say whether the agent started, Palante does not start it again by itself.
+- A new project is always one folder right inside `projects`. A folder that has something in it is never touched: it can be used only when it is a git repository.
 - Programs running as your user can talk to your agents directly.
 - Auto voice does not know who is speaking. Its answers have the same undo as the rest.
 - Whoever opens the deck with an allowed login can answer everything. There is no second check.
