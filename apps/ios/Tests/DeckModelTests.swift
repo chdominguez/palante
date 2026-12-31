@@ -235,6 +235,77 @@ import Testing
     }
 }
 
+@Suite(.serialized) struct StepTests {
+    let service = SampleDeck([.export, SampleDeck.colour])
+    let model: DeckModel
+    var half: Half { model.half(.export)! }
+    init() async {
+        Half.saved = [:]
+        model = DeckModel(service)
+        model.calm = true
+        await model.refresh()
+    }
+
+    @Test func nothingGoesUntilTheLastPushAndUndoKeepsTheAnswers() async {
+        await model.push(.option(0))
+        #expect(half.at == 1 && service.log.isEmpty)
+        await model.push(.next)
+        #expect(half.at == 1, "with nothing marked there is no going on")
+        await model.push(.option(0))
+        await model.push(.option(2))
+        await model.push(.option(0))
+        await model.push(.other)
+        model.composer?.text = "the notes"
+        await model.submit()
+        #expect(half.at == 1 && half.choice == Choice(options: [2], text: "the notes") && model.composer == nil)
+        await model.push(.next)
+        await model.push(.option(1))
+        #expect(service.log == ["export = CSV · Total, the notes · In the menu"])
+        #expect(model.shown?.id == "colour")
+        await model.back()
+        #expect(model.shown?.id == "export" && half.at == 2)
+        #expect(half.choices == [Choice(options: [0]), Choice(options: [2], text: "the notes"), Choice(options: [1])])
+    }
+
+    @Test func aCardLeftHalfWayGoesOnWhereItWas() async {
+        await model.push(.option(1))
+        await model.push(.option(1))
+        await model.later()
+        #expect(model.shown?.id == "colour")
+        let again = DeckModel(service)
+        again.calm = true
+        await again.bring("export")
+        #expect(again.shown?.id == "export" && again.half(.export) == half && half.at == 1 && half.choice.options == [1])
+        again.step(by: -1)
+        #expect(again.half(.export)?.at == 0 && again.half(.export)?.choice.options == [1])
+        var other = Card.export
+        other.steps?.removeLast()
+        #expect(model.half(other)?.choice.count == 0, "the agent asks something else now")
+    }
+
+    @Test func ownWordsTakeThePlaceOfTheOnlyAnswer() async {
+        await model.push(.option(0))
+        model.step(by: -1)
+        await model.push(.other)
+        #expect(model.composer?.about == "Which format do I export?")
+        model.composer?.text = "PDF"
+        await model.submit()
+        #expect(half.at == 1 && half.choices[0] == Choice(text: "PDF"))
+        await model.voice.obey(Heard(do: .draft, text: "Word"), on: model.shown, at: 0)
+        #expect(half.choices[0].text == "PDF", "said for a question that was answered since")
+        await model.voice.obey(Heard(do: .draft, text: "the notes"), on: model.shown, at: 1)
+        #expect(half.choice.text == "the notes")
+    }
+
+    @Test func downGoesToTheQuestionBefore() async {
+        await model.push(.option(0))
+        model.began(vertical: true, lane: nil)
+        model.moved(CGSize(width: 0, height: 150), width: 0)
+        model.ended(cancelled: false)
+        #expect(half.at == 0 && model.shown?.id == "export")
+    }
+}
+
 @Suite struct LessonTests {
     @Test func eachStepTakesOnlyItsGesture() async {
         let lesson = Lesson(), model = lesson.model

@@ -1,6 +1,7 @@
 import { basename, dirname } from 'node:path'
+import { answerOnScreen, onScreen, type Pairing } from './orca-phone.ts'
 import { run } from './run.ts'
-import { Unsure, type Agent, type Entry, type Place, type Repo, type Source } from './source.ts'
+import { Unsure, type Agent, type Entry, type Place, type Reply, type Repo, type Source } from './source.ts'
 
 class Refused extends Error {
   reason: string
@@ -22,7 +23,15 @@ export const nameOf = (task: string) =>
 export class Orca implements Source {
   #command: string[]
   #agent: string
-  constructor(command: string[], agent = 'claude') { this.#command = command; this.#agent = agent }
+  /** Set only when it is paired: without it, the questions on screen are answered in Orca. */
+  answer?: Source['answer']
+  #pairing?: Pairing
+  constructor(command: string[], agent = 'claude', pairing?: Pairing) {
+    this.#command = command
+    this.#agent = agent
+    this.#pairing = pairing
+    if (pairing) this.answer = (id: string, question: string, replies: Reply[]) => answerOnScreen(pairing, id, question, replies)
+  }
 
   async #call(args: string[], timeout?: number) {
     // A refusal is JSON on stdout too, with a failed exit.
@@ -58,7 +67,16 @@ export class Orca implements Source {
     }]))
   }
 
-  async read(id: string) { return (await this.#call(['agent', 'read', id, '--limit', '100'])).entries as Entry[] }
+  async read(id: string) {
+    const { entries } = await this.#call(['agent', 'read', id, '--limit', '100']) as { entries: Entry[] }
+    const at = entries.findLastIndex(e => e.kind === 'question' && e.pending)
+    if (at < 0 || !this.#pairing) return entries
+    const asked = await onScreen(this.#pairing, id).catch(error => void console.error('orca, as a phone:', error.message))
+    if (!asked) return entries
+    const [first, ...rest] = asked.steps
+    const plain = !rest.length && !first!.several && !first!.fixed
+    return entries.with(at, { ...entries[at]!, id: asked.id, text: first!.question, options: first!.options, ...(!plain && { steps: asked.steps }) })
+  }
   async send(id: string, text: string) { await this.#call(['agent', 'send', id, text]) }
 
   async repos(): Promise<Repo[]> {

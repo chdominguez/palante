@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { byUrgency, holdsBack, toDecision, toLabel, type Card } from './cards.ts'
+import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card } from './cards.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
-import type { Agent, Entry, Place, Source } from './source.ts'
+import type { Agent, Entry, Place, Reply, Source } from './source.ts'
 import type { Store } from './store.ts'
 
 export interface EngineOptions {
@@ -41,6 +41,10 @@ const turn = (entries: Entry[], at: number) => {
 /** A long turn pushes what it answers out of what can be read: then the message alone has to do. A new prompt is always a new turn. */
 const sameTurn = (now: string, before = '') => now === before || (!now.includes(':') && now === before.split(':')[0])
 const pendingQuestion = (entries: Entry[]) => entries.findLast(e => e.kind === 'question' && e.pending && e.text)
+
+/** The questions on screen, when they do not fit in the lanes of one card. */
+const stepsOf = ({ steps, text, options = [] }: Entry) =>
+  steps ? toSteps(steps) : options.length > 4 ? toSteps([{ question: text!, options }]) : undefined
 
 export class Engine {
   error = ''
@@ -212,7 +216,7 @@ export class Engine {
         ...(kept ? {} : { thread: [], laterUntil: 0, error: current?.error === 'changed' ? 'changed' as const : '' as const, since: agent.updatedAt }),
         ...(current && asked ? { thread: current.thread.with(-1, { q: asked, a: reply || (at > entries.findLastIndex(e => e.role === 'user' && e.text?.includes(asked)) ? message.slice(0, 220) : undefined) }), laterUntil: 0, error: '' as const } : {}),
         source, session: agent.id, hash: key, text: message || picker?.text || '', busy: false,
-        picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined,
+        picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined, steps: answerable ? stepsOf(picker!) : undefined, replies: undefined,
         title: place?.name || agent.title, repo: place?.repo || agent.repo, branch: place?.branch ?? '', path: place?.path ?? '',
       })
     }
@@ -247,13 +251,23 @@ export class Engine {
   }
 
   /** Answers with a lane or with free text. It goes out when the undo window closes. */
-  answer(id: string, choice: { option?: unknown; text?: unknown }): Card {
+  answer(id: string, choice: { option?: unknown; text?: unknown; replies?: unknown }): Card {
     const card = this.#open(id)
     if (card.picker) throw new Conflict('This question can only be answered on screen')
+    if (card.steps) {
+      const replies = toReplies(card.steps, choice.replies)
+      if (!replies) throw new Conflict('Each question needs its answer')
+      const answer = replies.map((r, i) => [...r.options.map(o => card.steps![i]!.options[o]!.label), ...(r.text ? [r.text] : [])].join(', ')).join(' · ').slice(0, 4000)
+      return this.#hold({ ...card, replies, answer })
+    }
     const option = Number.isInteger(choice.option) ? card.options[choice.option as number] : undefined
     const answer = option?.label ?? (typeof choice.text === 'string' ? choice.text.trim().slice(0, 4000) : '')
     if (!answer) throw new Conflict('Empty answer')
-    const held = this.#store.save({ ...card, state: 'held', answer, choice: option ? choice.option as number : -1, error: '', releaseAt: Date.now() + this.#options.undoSeconds * 1000 })
+    return this.#hold({ ...card, answer, choice: option ? choice.option as number : -1 })
+  }
+
+  #hold(card: Card): Card {
+    const held = this.#store.save({ ...card, state: 'held', error: '', releaseAt: Date.now() + this.#options.undoSeconds * 1000 })
     this.#releaseLater(held)
     return held
   }
@@ -291,6 +305,12 @@ export class Engine {
     return this.#store.save({ ...card, state: 'asked', error: '', thread: [...card.thread, { q: text }] })
   }
 
+  /** The card leaves out options without words, and the source counts them all. */
+  #reply({ choice = -1, answer }: Card, options: string[]): Reply {
+    const place = options.flatMap((o, i) => (toLabel(o) ? [i] : []))[choice]
+    return place === undefined ? { options: [], text: answer } : { options: [place] }
+  }
+
   #releaseLater(card: Card) {
     const timer = setTimeout(() => {
       this.#timers.delete(timer)
@@ -320,8 +340,7 @@ export class Engine {
           this.#store.save({ ...card, state: 'open', error: 'changed' })
           return
         }
-        // The card shortens long options, and the source wants its own words back.
-        if (card.pending) await source.answer!(card.session, card.pending, question?.options?.filter(toLabel)[card.choice ?? -1] ?? card.answer)
+        if (card.pending) await source.answer!(card.session, card.pending, card.replies ?? [this.#reply(card, question?.options ?? [])])
         else await source.send(card.session, SAY[this.#options.language].answer(card.question, card.answer))
         // So that the same message does not ask again while the agent takes its time to start.
         if (!card.pending) this.#store.write(`seen:${card.session}`, { at: 0, hash: card.hash })

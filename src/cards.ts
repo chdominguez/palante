@@ -1,4 +1,8 @@
+import type { Asked, Reply } from './source.ts'
+
 export interface Option { label: string; risky: boolean }
+/** One of several questions that are answered together. */
+export interface Step { question: string; options: Option[]; several: boolean; fixed: boolean }
 export interface Exchange { q: string; a?: string }
 /** What a message leaves for the owner to decide. */
 export interface Decision {
@@ -38,6 +42,9 @@ export interface Card extends Decision {
   picker: boolean
   /** Id of the on-screen question the answer goes to, when its source can answer it. */
   pending?: string
+  /** The questions on screen, when a lane is not enough to answer them. */
+  steps?: Step[]
+  replies?: Reply[]
   /** The agent is in a turn, so the question may be about to change. */
   busy: boolean
   laterUntil: number
@@ -79,6 +86,24 @@ export const holdsBack = (label: string) => everyPart(label, part => REFUSES.tes
 export const saysNo = (label: string) => everyPart(label, part => REFUSES.test(part) || AS_IS.test(part))
 /** Code has the last word on risk: a model may add the mark but never clear it. */
 export const isRisky = (label: string, marked = false) => marked || (RISKY.test(label) && !holdsBack(label))
+
+export const toSteps = (asked: Asked[]): Step[] => asked.map(({ question, options, several, fixed }) => ({
+  question: clean(question, 1000), several: !!several, fixed: !!fixed,
+  // All of them and in full, because they are answered by their place.
+  options: options.map(o => ({ label: clean(o, 1000), risky: isRisky(clean(o, 1000)) })),
+}))
+
+/** One valid reply for each question, or null. */
+export function toReplies(steps: Step[], raw: unknown): Reply[] | null {
+  if (!Array.isArray(raw) || raw.length !== steps.length) return null
+  const replies = steps.map((step, i): Reply | null => {
+    const options = [...new Set(Array.isArray(raw[i]?.options) ? raw[i].options as unknown[] : [])].filter((o): o is number => Number.isInteger(o) && !!step.options[o as number])
+    const text = !step.fixed && typeof raw[i]?.text === 'string' ? raw[i].text.trim().slice(0, 4000) : ''
+    const count = options.length + (text ? 1 : 0)
+    return count && (step.several || count === 1) ? { options: options.sort((a, b) => a - b), ...(text && { text }) } : null
+  })
+  return replies.includes(null) ? null : replies as Reply[]
+}
 
 const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''

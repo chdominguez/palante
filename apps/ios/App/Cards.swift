@@ -5,6 +5,43 @@ import Foundation
 nonisolated struct Option: Codable, Equatable, Sendable { var label: String; var risky = false }
 nonisolated struct Exchange: Codable, Equatable, Sendable { var q: String; var a: String? }
 
+/// One of several questions that are answered together.
+nonisolated struct Ask: Codable, Equatable, Sendable {
+    var question: String
+    var options: [Option] = []
+    var several = false
+    /// It takes no words of your own.
+    var fixed = false
+}
+nonisolated struct Choice: Codable, Equatable, Sendable {
+    var options: [Int] = []
+    var text = ""
+    var count: Int { options.count + (text.isEmpty ? 0 : 1) }
+}
+/// Where a card with several questions is, and its answers until they all go together.
+nonisolated struct Half: Codable, Equatable, Sendable {
+    let asks: [Ask]
+    var at = 0
+    var choices: [Choice]
+    init(_ asks: [Ask]) { self.asks = asks; choices = asks.map { _ in Choice() } }
+
+    var ask: Ask { asks[at] }
+    var choice: Choice { get { choices[at] } set { choices[at] = newValue } }
+    var last: Bool { at == asks.count - 1 }
+    /// The lanes of each question have their own places on screen.
+    func place(_ card: Card) -> String { "\(card.id)/\(at)" }
+    var said: String {
+        zip(asks, choices).map { ask, choice in
+            (choice.options.sorted().map { ask.options[$0].label } + [choice.text]).filter { !$0.isEmpty }.joined(separator: ", ")
+        }.joined(separator: " · ")
+    }
+
+    static var saved: [String: Half] {
+        get { UserDefaults.standard.data(forKey: "steps").flatMap { try? JSONDecoder().decode([String: Half].self, from: $0) } ?? [:] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "steps") }
+    }
+}
+
 nonisolated struct Card: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var title = ""
@@ -20,6 +57,8 @@ nonisolated struct Card: Codable, Equatable, Identifiable, Sendable {
     var error = ""
     var picker = false
     var canAsk = true
+    // Not in the servers from before several questions. The ones that send it say `picker` too, for the apps from before.
+    var steps: [Ask]?
 
     var place: String { [repo, branch].filter { !$0.isEmpty }.joined(separator: "/") }
     var age: Duration { .seconds(max(60, Date.now.timeIntervalSince1970 - since / 1000)) }
@@ -63,7 +102,13 @@ nonisolated struct Launch: Codable, Equatable, Identifiable, Sendable {
     var name: String { branch.split(separator: "/").last.map(String.init) ?? `where` }
 }
 nonisolated struct Repo: Codable, Equatable, Identifiable, Sendable { var id: String; var name: String }
-nonisolated struct Repos: Codable, Equatable, Sendable { var repos: [Repo]; var recent: [String] }
+nonisolated struct Repos: Codable, Equatable, Sendable {
+    var repos: [Repo]
+    var recent: [String]
+    /// Put away, and only found by their name. Not in the servers from before them.
+    var hidden: [Repo]?
+    var all: [Repo] { repos + (hidden ?? []) }
+}
 /// Words for a new agent, and the repo they name.
 nonisolated struct Dictated: Codable, Equatable, Sendable { var text: String; var repo: String? }
 

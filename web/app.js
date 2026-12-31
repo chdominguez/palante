@@ -61,7 +61,7 @@ function draw() {
   if (!deck || busy || composer || stage.querySelector('.drag')) return
   if (!cardNow()) current = deck.cards[0]?.id
   const card = cardNow()
-  const key = JSON.stringify(card ?? [deck.done, deck.later])
+  const key = JSON.stringify([card ?? [deck.done, deck.later], card?.steps && progress(card)])
   if (key === shown) return
   shown = key
   const el = card ? drawCard(card) : drawEnd()
@@ -76,8 +76,9 @@ function fitCard() {
   const el = stage.firstElementChild
   const body = el?.querySelector('.body')
   if (!body) return
-  el.classList.remove('tight', 'tighter')
-  for (const level of ['tight', 'tighter']) if (body.offsetTop + body.offsetHeight > el.offsetHeight) el.classList.add(level)
+  el.classList.remove('tight', 'tighter', 'long')
+  // What has to be chosen among several is never cut: it scrolls.
+  for (const level of cardNow()?.steps ? ['tight', 'long'] : ['tight', 'tighter']) if (body.offsetTop + body.offsetHeight > el.offsetHeight) el.classList.add(level)
 }
 
 const meta = (name, text, cls = '') => text && h(`span${cls}`, {}, icon(name), h('span', {}, text))
@@ -92,10 +93,10 @@ function drawCard(card) {
         meta('git-branch', [card.repo, card.branch].filter(Boolean).join('/'), '.mono'),
         meta('timer', age(card.since)),
         meta('lock-simple', card.blocks && t.blocks(card.blocks))),
-      h('h1', {}, card.question),
-      card.thread.length ? drawReply(card.thread.at(-1)) : h('p', {}, card.why),
+      !card.steps && h('h1', {}, card.question),
+      card.steps ? '' : card.thread.length ? drawReply(card.thread.at(-1)) : h('p', {}, card.why),
       card.error && h('.error', {}, icon('warning'), t[card.error]),
-      card.picker
+      card.steps ? drawStep(card) : card.picker
         ? h('.screen', {}, icon('arrow-square-out'), t.screen)
         : h('.lanes', {},
           card.options.map((option, i) => lane(option.label, { option: i, risky: option.risky, star: i === card.recommended, ask: card.canAsk })),
@@ -112,15 +113,19 @@ function drawCard(card) {
   media.addEventListener('keydown', e => { if (e.key === 'Enter') openDetail() })
   el.addEventListener('click', e => {
     // Only the keyboard gets here with no detail: a finger has to push.
+    if (e.detail) return
     const target = e.target.closest('.lane')
-    if (target && e.detail === 0) push(target)
+    if (target) push(target)
+    else if (e.target.closest('.earlier')) turnTo(card, -1)
   })
   swipes(el, {
     lane: push,
     ask: target => 'other' in target.dataset && draftNow() ? ask(draftNow()) : compose('ask', target.dataset.option),
     up: later,
-    down: () => back(),
+    down: () => (card.steps && progress(card).at ? turnTo(card, -1) : back()),
     tap: (target, laneEl) => {
+      if (target.closest('.earlier')) return turnTo(card, -1)
+      if (laneEl && 'tick' in laneEl.dataset) return push(laneEl)
       if (laneEl) return 'other' in laneEl.dataset ? compose('answer', undefined, draftNow()) : nudge(laneEl)
       if (!target.closest('nav')) openDetail()
     },
@@ -128,14 +133,104 @@ function drawCard(card) {
   return el
 }
 
+// Several questions at once
+
+/** Answers not sent yet, by card. They stay on this device, so a card can be left half way. */
+const drafts = JSON.parse(localStorage.steps ?? '{}')
+
+/** Where a card is and what was answered so far, as long as it still asks the same. */
+function progress(card) {
+  const asks = JSON.stringify(card.steps)
+  if (drafts[card.id]?.asks !== asks) {
+    delete drafts[card.id]
+    for (const old of Object.keys(drafts).slice(0, -20)) delete drafts[old]
+    drafts[card.id] = { asks, at: 0, replies: card.steps.map(() => ({ options: [], text: '' })) }
+  }
+  return drafts[card.id]
+}
+const replyNow = card => { const { at, replies } = progress(card); return replies[at] }
+
+function keep(card) {
+  localStorage.steps = JSON.stringify(drafts)
+  if (cardNow()?.id !== card.id) return
+  const { at } = progress(card), list = stage.querySelector('.choices'), place = list?.dataset.at === String(at) && list.scrollTop
+  shown = ''
+  draw()
+  // Marking one of a list that scrolls must not move it.
+  if (place) stage.querySelector('.choices').scrollTop = place
+}
+
+function turnTo(card, by) {
+  progress(card).at += by
+  keep(card)
+}
+
+/** What the lane that goes on says. Own words are only kept where there is more to choose. */
+function saysOn(card, words) {
+  const { at } = progress(card), { options, text } = replyNow(card), { several } = card.steps[at]
+  return words && several ? t.save : at === card.steps.length - 1 ? t.send : t.goOn(several ? options.length + (text ? 1 : 0) : 0)
+}
+
+function drawStep(card) {
+  const { at } = progress(card), step = card.steps[at], { options, text } = replyNow(card), count = options.length + (text ? 1 : 0)
+  return [
+    card.steps.length > 1 && h('.steps', {},
+      h('.bar', { 'aria-hidden': 'true' }, card.steps.map((_, i) => h('i', { class: i < at ? 'done' : i === at ? 'now' : '' }))),
+      h('span', {}, t.of(at + 1, card.steps.length)),
+      at > 0 && h('button.earlier', {}, icon('arrow-u-up-left'), t.earlier)),
+    h('.choices', { 'data-at': at },
+      h('h1', {}, step.question),
+      h('.lanes', { role: step.several && 'group' },
+        step.options.map((option, i) => lane(option.label, { option: i, risky: option.risky, chosen: options.includes(i), tick: step.several })),
+        !step.fixed && lane(t.other, { other: true }))),
+    step.several && h('.lanes.next', {}, lane(saysOn(card), { next: true, risky: options.some(i => step.options[i].risky), off: !count })),
+  ]
+}
+
+function pushStep(card, el) {
+  const { at, replies } = progress(card), step = card.steps[at], reply = replies[at]
+  if ('tick' in el.dataset) {
+    const option = Number(el.dataset.option)
+    reply.options = reply.options.includes(option) ? reply.options.filter(o => o !== option) : [...reply.options, option]
+    return keep(card)
+  }
+  if (el.disabled) return
+  if ('other' in el.dataset) {
+    if (!reply.text || step.several) return compose('answer', undefined, reply.text)
+    reply.options = []
+  } else if (!step.several) {
+    reply.options = [Number(el.dataset.option)]
+    reply.text = ''
+  }
+  if (at < replies.length - 1) return turnTo(card, 1)
+  localStorage.steps = JSON.stringify(drafts)
+  el.classList.add('sent')
+  const said = replies.map((r, i) => [...r.options.toSorted((a, b) => a - b).map(o => card.steps[i].options[o].label), r.text].filter(Boolean).join(', ')).join(' · ')
+  answer(card, { replies }, said)
+}
+
+/** Own words for the question on screen, or for the one they were said for. Where only one answer goes, they take the place of the option. */
+function write(card, text, at = progress(card).at) {
+  const now = progress(card), reply = now.replies[at], step = card.steps[at]
+  // Said for a question that has its answer already.
+  if (step.fixed || (at !== now.at && !step.several)) return
+  reply.text = text
+  if (!step.several && text) reply.options = []
+  keep(card)
+}
+
 const drawReply = ({ q, a }) => h('.reply', {}, h('small', {}, q), h('b', {}, a ?? ''))
 
-function lane(label, { option, risky, star, other, ask } = {}) {
-  return h('button.lane', { type: 'button', 'data-option': option, 'data-risky': risky, 'data-other': other, 'data-ask': ask },
+function lane(label, { option, risky, star, other, ask, tick, chosen, next, off } = {}) {
+  return h(`button.lane${chosen ? '.chosen' : ''}`, {
+    type: 'button', 'data-option': option, 'data-risky': risky, 'data-other': other, 'data-ask': ask, 'data-tick': tick, 'data-next': next, disabled: off,
+    ...(tick && { role: 'checkbox', 'aria-checked': String(!!chosen) }),
+  },
     h('span.fill'),
-    h('span.knob', {}, icon(other ? 'pencil-simple' : 'caret-double-right')),
+    h('span.knob', {}, tick ? chosen && icon('check') : icon(other ? 'pencil-simple' : 'caret-double-right')),
     h('span.label', {}, label),
     risky && icon('warning', t.risky),
+    chosen && !tick && h('span.star', {}, icon('check', t.chosen)),
     star && h('span.star', {}, icon('star-fill', t.recommended)),
     ask && h('span.side', {}, icon('chat-circle-dots-fill')))
 }
@@ -212,6 +307,7 @@ async function answer(card, choice, label) {
 function push(el) {
   const card = cardNow()
   if (!card || busy) return
+  if (card.steps) return pushStep(card, el)
   const own = 'other' in el.dataset
   if (own && !draftNow()) return compose('answer')
   el.classList.add('sent')
@@ -263,10 +359,16 @@ function compose(mode, option, text = '') {
   if (!card || composer) return
   const about = option === undefined ? undefined : card.options[option]?.label
   const input = h('textarea', { rows: 3, 'aria-label': mode === 'ask' ? t.ask : t.other, enterkeyhint: 'enter' }, text)
-  const send = lane(t.send)
+  const send = lane(card.steps ? saysOn(card, true) : t.send)
   const close = () => { composer?.remove(); composer = undefined; shown = ''; draw() }
   const submit = async () => {
     const text = input.value.trim()
+    if (card.steps) {
+      write(card, text)
+      close()
+      const own = stage.querySelector('.lane[data-other]')
+      return text && !card.steps[progress(card).at].several && own ? pushStep(card, own) : undefined
+    }
     if (!text) return input.focus()
     input.blur()
     send.classList.add('sent')
@@ -278,7 +380,7 @@ function compose(mode, option, text = '') {
   }
   composer = h('.composer', { role: 'dialog', 'aria-modal': 'true', 'aria-label': mode === 'ask' ? t.ask : t.other },
     h('.box', {},
-      h('.head', {}, icon(mode === 'ask' ? 'chat-circle-dots' : 'pencil-simple'), h('span', {}, about ?? card.question),
+      h('.head', {}, icon(mode === 'ask' ? 'chat-circle-dots' : 'pencil-simple'), h('span', {}, about ?? (card.steps ? card.steps[progress(card).at].question : card.question)),
         h('button.x', { onclick: close, 'aria-label': t.close }, icon('x'))),
       input, send))
   composer.addEventListener('keydown', e => {
@@ -480,7 +582,7 @@ let turn = Promise.resolve()
 let lock, unlock   // keeps the screen on, until nobody has spoken for a while
 
 const wanted = on => on === undefined ? localStorage.voice === 'on' : on ? localStorage.voice = 'on' : localStorage.removeItem('voice')
-const draftNow = () => (draft?.id === current ? draft.text : '')
+const draftNow = () => (cardNow()?.steps ? replyNow(cardNow()).text : draft?.id === current ? draft.text : '')
 
 function drawSaid() {
   voiceButton.setAttribute('aria-pressed', String(!!mic))
@@ -491,7 +593,7 @@ function drawSaid() {
   const text = live || draftNow()
   el.classList.toggle('said', !!text)
   el.querySelector('.label').textContent = text || t.other
-  el.querySelector('.knob').replaceChildren(icon(mic || text ? 'microphone' : 'pencil-simple'))
+  el.querySelector('.knob').replaceChildren(icon(mic || (text && !cardNow().steps) ? 'microphone' : 'pencil-simple'))
   fitCard()
 }
 
@@ -530,7 +632,7 @@ function stayAwake() {
 function onSound(event, phrases) {
   document.documentElement.style.setProperty('--level', Math.min(1, phrases.level * 8).toFixed(2))
   if (event === 'start') {
-    phrase = { card: composer?.task ? undefined : cardNow(), box: composer?.task && composer, sound: phrases, text: '', asked: Date.now() }
+    phrase = { card: composer?.task ? undefined : cardNow(), at: cardNow()?.steps && progress(cardNow()).at, box: composer?.task && composer, sound: phrases, text: '', asked: Date.now() }
     stayAwake()
   } else if (event === 'end') {
     finish()
@@ -549,18 +651,18 @@ function onSound(event, phrases) {
 /** The phrase is over: its words go where it began. */
 function finish() {
   if (!phrase) return
-  const { sound, card, box, text } = phrase
+  const { sound, card, at, box, text } = phrase
   phrase = undefined
   if (box) box.tail = text
   // A task is only written down, so the words that were on screen will do when the last answer does not come.
   const words = transcribe(sound.pcm, card?.id, box ? 'task' : '').catch(error => { if (box && text) return { text }; throw error })
   words.catch(() => {})
   // One after another: "send it" must not overtake the words it sends.
-  turn = turn.then(() => words).then(heard => (box || composer?.task ? box === composer && composer.hear(heard) : obey(heard, card)), () => toast(t.deaf)).finally(drawSaid)
+  turn = turn.then(() => words).then(heard => (box || composer?.task ? box === composer && composer.hear(heard) : obey(heard, card, at)), () => toast(t.deaf)).finally(drawSaid)
 }
 
 /** Does what a phrase says. It belongs to the card that was on screen when it began. */
-async function obey(heard, card) {
+async function obey(heard, card, at) {
   while (busy) await new Promise(resolve => setTimeout(resolve, 50))
   if (heard.do === 'nothing') return
   if (composer) return composer.hear(heard)
@@ -569,6 +671,8 @@ async function obey(heard, card) {
   document.querySelector('dialog')?.close()
   const own = stage.querySelector('.lane[data-other]')
   if (heard.do === 'later') return later()
+  // Aloud, only own words: a phrase cannot be told from a lane of another question.
+  if (card.steps) return heard.do !== 'send' && write(card, heard.do === 'clear' ? '' : heard.text, at)
   if (heard.do === 'clear') draft = undefined
   if (!own) return
   if (heard.do === 'send' && draftNow()) return push(own)

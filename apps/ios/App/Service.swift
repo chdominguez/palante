@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated enum Action: Equatable, Sendable {
-    case answer(option: Int), reply(String), ask(String, option: Int?), undo, later, back
+    case answer(option: Int), reply(String), steps([Choice]), ask(String, option: Int?), undo, later, back
 }
 
 nonisolated enum Trouble: Error, Equatable {
@@ -72,10 +72,11 @@ final class Server: DeckService {
     func detail(_ id: String) async throws -> Detail { try await get("api/cards/\(id)/detail") }
 
     func act(_ id: String, _ action: Action) async throws {
-        struct Body: Encodable { var option: Int?; var text: String? }
+        struct Body: Encodable { var option: Int?; var text: String?; var replies: [Choice]? }
         let (name, body): (String, Body) = switch action {
         case .answer(let option): ("answer", Body(option: option))
         case .reply(let text): ("answer", Body(text: text))
+        case .steps(let choices): ("answer", Body(replies: choices))
         case .ask(let text, let option): ("ask", Body(option: option, text: text))
         case .undo: ("undo", Body())
         case .later: ("later", Body())

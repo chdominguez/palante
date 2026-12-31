@@ -14,8 +14,13 @@ struct LaneView: View {
     var sent = false
     /// Words that were heard and wait here.
     var said = false
+    /// They were written, not heard.
+    var typed = false
+    /// A box to mark, one of several.
+    var tick = false
+    var chosen = false
     var nudges = 0
-    var lines = 2
+    var lines: Int? = 2
 
     @State private var width: CGFloat = 340
     @ScaledMetric(relativeTo: .title3) private var scaled = 44
@@ -50,9 +55,10 @@ struct LaneView: View {
         return row {
             Text(label).font(.title3).strong().foregroundStyle(ink).lineLimit(said ? 4 : lines).minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if risky || star {
+            if risky || star || (chosen && !tick) {
                 HStack(spacing: 12) {
                     if risky { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(soft == .muted ? .caution : soft) }
+                    if chosen, !tick { Image(systemName: "checkmark").strong().foregroundStyle(soft == .muted ? .goText : soft) }
                     if star { Image(systemName: "star.fill").foregroundStyle(soft == .muted ? .goText : soft) }
                 }
             }
@@ -75,9 +81,24 @@ struct LaneView: View {
             .accessibilityHidden(true)
     }
 
-    private var handle: some View {
+    @ViewBuilder private var handle: some View {
+        if tick { mark } else { grip }
+    }
+
+    private var mark: some View {
+        Image(systemName: "checkmark")
+            .font(.callout.weight(.bold)).foregroundStyle(.onGo).opacity(chosen ? 1 : 0)
+            .frame(width: knob * 0.64, height: knob * 0.64)
+            .background(chosen ? Color.go : .clear, in: .rect(cornerRadius: 9))
+            .overlay { if !chosen { RoundedRectangle(cornerRadius: 9).strokeBorder(x > 0 ? Color.onGo : .muted, lineWidth: 2) } }
+            .frame(width: knob, height: knob)
+            .offset(x: x)
+            .padding(.leading, gap)
+    }
+
+    private var grip: some View {
         let bright = look == .other && !said
-        return Image(systemName: on ? "checkmark" : look == .other ? (said ? "mic.fill" : "pencil") : "chevron.right.2")
+        return Image(systemName: on ? "checkmark" : look == .other ? (said && !typed ? "mic.fill" : "pencil") : "chevron.right.2")
             .contentTransition(.symbolEffect(.replace))
             .font(.body.weight(.bold))
             .foregroundStyle(x > 0 || sent ? (risky && !on ? .cautionFill : .go) : bright || said ? .ink : .text)

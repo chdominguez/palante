@@ -66,7 +66,11 @@ async function readBody(req: IncomingMessage): Promise<any> {
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 /** What the browser needs. The message goes with the details, and paths and hashes stay here. */
-const publicCard = ({ origin, hash, path, text, session, source, pending, choice, ...card }: Card) => ({ ...card, canAsk: !!session && !card.picker && !pending })
+const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, ...card }: Card) => ({
+  ...card, canAsk: !!session && !card.picker && !pending,
+  // An app from before there were steps takes it for one that is answered elsewhere.
+  picker: card.picker || !!card.steps,
+})
 
 const publicLaunch = ({ id, where, task, state, releaseAt, branch, error, unsure, resume, source, repo }: Launch) =>
   ({ id, where, task, state, releaseAt, branch, error, repo: `${source}:${repo}`, unsure, canRetry: state === 'failed' && (!unsure || !!resume) })
@@ -206,7 +210,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     if (req.method !== 'POST' || group !== 'cards' || !id) throw new HttpError(404, 'Not found')
     const body = await readBody(req)
     switch (action) {
-      case 'answer': return publicCard(engine.answer(id, { option: body.option, text: body.text }))
+      case 'answer': return publicCard(engine.answer(id, { option: body.option, text: body.text, replies: body.replies }))
       case 'ask': return publicCard(await engine.ask(id, body.text, body.option))
       case 'undo': return publicCard(engine.undo(id))
       case 'later': return publicCard(engine.later(id))

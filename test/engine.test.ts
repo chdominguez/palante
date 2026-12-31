@@ -170,8 +170,8 @@ test('an on-screen question is answered from here when its source can', async ()
   const { store, host } = setup()
   // They look the same on the card, which cuts them.
   const long = `Keep the old one ${'and all of its settings '.repeat(4)}`, longer = `${long}and its logs`
-  const got: string[][] = []
-  const source = Object.assign(host, { answer: async (...args: string[]) => { got.push(args) } })
+  const got: unknown[][] = []
+  const source = Object.assign(host, { answer: async (...args: unknown[]) => { got.push(args) } })
   const engine = new Engine(store, { other: source }, fakeExtract, { exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0 })
   host.say('a', 'Let me check.', 'waiting')
   const entries = host.chats.get('a')!.entries
@@ -190,7 +190,43 @@ test('an on-screen question is answered from here when its source can', async ()
   await engine.tick()
   engine.answer(engine.view().cards[0]!.id, { option: 2 })
   await wait(80)
-  assert.deepEqual([got, host.sent], [[['a', 'q2', longer]], []])
+  assert.deepEqual([got, host.sent], [[['a', 'q2', [{ options: [2] }]]], []])
+})
+
+test('several questions on screen are answered together, and undo brings them back', async () => {
+  const { store, host } = setup()
+  const got: unknown[][] = []
+  const source = Object.assign(host, { answer: async (...args: unknown[]) => { got.push(args) } })
+  const engine = new Engine(store, { other: source }, fakeExtract, { exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0 })
+  host.say('a', 'Let me ask.', 'waiting')
+  host.chats.get('a')!.entries.push({
+    kind: 'question', id: 'q1', text: 'Which format?', options: ['CSV', 'Excel'], pending: true,
+    steps: [{ question: 'Which format?', options: ['CSV', 'Excel'] }, { question: 'Which columns?', options: ['Date', 'Delete the old ones', 'Total'], several: true }, { question: 'Where?', options: ['Top', 'Menu'], fixed: true }],
+  })
+  await engine.tick()
+  const { id, steps } = engine.view().cards[0]!
+  assert.deepEqual([steps!.length, steps![1]!.several, steps![1]!.options.map(o => o.risky)], [3, true, [false, true, false]])
+  const good = [{ options: [0] }, { options: [2, 0, 2], text: ' And the VAT ' }, { options: [1] }]
+  // One lane, a question without its answer, two answers where one goes, a place that is not there, own words where they do not go.
+  for (const bad of [undefined, good.slice(1), good.with(1, { options: [] }), good.with(0, { options: [0, 1] }), good.with(0, { options: [5] }), good.with(2, { options: [], text: 'Below' } as any)]) {
+    assert.throws(() => engine.answer(id, { option: 0, replies: bad }), Conflict)
+  }
+  assert.equal(engine.answer(id, { replies: good }).answer, 'CSV · Date, Total, And the VAT · Menu')
+  engine.undo(id)
+  await wait(80)
+  assert.deepEqual([got.length, engine.view().cards.length], [0, 1])
+  engine.answer(id, { replies: good })
+  await wait(80)
+  assert.deepEqual(got, [['a', 'q1', [{ options: [0] }, { options: [0, 2], text: 'And the VAT' }, { options: [1] }]]])
+})
+
+test('a question on screen keeps all its options', async () => {
+  const { store, host } = setup()
+  const engine = new Engine(store, { other: Object.assign(host, { answer: async () => {} }) }, fakeExtract, { exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0 })
+  host.say('a', 'Let me ask.', 'waiting')
+  host.chats.get('a')!.entries.push({ kind: 'question', id: 'q1', text: 'Which day?', options: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], pending: true })
+  await engine.tick()
+  assert.equal(engine.view().cards[0]!.steps![0]!.options.length, 5)
 })
 
 test('a source that is down does not take the agents of the others with it', async () => {

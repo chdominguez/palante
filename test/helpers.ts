@@ -1,6 +1,6 @@
 import type { Context, Extraction } from '../src/extract.ts'
 import { Engine, type EngineOptions } from '../src/engine.ts'
-import type { Agent, Entry, Place, Source } from '../src/source.ts'
+import type { Agent, Asked, Entry, Place, Reply, Source } from '../src/source.ts'
 import { nameOf } from '../src/orca.ts'
 import { Store } from '../src/store.ts'
 
@@ -35,6 +35,28 @@ export class FakeHost implements Source {
     chat.agent.state = 'working'
   }
 }
+
+/** Lets a source answer what its agents ask on screen, and returns the way to ask and the replies that arrived. */
+export function answersOnScreen(host: FakeHost) {
+  const got: Reply[][] = []
+  Object.assign(host, {
+    answer: async (id: string, _: string, replies: Reply[]) => {
+      got.push(replies)
+      host.chats.get(id)!.entries.pop()
+      host.state(id, 'working')
+    },
+  })
+  const ask = (id: string, text: string, steps: Asked[]) => {
+    host.say(id, text, 'waiting')
+    host.chats.get(id)!.entries.push({ kind: 'question', id: `q-${id}`, text: steps[0]!.question, options: steps[0]!.options, pending: true, steps })
+  }
+  return { ask, got }
+}
+export const EXPORT: Asked[] = [
+  { question: 'Which format do I export?', options: ['CSV', 'Excel'] },
+  { question: 'Which columns go in?', options: ['Date', 'Customer', 'Total'], several: true },
+  { question: 'Where does the button go?', options: ['At the top', 'In the menu'] },
+]
 
 /** Lets a source start agents, in repos that are hidden when the name starts with a dot, except the ones `refuse` has a reason for. */
 export function creates(host: FakeHost, repos: string[], refuse: (task: string) => Error | undefined = () => undefined, ms = 0) {

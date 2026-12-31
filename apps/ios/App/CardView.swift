@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Places on screen the finger or the tutorial needs to find.
-nonisolated enum Spot: Hashable { case lane(LaneID, card: String), media(card: String), later(card: String), back(card: String), voice, undo }
+nonisolated enum Spot: Hashable { case lane(LaneID, card: String), list(card: String), media(card: String), later(card: String), back(card: String), voice, undo }
 
 @Observable final class Spots {
     /// In the coordinates of the deck. The ones of a card are those of the card at rest, wherever it is flying.
@@ -20,8 +20,18 @@ nonisolated enum Spot: Hashable { case lane(LaneID, card: String), media(card: S
     var scrolling: Set<String> = []
     func lane(of card: String?, at point: CGPoint) -> (LaneID, CGFloat)? {
         let here = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
-        for case (.lane(let lane, card), let frame) in frames where frame.contains(here) { return (lane, frame.width) }
+        let list = card.flatMap { frames[.list(card: $0)] }
+        for case (.lane(let lane, card), let frame) in frames where frame.contains(here) {
+            // The lanes that are scrolled out of the list go on under what is around it.
+            if let list, list.contains(here) == (lane == .next) { continue }
+            return (lane, frame.width)
+        }
         return nil
+    }
+    /// Up and down belong to the scroll there. With no card, that is the end.
+    func scrolls(_ card: String?, at point: CGPoint) -> Bool {
+        guard let card else { return scrolling.contains("end") }
+        return scrolling.contains(card) || frames[.list(card: card)]?.contains(CGPoint(x: point.x - origin.x, y: point.y - origin.y)) == true
     }
 }
 
@@ -54,6 +64,7 @@ struct CardView: View {
     let head: CGFloat
     let zoom: Namespace.ID
     @State private var detail: Detail?
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         // The lanes have to be on screen, so the text around them gives way first.
@@ -61,7 +72,7 @@ struct CardView: View {
             layout(.roomy)
             layout(.tight)
             layout(.bare)
-            tall
+            if half != nil { long } else { tall }
         }
         .background(.ink)
         .task(id: card.detailKey) {
@@ -75,11 +86,21 @@ struct CardView: View {
     }
 
     private enum Room { case roomy, tight, bare }
+    private var half: Half? { model.half(card) }
+    private var place: String { model.place(card) }
 
     private func layout(_ room: Room) -> some View {
         VStack(spacing: 0) {
             media.frame(minHeight: head + 96, idealHeight: head + 96, maxHeight: .infinity)
             words(room).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// For questions whose options do not fit: only they scroll.
+    private var long: some View {
+        VStack(spacing: 0) {
+            media.frame(height: head + (size.isAccessibilitySize ? 44 : 96))
+            words(.bare, scrolls: true)
         }
     }
 
@@ -145,18 +166,14 @@ struct CardView: View {
             .accessibilityIdentifier(top ? "media" : "")
     }
 
-    private func words(_ room: Room) -> some View {
+    private func words(_ room: Room, scrolls: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(card.title).font(.callout).strong().foregroundStyle(.text).lineLimit(1)
             if room != .bare { facts.padding(.top, 6) }
-            Text(card.question)
-                .font(room == .roomy ? .title : .title2).fontWeight(.semibold).tracking(-0.4)
-                .foregroundStyle(.text).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityActions { Swipes(model: model) }
-                .accessibilityIdentifier(top ? "question" : "")
-            if let last = card.thread.last {
+            if half == nil { question(card.question, room) }
+            if half != nil {
+                // The question goes with its options.
+            } else if let last = card.thread.last {
                 Reply(said: last, short: room == .roomy ? 5 : room == .tight ? 3 : 2).padding(.top, 12)
             } else if room != .bare, !card.why.isEmpty {
                 Text(card.why).font(.body).foregroundStyle(.muted).padding(.top, 6)
@@ -165,7 +182,9 @@ struct CardView: View {
                 Label(card.error == "changed" ? "The agent said more" : "Not sent", systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).strong().foregroundStyle(.caution).padding(.top, 8)
             }
-            if card.picker {
+            if let half {
+                steps(half, room, scrolls: scrolls)
+            } else if card.picker {
                 Label("Answer it on its own screen", systemImage: "macwindow").strong().foregroundStyle(.muted).frame(minHeight: 56).padding(.top, 14)
             } else {
                 VStack(spacing: room == .bare ? 6 : 8) {
@@ -182,6 +201,69 @@ struct CardView: View {
         .padding(.top, 10)
         .padding(.bottom, 22)
         .contentShape(.rect)
+    }
+
+    private func question(_ text: String, _ room: Room) -> some View {
+        Text(text)
+            .font(room == .roomy ? .title : .title2).fontWeight(.semibold).tracking(-0.4)
+            .foregroundStyle(.text).fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 8)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityActions { Swipes(model: model) }
+            .accessibilityIdentifier(top ? "question" : "")
+    }
+
+    // Several questions, one at a time
+
+    @ViewBuilder private func steps(_ half: Half, _ room: Room, scrolls: Bool) -> some View {
+        if half.asks.count > 1 {
+            HStack(spacing: 4) {
+                ForEach(half.asks.indices, id: \.self) { i in Capsule().fill(i < half.at ? Color.go : i == half.at ? .text : .knob).frame(height: 4) }
+            }
+            .padding(.top, 12).accessibilityHidden(true)
+            HStack {
+                Text("\(half.at + 1) of \(half.asks.count)").foregroundStyle(.muted).monospacedDigit().fixedSize().accessibilityIdentifier(top ? "step" : "")
+                Spacer()
+                if half.at > 0 {
+                    Button { model.step(by: -1) } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Label("Previous", systemImage: "arrow.uturn.backward").fixedSize()
+                            Image(systemName: "arrow.uturn.backward")
+                        }
+                        .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.text).accessibilityLabel("Previous").accessibilityIdentifier(top ? "previous" : "")
+                }
+            }
+            .font(.subheadline).strong().frame(minHeight: 44)
+        }
+        if scrolls {
+            ScrollView { choices(half, room).padding(.horizontal, 20) }
+                .padding(.horizontal, -20)
+                .scrollBounceBehavior(.basedOnSize)
+                .spot(.list(card: place), in: spots)
+                .onDisappear { [place] in spots.frames[.list(card: place)] = nil }
+                .id(half.at)
+        } else { choices(half, room).id(half.at) }
+        if half.ask.several {
+            CardLane(id: .next, card: place, label: model.goOn(half), risky: half.choice.options.contains { half.ask.options[$0].risky }, off: half.choice.count == 0, canAsk: false, model: model, spots: spots, top: top)
+                .padding(.top, 14)
+        }
+    }
+
+    private func choices(_ half: Half, _ room: Room) -> some View {
+        // Of the question drawn here: while it leaves, the card is already on another one.
+        let place = half.place(card)
+        return VStack(alignment: .leading, spacing: 0) {
+            question(half.ask.question, room)
+            VStack(spacing: room == .bare ? 6 : 8) {
+                ForEach(Array(half.ask.options.enumerated()), id: \.offset) { i, option in
+                    CardLane(id: .option(i), card: place, label: option.label, risky: option.risky, tick: half.ask.several, chosen: half.choice.options.contains(i), lines: nil, canAsk: false, model: model, spots: spots, top: top)
+                }
+                if !half.ask.fixed { CardLane(id: .other, card: place, label: "", typed: !half.choice.text.isEmpty, canAsk: false, model: model, spots: spots, top: top) }
+            }
+            .padding(.top, 14)
+        }
     }
 
     private var facts: some View {
@@ -232,6 +314,12 @@ private struct CardLane: View {
     let label: String
     var risky = false
     var star = false
+    /// One of several that can be marked.
+    var tick = false
+    var chosen = false
+    var off = false
+    var typed = false
+    var lines: Int? = 2
     let canAsk: Bool
     let model: DeckModel
     let spots: Spots
@@ -245,22 +333,26 @@ private struct CardLane: View {
             label: heard.isEmpty ? (id == .other ? String(localized: "Something else") : label) : heard,
             look: id == .other ? .other : .option, risky: risky, star: star,
             push: mine ? model.push : 0, ready: mine && model.ready, sent: top && model.sent == id,
-            said: !heard.isEmpty, nudges: model.nudged[id] ?? 0)
+            said: !heard.isEmpty, typed: typed && live.isEmpty, tick: tick, chosen: chosen, nudges: model.nudged[id] ?? 0, lines: lines)
+            .opacity(off ? 0.45 : 1)
             .contentShape(.rect)
             .onTapGesture { tap() }
             .spot(.lane(id, card: card), in: spots)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(heard.isEmpty ? (id == .other ? String(localized: "Something else") : label) : heard)
-            .accessibilityValue([star ? String(localized: "Recommended") : nil, risky ? String(localized: "Hard to undo") : nil].compactMap(\.self).joined(separator: ", "))
-            .accessibilityAddTraits(.isButton)
+            .accessibilityValue([chosen ? String(localized: "Chosen") : nil, star ? String(localized: "Recommended") : nil, risky ? String(localized: "Hard to undo") : nil].compactMap(\.self).joined(separator: ", "))
+            .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+            .disabled(off)
             // The same as a push. A risky one asks first, as its lane asks for the whole way.
-            .accessibilityAction { if risky { model.confirming = id } else { Task { await model.push(id) } } }
+            .accessibilityAction { if risky, !tick { model.confirming = id } else { Task { await model.push(id) } } }
             .accessibilityActions {
                 if canAsk { Button("Ask") { model.pull(id) } }
                 Swipes(model: model)
             }
-            .accessibilityIdentifier(!top ? "" : id == .other ? "lane-other" : "lane-\(label)")
+            .accessibilityIdentifier(!top ? "" : id == .other ? "lane-other" : id == .next ? "lane-next" : "lane-\(label)")
     }
 
-    private func tap() { id == .other ? model.compose(.answer) : model.nudge(id) }
+    private func tap() {
+        if tick { Task { await model.push(id) } } else if id == .other { model.compose(.answer) } else { model.nudge(id) }
+    }
 }

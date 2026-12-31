@@ -117,6 +117,19 @@ With Tailscale there is nothing to do: it already knows who you are. For a deck 
 
 The client secrets are never in the config. Palante reads them as systemd credentials named `github-secret` and `google-secret`, for example with `LoadCredentialEncrypted=github-secret` in the service. You sign in once per browser, and it lasts a year. Removing a login from the config ends its sessions.
 
+## Questions on screen
+
+Some agents ask with a picker in their own window, with one or several questions at once. Orca only takes those answers from a paired phone, so until you pair Palante they are shown in the deck and answered in Orca:
+
+```bash
+orca pair --mobile --address 127.0.0.1   # on the machine of Orca, prints a link
+palante answer-orca                       # reads the link from stdin
+```
+
+Then each question is a step: push a lane, or mark several and go on. Nothing reaches the agent until the last push, and undo brings the card back with all its answers. A card left half way goes on where it was, on the same device.
+
+What you give away: Orca has no smaller permission than a whole phone, which can also use terminals, files and git, start and close workspaces, and talk to agents. Palante uses it only to read the question on screen and to answer it, after checking that it is still the same one, and connects to loopback addresses only. The key is in the state folder, in a file only your user can read, and never in a log. `palante answer-orca --off` forgets it, and `orca pair revoke <id>` ends it. Pairing the first phone also makes an Orca that listened on loopback listen on every interface, unless it runs with `--bind`.
+
 ## Questions from scripts
 
 Any program on the same machine can put a card in the deck and wait for the answer:
@@ -138,12 +151,12 @@ palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two 
 - Programs running as your user can talk to your agents directly.
 - Auto voice does not know who is speaking. Its answers have the same undo as the rest.
 - Whoever opens the deck with an allowed login can answer everything. There is no second check.
-- The iOS app keeps the address, its token and its settings in the phone, and no messages, answers or sound. Its notifications show the question.
+- The iOS app keeps the address, its token and its settings in the phone, and no messages or sound. Of the answers, only those of cards with several questions stay there, to go on with them. Its notifications show the question.
 
 ## Limits
 
 - Orca is the only agent source so far. A source is one small class: see `Source` in [`src/source.ts`](src/source.ts). [T3 Code](docs/t3-code.md) is studied, not built.
-- Questions an agent asks with an on-screen picker are shown, but have to be answered in Orca.
+- Questions an agent asks with an on-screen picker have to be answered in Orca, unless you [pair Palante](#questions-on-screen).
 
 ## Develop
 
