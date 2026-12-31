@@ -12,6 +12,7 @@ jobs:
     # Only on your own machine: set the variable RUNNER, and there the Mac that builds (see apps/ios/scripts/mac.sh).
     # It waits for the Mac when others use it. So that it holds up nothing else, give it a runner of its own: a second
     # one on that machine with a label, and the label in the variable MAC_RUNNER.
+    # Runners of your own are for a private repository: in a public one, anybody's pull request runs on your machine.
     if: vars.RUNNER
     runs-on: ${{ vars.MAC_RUNNER || vars.RUNNER }}
     # Most of it is that wait.
