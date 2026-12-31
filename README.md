@@ -75,6 +75,7 @@ scripts/mac.sh ipa       # an unsigned build of that tag, to sign with your cert
 | `undoSeconds`, `laterMinutes` | How long an answer can be undone, and how long "not now" lasts. |
 | `orca.exclude` | Workspace names or session ids to leave out. |
 | `orca.maxAgeDays` | Chats quiet for longer are left out. |
+| `orca.agent` | Which agent starts when you create one: an id from `orca agent installed`. `claude` by default. |
 | `extractor` | Command that finds the decision in a message. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
 
@@ -126,7 +127,8 @@ palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two 
 - Agent messages are data. They are drawn as text, and the extractor runs without tools.
 - Before an answer goes out, Palante checks that the agent has not said anything new. An old yes never approves a new question.
 - Risk is marked by the model and by a word list in code. The model cannot clear a mark.
-- The token for scripts can post questions and read their answers. It cannot answer.
+- The token for scripts can post questions and read their answers. It cannot answer, and it cannot start agents.
+- A task for a new agent goes to Orca as one argument, never through a shell. When Orca does not say whether the agent started, Palante does not start it again by itself.
 - Programs running as your user can talk to your agents directly.
 - Auto voice does not know who is speaking. Its answers have the same undo as the rest.
 - Whoever opens the deck with an allowed login can answer everything. There is no second check.

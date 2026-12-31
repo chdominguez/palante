@@ -18,6 +18,15 @@ export interface Entry {
   options?: string[]
 }
 
+/** Where a new agent can work. The id means something only to its source. */
+export interface Repo { id: string; name: string }
+
+/** Nobody knows whether the agent started, so starting it again could make two. `resume` asks the source about that same try. */
+export class Unsure extends Error {
+  resume?: string
+  constructor(message: string, resume?: string) { super(message); this.resume = resume }
+}
+
 /** A program that runs agents. The deck reads their chats in it and answers there. */
 export interface Source {
   agents(): Promise<Agent[]>
@@ -26,4 +35,11 @@ export interface Source {
   send(agent: string, text: string): Promise<void>
   /** Answers a question on screen by its id. Leave it out when only the program's own window can. */
   answer?(agent: string, question: string, answer: string): Promise<void>
+  /** With `create`, where it can start an agent. Leave both out when it cannot. */
+  repos?(): Promise<Repo[]>
+  /**
+   * Starts an agent in a new workspace. It resolves once the agent has the task, with the agent's id,
+   * or with none when `agents` will never list it. `resume` comes from the `Unsure` of an earlier try.
+   */
+  create?(repo: string, task: string, resume?: string): Promise<string>
 }

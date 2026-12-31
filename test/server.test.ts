@@ -58,3 +58,19 @@ test('the deck does not leak paths or sessions', async () => {
   const { json } = await call('GET', '/api/deck', owner)
   for (const card of json.cards) for (const key of ['path', 'session', 'hash', 'text']) assert.ok(!(key in card), key)
 })
+
+test('the owner starts agents, a program does not', async () => {
+  assert.equal((await call('GET', '/api/deck', owner)).json.canCreate, false)
+  Object.assign(host, { repos: async () => [{ id: 'r1', name: 'web' }], create: async () => 'new' })
+  const program = { authorization: 'Bearer abc123', 'content-type': 'application/json' }
+  assert.equal((await call('GET', '/api/repos', program)).status, 403)
+  assert.equal((await call('POST', '/api/launches', program, { repo: 'orca:r1', task: 'Hi' })).status, 403)
+  assert.equal((await call('POST', '/api/launches', { ...owner, origin: 'https://evil.example' }, { repo: 'orca:r1', task: 'Hi' })).status, 403)
+  assert.deepEqual((await call('GET', '/api/repos', owner)).json, { repos: [{ id: 'orca:r1', name: 'web' }], recent: [] })
+  assert.equal((await call('POST', '/api/launches', owner, { repo: 'orca:r9', task: 'Hi' })).status, 409)
+  const { json } = await call('POST', '/api/launches', owner, { repo: 'orca:r1', task: 'Hi' })
+  assert.deepEqual([json.state, json.where, 'agent' in json], ['held', 'web', false])
+  assert.deepEqual((await call('GET', '/api/deck', owner)).json.launches.map((l: any) => l.id), [json.id])
+  assert.equal((await call('POST', `/api/launches/${json.id}/undo`, owner, {})).json.task, 'Hi')
+  assert.deepEqual((await call('GET', '/api/deck', owner)).json.launches, [])
+})

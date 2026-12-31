@@ -1,18 +1,39 @@
+import { basename, dirname } from 'node:path'
 import { run } from './run.ts'
-import type { Agent, Entry, Place, Source } from './source.ts'
+import { Unsure, type Agent, type Entry, type Place, type Repo, type Source } from './source.ts'
+
+class Refused extends Error {
+  resume?: string
+  unsure: boolean
+  constructor(message: string, error?: any) {
+    super(message)
+    this.unsure = error?.data?.launchOutcome === 'unknown' || error?.code === 'agent_session_operation_unknown'
+    this.resume = error?.data?.operationId
+  }
+}
+
+/** A name for the workspace: the first words of the task. */
+export const nameOf = (task: string) =>
+  task.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[a-z0-9]+/g)?.slice(0, 5).join('-').slice(0, 40).replace(/-$/, '') || 'task'
 
 export class Orca implements Source {
   #command: string[]
-  constructor(command: string[]) { this.#command = command }
+  #agent: string
+  constructor(command: string[], agent = 'claude') { this.#command = command; this.#agent = agent }
 
-  async #call(...args: string[]) {
-    const reply = JSON.parse(await run([...this.#command, ...args, '--json']))
-    if (!reply.ok) throw new Error(`orca ${args[0]} ${args[1]}: ${reply.error?.message ?? 'failed'}`)
+  async #call(args: string[], timeout?: number) {
+    // A refusal is JSON on stdout too, with a failed exit.
+    const out = await run([...this.#command, ...args, '--json'], { timeout }).catch(error => {
+      if (error.stdout?.trimStart().startsWith('{')) return error.stdout as string
+      throw error
+    })
+    const reply = JSON.parse(out)
+    if (!reply.ok) throw new Refused(`orca ${args[0]} ${args[1]}: ${reply.error?.message ?? 'failed'}`, reply.error)
     return reply.result
   }
 
   async agents() {
-    const { agents } = await this.#call('agent', 'list')
+    const { agents } = await this.#call(['agent', 'list'])
     return agents.filter((a: any) => a.kind === 'chat' && a.orcaSessionId).map((a: any): Agent => ({
       id: a.orcaSessionId,
       title: a.workspace || a.title || '',
@@ -24,7 +45,7 @@ export class Orca implements Source {
   }
 
   async places() {
-    const { worktrees } = await this.#call('worktree', 'ps')
+    const { worktrees } = await this.#call(['worktree', 'ps'])
     return new Map<string, Place>(worktrees.map((w: any) => [w.worktreeId, {
       path: w.path ?? '',
       branch: (w.branch ?? '').replace('refs/heads/', ''),
@@ -34,6 +55,34 @@ export class Orca implements Source {
     }]))
   }
 
-  async read(id: string) { return (await this.#call('agent', 'read', id, '--limit', '100')).entries as Entry[] }
-  async send(id: string, text: string) { await this.#call('agent', 'send', id, text) }
+  async read(id: string) { return (await this.#call(['agent', 'read', id, '--limit', '100'])).entries as Entry[] }
+  async send(id: string, text: string) { await this.#call(['agent', 'send', id, text]) }
+
+  async repos(): Promise<Repo[]> {
+    const { repos } = await this.#call(['repo', 'list'])
+    const git = repos.filter((r: any) => r.kind === 'git')
+    // Two with one name are told apart by the folder they are in.
+    const twice = (r: any) => git.filter((other: any) => other.displayName === r.displayName).length > 1
+    return git.map((r: any): Repo => ({ id: r.id, name: twice(r) ? `${r.displayName} (${basename(dirname(r.path))})` : r.displayName }))
+  }
+
+  async create(repo: string, task: string, resume?: string) {
+    let launch: any
+    try {
+      const { launch: result } = await this.#call([
+        'worktree', 'create', '--repo', `id:${repo}`, '--name', nameOf(task), '--no-parent',
+        // As one argument: a task may start with dashes.
+        '--agent', this.#agent, '--surface', 'chat', `--prompt=${task}`, ...(resume ? ['--retry-launch', resume] : []),
+      ], 300_000)
+      launch = result
+    } catch (error) {
+      if (error instanceof Refused && !error.unsure) throw error
+      throw new Unsure((error as Error).message, (error as Refused).resume)
+    }
+    // The list names a chat by its session, not by the handle.
+    const { kind, sessionId } = launch?.outcome ?? {}, prompt = launch?.prompt?.outcome
+    if (kind === 'structured' && prompt === 'not-delivered') await this.send(sessionId, task).catch(error => { throw new Unsure(error.message) })
+    else if (prompt !== 'journaled' && prompt !== 'handed-to-terminal') throw new Unsure('orca worktree create: no word that the agent got the task')
+    return kind === 'structured' ? sessionId as string : ''
+  }
 }
