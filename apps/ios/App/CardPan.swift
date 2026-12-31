@@ -5,6 +5,8 @@ struct CardPan: UIGestureRecognizerRepresentable {
     enum Phase { case began(vertical: Bool, at: CGPoint), moved(CGSize), ended(cancelled: Bool) }
     /// The card scrolls, so up and down belong to the scroll.
     var sideways = false
+    /// A finger is on it, moving or not.
+    var touched: (Bool) -> Void = { _ in }
     let handle: (Phase) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Judge { Judge() }
@@ -13,9 +15,13 @@ struct CardPan: UIGestureRecognizerRepresentable {
         pan.maximumNumberOfTouches = 1
         pan.delegate = context.coordinator
         context.coordinator.sideways = sideways
+        pan.touched = touched
         return pan
     }
-    func updateUIGestureRecognizer(_ pan: Pan, context: Context) { context.coordinator.sideways = sideways }
+    func updateUIGestureRecognizer(_ pan: Pan, context: Context) {
+        context.coordinator.sideways = sideways
+        pan.touched = touched
+    }
 
     func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {
         // The window's coordinates: SwiftUI's .global ones.
@@ -34,9 +40,15 @@ struct CardPan: UIGestureRecognizerRepresentable {
     /// Measures from where the finger landed. The system's own translation leaves out the first stretch of a quick push.
     final class Pan: UIPanGestureRecognizer {
         private(set) var start = CGPoint.zero
+        var touched: (Bool) -> Void = { _ in }
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             if numberOfTouches == 0, let touch = touches.first { start = touch.location(in: nil) }
             super.touchesBegan(touches, with: event)
+            touched(true)
+        }
+        override func reset() {
+            super.reset()
+            touched(false)
         }
     }
 

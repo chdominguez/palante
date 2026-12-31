@@ -268,6 +268,61 @@ import Testing
         await model.push(.option(0))
         #expect(lesson.step == nil)
     }
+
+    @Test func aWrongOrShortGestureIsNoticed() async {
+        let lesson = Lesson(), model = lesson.model
+        model.calm = true
+        await model.refresh()
+        await model.later()
+        #expect(lesson.misses == 1)
+        model.began(vertical: false, lane: .option(0))
+        model.moved(CGSize(width: 60, height: 0), width: 340)
+        model.ended(cancelled: false)
+        #expect(lesson.misses == 2)
+        model.compose(.answer)
+        #expect(lesson.misses == 3 && model.composer == nil && lesson.step == .push)
+    }
+
+    @Test func everyGestureHasItsPlace() async {
+        let model = DeckModel(SampleDeck())
+        model.calm = true
+        #expect(model.cue(.push, folded: false) == nil)
+        await model.refresh()
+        #expect(model.cue(.push, folded: false) == .push(.option(0), far: false))
+        #expect(model.cue(.ask, folded: false) == .pull(.option(0)))
+        #expect(model.cue(.later, folded: false) == .up && model.cue(.later, folded: true) == .tap(.later(card: "colour")))
+        // Nothing risky on this card, and nothing to take back yet.
+        #expect(model.cue(.risky, folded: false) == nil && model.cue(.undo, folded: false) == nil && model.cue(.back, folded: false) == nil)
+        await model.push(.option(0))
+        #expect(model.cue(.undo, folded: false) == .tap(.undo) && model.cue(.back, folded: false) == .down)
+        #expect(model.cue(.risky, folded: false) == .push(.option(0), far: true))
+    }
+
+    /// A hand that stops short would teach a push that does nothing.
+    @Test func theHandGoesFarEnough() {
+        let lane = CGRect(x: 20, y: 0, width: 315, height: 58)
+        #expect(Reach.pushed(Place(lane: lane).move.width, width: lane.width, risky: false))
+        #expect(!Reach.pushed(Place(lane: lane).move.width, width: lane.width, risky: true))
+        #expect(Reach.pushed(Place(lane: lane, far: true).move.width, width: lane.width, risky: true))
+        let spots = Spots()
+        spots.size = CGSize(width: 355, height: 480)
+        spots.frames[.lane(.option(0), card: "a")] = lane
+        #expect(Reach.pulled(Place(.pull(.option(0)), card: "a", spots: spots)!.move.width))
+        #expect(Place(.up, card: "a", spots: spots)!.move.height < -Reach.away && Place(.down, card: "a", spots: spots)!.move.height > Reach.away)
+    }
+
+    @Test func whatWasSkippedIsLeftForTheDeck() {
+        defer { Skipped.steps = [] }
+        Skipped.leave(at: .voice, first: true)
+        #expect(Skipped.steps == [.voice, .details, .ask, .risky])
+        Skipped.forget(.risky)
+        #expect(Skipped.steps == [.voice, .details, .ask])
+        // Again from the settings: only what was still not known.
+        Skipped.leave(at: .push, first: false)
+        #expect(Skipped.steps == [.voice, .details, .ask])
+        Skipped.leave(at: nil, first: false)
+        #expect(Skipped.steps.isEmpty)
+    }
 }
 
 @Suite struct AlertsTests {

@@ -90,6 +90,7 @@ struct DetailView: View {
     let model: DeckModel
     @State private var detail: Detail?
     @State private var lost = false
+    @State private var waiting = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -111,6 +112,13 @@ struct DetailView: View {
         }
         .background(.ink)
         .overlay(alignment: .topTrailing) { RoundButton(icon: "xmark", label: "Close") { dismiss() }.padding(.trailing, 14).padding(.top, 8).accessibilityIdentifier("close") }
+        .overlay { if waiting { GeometryReader { Pointer(place: Place(tap: CGPoint(x: $0.size.width - 36, y: 48))) } } }
+        .task {
+            guard model.teaching else { return }
+            // Time to read before the way out.
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation { waiting = true }
+        }
         .task {
             detail = model.known(card)
             if detail == nil { do { detail = try await model.detail(card) } catch { lost = true } }
@@ -152,13 +160,14 @@ struct ComposerView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .contentShape(.rect)
                 .onTapGesture { nudges += 1; Haptics.nudge() }
+                .pointed(model.teaching && push == 0 && !now.sending)
                 .gesture(CardPan(sideways: true, handle: pan))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Send").accessibilityAddTraits(.isButton)
                 .accessibilityAction { Task { await model.submit() } }
                 .accessibilityIdentifier("send")
         }
-        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
+        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, model.teaching ? 44 : 12)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -166,7 +175,8 @@ struct ComposerView: View {
         .presentationBackground(.raised)
         .presentationCornerRadius(34)
         .interactiveDismissDisabled(now.sending)
-        .onAppear { writing = true }
+        // The tutorial has already written it.
+        .onAppear { writing = !model.teaching }
         .onChange(of: "\(now.sending)\(now.text)") { last = now }
     }
 
@@ -180,7 +190,7 @@ struct ComposerView: View {
         case .ended(let cancelled):
             let go = ready && !cancelled
             withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { push = 0 }
-            if go { Task { await model.submit() } }
+            if go { Task { await model.submit() } } else if !cancelled { model.missed?() }
         }
     }
 }

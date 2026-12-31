@@ -24,6 +24,7 @@ struct WelcomeView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .contentShape(.rect)
                 .onTapGesture { nudges += 1; Haptics.nudge() }
+                .pointed(push == 0 && !sent)
                 .gesture(CardPan(sideways: true, handle: pan))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Start").accessibilityAddTraits(.isButton).accessibilityAction(.default, go)
@@ -33,8 +34,6 @@ struct WelcomeView: View {
         .padding(.horizontal, 20).padding(.bottom, 24)
         .frame(maxWidth: 560).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ink)
-        // Nobody knows yet that lanes are pushed.
-        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(2.2)); if push == 0, !sent { nudges += 1 } } }
     }
 
     private func pan(_ phase: CardPan.Phase) {

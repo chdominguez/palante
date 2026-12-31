@@ -18,7 +18,10 @@ struct LaneView: View {
     var lines = 2
 
     @State private var width: CGFloat = 340
-    @ScaledMetric(relativeTo: .title3) private var knob = 44
+    @ScaledMetric(relativeTo: .title3) private var scaled = 44
+    @Environment(\.dynamicTypeSize) private var size
+    /// The words need the room more than it does.
+    private var knob: CGFloat { min(scaled, 64) }
     private let gap: CGFloat = 7
 
     private var x: CGFloat { max(0, push) }
@@ -42,11 +45,17 @@ struct LaneView: View {
     }
 
     private func content(ink: Color, soft: Color) -> some View {
-        HStack(spacing: 12) {
+        // With the largest text the marks go under the words, or no word would fit.
+        let row = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        return row {
             Text(label).font(.title3).strong().foregroundStyle(ink).lineLimit(said ? 4 : lines).minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if risky { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(soft == .muted ? .caution : soft) }
-            if star { Image(systemName: "star.fill").foregroundStyle(soft == .muted ? .goText : soft) }
+            if risky || star {
+                HStack(spacing: 12) {
+                    if risky { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(soft == .muted ? .caution : soft) }
+                    if star { Image(systemName: "star.fill").foregroundStyle(soft == .muted ? .goText : soft) }
+                }
+            }
         }
         .padding(.leading, gap + knob + 14)
         .padding(.trailing, 18)

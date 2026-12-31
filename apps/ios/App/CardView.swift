@@ -1,13 +1,21 @@
 import SwiftUI
 
 /// Places on screen the finger or the tutorial needs to find.
-enum Spot: Hashable { case lane(LaneID, card: String), media(card: String), voice, undo }
+nonisolated enum Spot: Hashable { case lane(LaneID, card: String), media(card: String), later(card: String), back(card: String), voice, undo }
 
 @Observable final class Spots {
     /// In the coordinates of the deck. The ones of a card are those of the card at rest, wherever it is flying.
     var frames: [Spot: CGRect] = [:]
     /// Where the deck starts in the window.
     var origin = CGPoint.zero
+    var size = CGSize.zero
+    /// Room at the top for the buttons over the cards.
+    static let head: CGFloat = 72
+    /// A finger is on the deck.
+    var touched = false
+    struct Seek: Equatable { let spot: Spot, turn: Int }
+    /// What a card that scrolls has to bring into view.
+    var seek: Seek?
     /// Cards whose text is too big for the screen: they scroll, and their swipes up and down become buttons.
     var scrolling: Set<String> = []
     func lane(of card: String?, at point: CGPoint) -> (LaneID, CGFloat)? {
@@ -19,7 +27,7 @@ enum Spot: Hashable { case lane(LaneID, card: String), media(card: String), voic
 
 extension View {
     func spot(_ spot: Spot, in spots: Spots) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("card")) } action: { spots.frames[spot] = $0 }
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("card")) } action: { spots.frames[spot] = $0 }.id(spot)
     }
     /// For what is over the deck and not in a card.
     func floating(_ spot: Spot, in spots: Spots) -> some View {
@@ -77,21 +85,37 @@ struct CardView: View {
 
     /// For the largest text sizes.
     private var tall: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                words(.roomy)
-                HStack(spacing: 10) {
-                    Button("Not now", systemImage: "clock") { Task { await model.later() } }
-                    if model.canGoBack { Button("Back", systemImage: "arrow.uturn.backward") { Task { await model.back() } } }
-                }
-                .buttonStyle(.bordered).tint(.text).padding(.horizontal, 20).padding(.bottom, 12)
-                Button { model.openDetails() } label: { Label("Details", systemImage: "doc.text.magnifyingglass").frame(minHeight: 44) }.padding(.horizontal, 20).padding(.bottom, 40)
+        ScrollViewReader { reader in
+            scroll.onChange(of: spots.seek, initial: true) {
+                guard top, let seek = spots.seek else { return }
+                // What can already be seen stays where it is.
+                if let frame = spots.frames[seek.spot], frame.minY >= head, frame.maxY + 64 <= spots.size.height { return }
+                withAnimation(.smooth) { reader.scrollTo(seek.spot, anchor: .center) }
             }
-            .padding(.top, head)
         }
+        // Under the buttons, or the text would go by behind them.
+        .padding(.top, head)
         .tint(.text)
         .onAppear { spots.scrolling.insert(card.id) }
         .onDisappear { spots.scrolling.remove(card.id) }
+    }
+    private var scroll: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                words(.roomy)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { moves }
+                    VStack(alignment: .leading, spacing: 10) { moves }
+                }
+                .buttonStyle(.bordered).tint(.text).padding(.horizontal, 20).padding(.bottom, 12)
+                Button { model.openDetails() } label: { Label("Details", systemImage: "doc.text.magnifyingglass").frame(minHeight: 44) }.spot(.media(card: card.id), in: spots).padding(.horizontal, 20).padding(.bottom, 64)
+            }
+        }
+    }
+
+    @ViewBuilder private var moves: some View {
+        Button("Not now", systemImage: "clock") { Task { await model.later() } }.spot(.later(card: card.id), in: spots)
+        if model.canGoBack { Button("Back", systemImage: "arrow.uturn.backward") { Task { await model.back() } }.spot(.back(card: card.id), in: spots) }
     }
 
     private var media: some View {
