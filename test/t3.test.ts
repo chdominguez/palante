@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
+import type { Reply } from '../src/source.ts'
 import { T3 } from '../src/t3.ts'
 
 // What a T3 Code server 0.1.18 answers, cut down to what is read.
@@ -24,7 +25,11 @@ const items: Record<string, any[]> = {
     { type: 'user_message', text: 'Pick one' }, { type: 'command_execution', status: 'completed' }, { type: 'assistant_message', text: 'I looked at both.' },
     { type: 'user_input_request', status: 'waiting', requestId: 'r1', questions: [ask('Which colour?')] },
   ],
-  many: [{ type: 'user_input_request', status: 'waiting', requestId: 'r2', questions: [ask('Which size?'), ask('Which font?')] }],
+  many: [{ type: 'user_input_request', status: 'waiting', requestId: 'r2', questions: [
+    ask('Which size?', { options: [{ label: 'Small', value: 's' }, { label: 'Large', value: 'l' }], allowCustomAnswer: false }), ask('Which fonts?', { multiSelect: true }),
+  ] }],
+  secret: [{ type: 'user_input_request', status: 'waiting', requestId: 'r5', userOnly: true, questions: [ask('Which key?')] }],
+  count: [{ type: 'user_input_request', status: 'waiting', requestId: 'r6', questions: [ask('Which two?', { multiSelect: true, minSelections: 2 })] }],
   clean: [{ type: 'approval_request', status: 'waiting', requestId: 'r3', requestKind: 'command', prompt: 'rm -rf build' }],
   long: [{ type: 'approval_request', status: 'waiting', requestId: 'r4', requestKind: 'command', prompt: long }],
 }
@@ -62,22 +67,30 @@ test('a question is answered by its id, and a late answer is an error', async ()
   const chat = await t3.read('colour')
   assert.deepEqual(chat.map(e => e.text), ['Pick one', 'I looked at both.', 'Which colour?'])
   assert.deepEqual(chat[2], { kind: 'question', pending: true, text: 'Which colour?', options: ['Blue', 'Red'], id: 'r1' })
-  await t3.answer('colour', 'r1', 'Red')
+  await t3.answer('colour', 'r1', [{ options: [1] }])
   assert.deepEqual(payload(), { type: 'runtime-request.respond', threadId: 'colour', requestId: 'r1', answers: { 'Which colour?': 'Red' } })
   refuse = true
-  await assert.rejects(t3.answer('colour', 'r1', 'Blue'), /refused/)
+  await assert.rejects(t3.answer('colour', 'r1', [{ options: [0] }]), /refused/)
   refuse = false
 })
 
 test('only a clear yes gives permission', async () => {
   assert.deepEqual((await t3.read('clean'))[0]!.risky, ['Allow'])
-  const respond = async (answer: string) => { await t3.answer('clean', 'r3', answer); const { decision, feedback } = payload(); return [decision, feedback] }
-  assert.deepEqual(await respond('Allow'), ['accept', undefined])
-  assert.deepEqual(await respond('Don\'t allow'), ['decline', undefined])
-  assert.deepEqual(await respond('allow it later'), ['decline', 'allow it later'])
+  const respond = async (options: number[], text?: string) => { await t3.answer('clean', 'r3', [{ options, text }]); const { decision, feedback } = payload(); return [decision, feedback] }
+  assert.deepEqual(await respond([0]), ['accept', undefined])
+  assert.deepEqual(await respond([1]), ['decline', undefined])
+  assert.deepEqual(await respond([], 'allow it later'), ['decline', 'allow it later'])
+})
+
+test('several questions go in one answer, each with what its options stand for', async () => {
+  assert.deepEqual((await t3.read('many'))[0]!.steps, [
+    { question: 'Which size?', options: ['Small', 'Large'], several: false, fixed: true }, { question: 'Which fonts?', options: ['Blue', 'Red'], several: true, fixed: false },
+  ])
+  const fonts = async (reply: Reply) => { await t3.answer('many', 'r2', [{ options: [1] }, reply]); return payload().answers }
+  assert.deepEqual(await fonts({ options: [0, 1] }), { 'Which size?': 'l', 'Which fonts?': ['Blue', 'Red'] })
+  assert.deepEqual(await fonts({ options: [0], text: 'and green' }), { 'Which size?': 'l', 'Which fonts?': 'Blue, and green' })
 })
 
 test('what does not fit in a card is left to T3 Code', async () => {
-  assert.equal((await t3.read('many'))[0]!.id, undefined)
-  assert.equal((await t3.read('long'))[0]!.id, undefined)
+  for (const id of ['long', 'secret', 'count']) assert.equal((await t3.read(id))[0]!.id, undefined, id)
 })
