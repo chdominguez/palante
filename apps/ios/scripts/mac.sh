@@ -57,10 +57,10 @@ fi
 
 code=0
 there=yes
-ssh "${tunnel[@]}" "$MAC_HOST" caffeinate -i bash -s -- "$DIR" "$GEN" "$what" "$short" "$build" "$version" "$SIM" "$REPO_URL" "$@" <<'REMOTE' &
+ssh "${tunnel[@]}" "$MAC_HOST" caffeinate -i bash -s -- "$DIR" "$GEN" "$what" "$short" "$build" "$version" "$SIM" "${REPO_URL:-none}" "$@" <<'REMOTE' &
 set -euo pipefail
 ps -o pgid= $$ | tr -d ' ' > "$HOME/$1/group"
-dir=$1 gen=$2 what=$3 short=$4 build=$5 version=$6 sim=$7 repo=$8; shift 8
+dir=$1 gen=$2 what=$3 short=$4 build=$5 version=$6 sim=$7 repo=${8#none}; shift 8
 cd "$HOME/$dir/apps/ios"
 # Nothing big stays behind: a used simulator alone takes 6 GB.
 trap 'rm -rf build/dd' EXIT
