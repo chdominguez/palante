@@ -24,6 +24,8 @@ export interface Entry {
   options?: string[]
   /** All it asks, when it is more than one question, takes several options or takes no other words. */
   steps?: Asked[]
+  /** Those of `options` that need the whole push, besides the ones their words give away. */
+  risky?: string[]
 }
 export interface Asked { question: string; options: string[]; /** Takes more than one option. */ several?: boolean; /** Takes only its options. */ fixed?: boolean }
 /** The answer to one question: which of its options, by their place, and own words. */
