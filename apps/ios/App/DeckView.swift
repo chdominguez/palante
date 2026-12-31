@@ -66,7 +66,7 @@ struct DeckView: View {
     @ViewBuilder private func ending(_ insets: EdgeInsets) -> some View {
         if model.deck == nil {
             if let trouble = model.trouble { TroubleView(trouble: trouble, model: model, openSettings: openSettings).safeAreaPadding(insets) }
-            else { ProgressView().controlSize(.large).tint(.muted) }
+            else { RamView(scene: .wait).frame(maxWidth: 180).accessibilityRepresentation { ProgressView() } }
         } else {
             EndView(model: model, spots: spots).safeAreaPadding(insets).offset(model.offset)
         }
