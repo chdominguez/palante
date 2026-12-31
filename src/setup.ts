@@ -6,6 +6,10 @@ import { createInterface } from 'node:readline/promises'
 import { promisify } from 'node:util'
 import type { Config } from './config.ts'
 
+/** The programs that run agents, as the config names them. */
+export const HOSTS = ['orca', 't3'] as const
+export type Host = typeof HOSTS[number]
+
 const root = join(import.meta.dirname, '..')
 const output = async (command: string, ...args: string[]) => (await promisify(execFile)(command, args, { timeout: 60_000, maxBuffer: 32 << 20 })).stdout
 
@@ -28,7 +32,7 @@ const free = (port: number) => new Promise<boolean>(resolve => {
 })
 
 /** Writes the config of a new install: the address of this computer in Tailscale, for whoever is signed in to it here. */
-export async function configure(path: string) {
+export async function configure(path: string, source: Host) {
   const { command, status } = await tailscale(), login = status.User?.[status.Self.UserID]?.LoginName
   // A computer with a tag belongs to nobody.
   if (!login?.includes('@')) throw new Error(`Tailscale does not say who you are here. Copy config.example.json to ${path} and edit it`)
@@ -41,13 +45,21 @@ export async function configure(path: string) {
     port,
     logins: [login],
     language: Intl.DateTimeFormat().resolvedOptions().locale.startsWith('es') ? 'es' : 'en',
-    orca: {},
+    [source]: {},
     ...(await output(extractor[0], '--version').then(() => ({ extractor }), () => ({}))),
   }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
   console.log(`Settings are in ${path}`)
   if ('extractor' in config) console.log(`Claude picks out the questions of your agents, and that counts against your plan. To turn it off, remove "extractor" there`)
+}
+
+/** Another program next to the one that is there. */
+export function add(path: string, source: Host) {
+  const config = JSON.parse(readFileSync(path, 'utf8'))
+  if (config[source]) return false
+  writeFileSync(path, JSON.stringify({ ...config, [source]: {} }, null, 2) + '\n')
+  return true
 }
 
 /** In view, because Tailscale may answer with a page to open first. */

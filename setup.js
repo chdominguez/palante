@@ -3,5 +3,5 @@ if (Number(process.versions.node.split('.')[0]) < 24) {
   console.error(`Node 24 or later is needed, and this is ${process.version}. Get it from https://nodejs.org and run this again`)
   process.exit(1)
 }
-process.argv[2] = 'setup'
+process.argv.splice(2, 0, 'setup')
 import('./src/cli.ts')

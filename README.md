@@ -16,7 +16,7 @@ Free, open source and self-hosted. Runs on Node with no runtime dependencies and
 
 ## Install
 
-You need Node 24 or later, [Orca](https://github.com/stablyai/orca) running your agents, [Tailscale](https://tailscale.com) with HTTPS on, and optionally the GitHub CLI for pull requests. To use it without Tailscale, see [Sign-in](#sign-in).
+You need Node 24 or later, [Orca](https://github.com/stablyai/orca) or [T3 Code](docs/t3-code.md) running your agents, [Tailscale](https://tailscale.com) with HTTPS on, and optionally the GitHub CLI for pull requests. To use it without Tailscale, see [Sign-in](#sign-in).
 
 In a terminal of Orca:
 
@@ -24,7 +24,7 @@ In a terminal of Orca:
 git clone <this repository> palante; node palante/setup.js
 ```
 
-It writes the [config](#config) from what Tailscale knows, starts the server, gives it an address that only your Tailscale reaches, and adds the [panel](#orca-plugin) to Orca after asking you. Press **Connect a phone** there and scan the code with the app, or open the address on your phone and add it to the home screen. Running it again only does what is missing.
+It writes the [config](#config) from what Tailscale knows, starts the server, gives it an address that only your Tailscale reaches, and adds the [panel](#orca-plugin) to Orca after asking you. Press **Connect a phone** there and scan the code with the app, or open the address on your phone and add it to the home screen. Running it again only does what is missing. For T3 Code it is `node palante/setup.js t3`, and the code comes out in the terminal.
 
 `node src/cli.ts start` runs the server in the background and `status` says whether it is up; to keep it running for good, see [`deploy/palante.service`](deploy/palante.service).
 
@@ -83,6 +83,7 @@ scripts/mac.sh ipa       # an unsigned build of that tag, to sign with your cert
 | `orca.exclude` | Workspace names or session ids to leave out. |
 | `orca.maxAgeDays` | Chats quiet for longer are left out. |
 | `orca.agent` | Which agent starts when you create one: an id from `orca agent installed`. `claude` by default. |
+| `t3.url` | Address of the server of [T3 Code](docs/t3-code.md). |
 | `extractor` | Command that finds the decision, or what is left undone, in a message. |
 | `work` | What runs on your machines, for the [Now](#now) list. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
@@ -172,7 +173,7 @@ palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two 
 
 ## Limits
 
-- Orca is the only agent source so far. A source is one small class: see `Source` in [`src/source.ts`](src/source.ts). [T3 Code](docs/t3-code.md) is studied, not built.
+- The agents run in Orca or in [T3 Code](docs/t3-code.md). A source is one small class: see `Source` in [`src/source.ts`](src/source.ts).
 - Questions an agent asks with an on-screen picker have to be answered in Orca, unless you [pair Palante](#questions-on-screen).
 
 ## Develop
