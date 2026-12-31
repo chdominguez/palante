@@ -143,7 +143,8 @@ struct CardView: View {
         Color.ink
             .overlay(alignment: .top) {
                 Group {
-                    if let detail {
+                    // Few enough workspaces have all of them in the lanes already.
+                    if let detail, card.finished ?? 4 > 3 {
                         if let pull = detail.pull { PullView(pull: pull) } else { Prose(detail.text).padding(.horizontal, 20) }
                     }
                 }
@@ -169,8 +170,8 @@ struct CardView: View {
     private func words(_ room: Room, scrolls: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if !card.unfinished.isEmpty { Label("Unfinished", systemImage: "hourglass").font(.callout).strong().foregroundStyle(.caution).padding(.bottom, 4).accessibilityIdentifier("unfinished") }
-            Text(card.title).font(.callout).strong().foregroundStyle(.text).lineLimit(1)
-            if room != .bare { facts.padding(.top, 6) }
+            if !card.title.isEmpty { Text(card.title).font(.callout).strong().foregroundStyle(.text).lineLimit(1) }
+            if room != .bare, card.finished == nil { facts.padding(.top, 6) }
             if half == nil { question(card.question, room) }
             if !card.unfinished.isEmpty {
                 VStack(alignment: .leading, spacing: room == .roomy ? 8 : 5) {
@@ -202,9 +203,10 @@ struct CardView: View {
             } else {
                 VStack(spacing: room == .bare ? 6 : 8) {
                     ForEach(Array(card.options.enumerated()), id: \.offset) { i, option in
-                        CardLane(id: .option(i), card: card.id, label: option.label, risky: option.risky, star: i == card.recommended, canAsk: card.canAsk, model: model, spots: spots, top: top)
+                        CardLane(id: .option(i), card: card.id, label: option.label, sub: option.sub, risky: option.risky, star: i == card.recommended, canAsk: card.canAsk, model: model, spots: spots, top: top)
                     }
-                    CardLane(id: .other, card: card.id, label: "", canAsk: card.canAsk, model: model, spots: spots, top: top)
+                    if card.finished == nil { CardLane(id: .other, card: card.id, label: "", canAsk: card.canAsk, model: model, spots: spots, top: top) }
+                    if let kept = card.kept, kept > 0 { KeptButton(count: kept) { model.openDetails() } }
                 }
                 .padding(.top, 14)
             }
@@ -292,6 +294,23 @@ struct CardView: View {
     }
 }
 
+/// The workspaces that would lose something, with the reason one tap away.
+struct KeptButton: View {
+    let count: Int
+    let open: () -> Void
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: "lock.fill").accessibilityHidden(true)
+                Text("\(count) not closed").frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+            }
+            .font(.callout).strong().foregroundStyle(.muted).padding(.horizontal, 6).frame(minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("kept")
+    }
+}
+
 private struct Fact: View {
     let icon: String
     let text: Text
@@ -325,6 +344,7 @@ private struct CardLane: View {
     let id: LaneID
     let card: String
     let label: String
+    var sub: String?
     var risky = false
     var star = false
     /// One of several that can be marked.
@@ -344,7 +364,7 @@ private struct CardLane: View {
         let heard = live.isEmpty ? (top && id == .other ? model.words : "") : live
         LaneView(
             label: heard.isEmpty ? (id == .other ? String(localized: "Something else") : label) : heard,
-            look: id == .other ? .other : .option, risky: risky, star: star,
+            sub: sub, look: id == .other ? .other : .option, risky: risky, star: star,
             push: mine ? model.push : 0, ready: mine && model.ready, sent: top && model.sent == id,
             said: !heard.isEmpty, typed: typed && live.isEmpty, tick: tick, chosen: chosen, nudges: model.nudged[id] ?? 0, lines: lines)
             .opacity(off ? 0.45 : 1)
@@ -353,7 +373,7 @@ private struct CardLane: View {
             .spot(.lane(id, card: card), in: spots)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(heard.isEmpty ? (id == .other ? String(localized: "Something else") : label) : heard)
-            .accessibilityValue([chosen ? String(localized: "Chosen") : nil, star ? String(localized: "Recommended") : nil, risky ? String(localized: "Hard to undo") : nil].compactMap(\.self).joined(separator: ", "))
+            .accessibilityValue([sub, chosen ? String(localized: "Chosen") : nil, star ? String(localized: "Recommended") : nil, risky ? String(localized: "Hard to undo") : nil].compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
             .disabled(off)
             // The same as a push. A risky one asks first, as its lane asks for the whole way.

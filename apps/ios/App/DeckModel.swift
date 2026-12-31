@@ -117,13 +117,14 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
 
     func detail(_ card: Card) async throws -> Detail {
-        if let known = read[card.detailKey] { return known }
+        if let known = known(card) { return known }
         let fresh = try await service.detail(card.id)
         if read.count > 40 { read = [:] }
         read[card.detailKey] = fresh
         return fresh
     }
-    func known(_ card: Card) -> Detail? { read[card.detailKey] }
+    /// What keeps a workspace from closing changes without its card, so that is always asked again.
+    func known(_ card: Card) -> Detail? { card.id.hasPrefix("finished") ? nil : read[card.detailKey] }
 
     // Actions
 
@@ -190,6 +191,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         switch lane {
         case .next: return
         case .other:
+            guard card.finished == nil else { return }
             let text = words
             if text.isEmpty { return compose(.answer) }
             sent = .other
@@ -336,6 +338,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         guard let card = shown, allowed(.details) else { return }
         details = card
     }
+    /// Why some finished workspaces could not be closed.
+    func openKept() { details = Card(id: "finished", question: String(localized: "\(deck?.kept ?? 0) not closed")) }
     func closedDetails() { did?(.details) }
 
     func nudge(_ lane: LaneID) {

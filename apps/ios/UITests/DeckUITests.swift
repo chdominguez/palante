@@ -400,6 +400,25 @@ import XCTest
         shot("dark-lesson")
     }
 
+    func testFinishedWorkspaces() {
+        for (more, name) in [(["-look", "dark"], "finished-dark"), (["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], "finished-largest"), ([], "finished")] {
+            open(["-taught", "YES", "-server", "finished"] + more)
+            XCTAssert(any("lane-Close parser").waitForExistence(timeout: 12))
+            XCTAssertFalse(any("lane-other").exists)
+            shot(name)
+        }
+        app.buttons["kept"].tap()
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '1 commit not pushed'")).firstMatch.waitForExistence(timeout: 5))
+        app.buttons["close"].tap()
+        question("3 finished")
+        drag(lane("Close all 3"), 230, 0)
+        question("3 finished")
+        drag(lane("Close all 3"), 330, 0)
+        XCTAssert(app.staticTexts["all-clear"].waitForExistence(timeout: 5))
+        app.buttons["undo"].tap()
+        question("3 finished")
+    }
+
     func testLooseEnds() {
         open(["-taught", "YES", "-server", "loose"])
         question("2 things left")

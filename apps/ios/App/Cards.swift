@@ -2,7 +2,7 @@ import Foundation
 
 // What the server sends. The names are the ones of its JSON.
 
-nonisolated struct Option: Codable, Equatable, Sendable { var label: String; var risky = false }
+nonisolated struct Option: Codable, Equatable, Sendable { var label: String; var risky = false; var sub: String? }
 nonisolated struct Exchange: Codable, Equatable, Sendable { var q: String; var a: String? }
 
 /// One of several questions that are answered together.
@@ -62,6 +62,10 @@ nonisolated struct Card: Codable, Equatable, Identifiable, Sendable {
     /// What the agent left undone, when it asked nothing. Not in older servers.
     var left: [String]?
 
+    /// How many workspaces are finished, on their card, and how many more could not be closed.
+    var finished: Int?
+    var kept: Int?
+
     var unfinished: [String] { left ?? [] }
     var place: String { [repo, branch].filter { !$0.isEmpty }.joined(separator: "/") }
     var age: Duration { .seconds(max(60, Date.now.timeIntervalSince1970 - since / 1000)) }
@@ -85,6 +89,7 @@ nonisolated struct Deck: Codable, Equatable, Sendable {
     var canCreate: Bool?
     /// Nil in the servers from before the list of what runs now.
     var working: Int?
+    var kept: Int?
 
     var waiting: Int {
         guard let working else { return asked + (launches ?? []).filter { $0.state != .on && $0.state != .failed }.count }

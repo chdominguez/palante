@@ -40,6 +40,7 @@ final class SampleDeck: DeckService {
     }
 
     func detail(_ id: String) async throws -> Detail {
+        if id.hasPrefix("finished") { return Detail(text: "- **parser** `sample/parser`: Branch merged\n\n### Not closed\n- **guide** `sample/guide`: 1 commit not pushed") }
         guard id == "merge" else { return Detail(text: String(localized: "The button works in both themes.\n\n- `Button.swift` changed\n- Contrast is **5.2:1** with green and **4.8:1** with blue", table: "Sample")) }
         return Detail(text: String(localized: "The parser keeps the comments now. `unit` is green and `e2e` is still running.\n\nMerging it starts the release.", table: "Sample"), pull: Pull(
             number: 42, title: "Parser: keep comments", url: "https://example.com/pull/42", files: 1, add: 3, del: 1,
@@ -167,6 +168,9 @@ extension Card {
             }, several: true),
             Ask(question: "Delete the old files?", options: [.init(label: "Delete them", risky: true), .init(label: "Keep them")], fixed: true),
         ])
+    static let finished = Card(
+        id: "finished-1", question: "3 finished", options: [.init(label: "Close parser", risky: true, sub: "Branch merged"), .init(label: "Close palette", risky: true, sub: "Branch merged"),
+            .init(label: "Close api-questions", risky: true, sub: "No changes"), .init(label: "Close all 3", risky: true, sub: "")], canAsk: false, finished: 3, kept: 1)
     /// An agent that ended with loose ends, for the pictures.
     static let loose = Card(
         id: "filters", title: "date-filter", repo: "sample", branch: "date-filter", question: "2 things left", options: [.init(label: "Go on with it"), .init(label: "Leave it")], recommended: 0,

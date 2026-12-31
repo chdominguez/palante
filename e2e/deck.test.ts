@@ -8,7 +8,7 @@ import playwright, { type Browser, type BrowserContext, type Page } from 'playwr
 import { createApp } from '../src/server.ts'
 import { SignIn } from '../src/signin.ts'
 import type { Pull } from '../src/pull.ts'
-import { answersOnScreen, creates, EXPORT, setup } from '../test/helpers.ts'
+import { answersOnScreen, closes, creates, EXPORT, setup } from '../test/helpers.ts'
 
 const name = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit'
 const SHOTS = process.env.SHOTS
@@ -58,9 +58,12 @@ const start = async (accounts = false, work?: string) => {
   app?.close()
   saying = ''
   hearing = 0
+  world = setup({ undoSeconds: 3 })
+  await serve(accounts, work)
+}
+const serve = async (accounts = false, work?: string) => {
   const port = await freePort()
   origin = `http://localhost:${port}`
-  world = setup({ undoSeconds: 3 })
   app = createApp({
     config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 3, laterMinutes: 60, stateDir: '',
       work: work === undefined ? undefined : { command: ['node', '-e', `console.log(${JSON.stringify(work)})`], machines: { desk: 'Desktop', rack: 'Server', lap: 'Laptop' }, here: 'rack' } },
@@ -70,6 +73,7 @@ const start = async (accounts = false, work?: string) => {
   // Stands in for the proxy. Playwright's own extra headers miss the audio worklet.
   app.prependListener('request', req => { req.headers['tailscale-user-login'] = 'me@example.com' })
   await new Promise<void>(resolve => app.listen(port, '127.0.0.1', resolve))
+  await context?.close()
   context = await browser.newContext({ ...playwright.devices['iPhone 15'], locale: 'en-US' })
   page = await context.newPage()
   page.on('pageerror', error => { throw error })
@@ -414,6 +418,45 @@ test('what an agent left undone is a card of its own kind, after the questions',
   await title('All clear')
   await sent(2)
   assert.match(world.host.sent[1]!.text, /^Go on with what you left:\n- Try the date filter on a tablet\n- Update/)
+})
+
+test('finished workspaces are the last card: one by one or all at once, with undo', async () => {
+  world.engine.stop()
+  world = setup({ undoSeconds: 3, inspect: async (_, branch) => (branch.endsWith('invoices') ? { kept: 'unpushed', count: 1 } : { gone: 'merged' }) })
+  const closed = closes(world.host)
+  app.close()
+  await serve()
+  for (const id of ['header', 'invoices', 'search']) world.host.say(id, 'Merged and live.')
+  await open(COLOUR)
+  await title('Red or blue?')
+  await drag('.lane', 330, 0)
+  await title('2 finished')
+  assert.equal(await page.locator('.lane').count(), 3, 'no lane for your own words')
+  await page.waitForTimeout(3300)
+  await shot('finished')
+  await page.getByRole('button', { name: '1 not closed' }).click()
+  await page.getByText('1 commit not pushed').waitFor()
+  await shot('finished-kept')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await drag('.lane:nth-child(3)', 230, 0)
+  await page.waitForTimeout(300)
+  await title('2 finished')
+  await drag('.lane:nth-child(3)', 340, 0)
+  await title('All clear')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await title('2 finished')
+  await page.waitForTimeout(3300)
+  assert.deepEqual(closed, [])
+  await drag('.lane:nth-child(1)', 340, 0)
+  await title('1 finished')
+  await page.waitForTimeout(3300)
+  assert.deepEqual(closed, ['w-header'])
+  await drag('.lane:nth-child(1)', 340, 0)
+  await title('All clear')
+  await page.waitForTimeout(3300)
+  assert.deepEqual(closed, ['w-header', 'w-search'])
+  await page.getByRole('button', { name: '1 not closed' }).click()
+  await page.getByText('1 commit not pushed').waitFor()
 })
 
 // New agents

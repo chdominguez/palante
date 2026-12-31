@@ -5,6 +5,7 @@ struct LaneView: View {
     enum Look { case option, other, send }
 
     let label: String
+    var sub: String?
     var look = Look.option
     var risky = false
     var star = false
@@ -53,8 +54,11 @@ struct LaneView: View {
         // With the largest text the marks go under the words, or no word would fit.
         let row = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         return row {
-            Text(label).font(.title3).strong().foregroundStyle(ink).lineLimit(said ? 4 : lines).minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.title3).strong().foregroundStyle(ink).lineLimit(said ? 4 : lines).minimumScaleFactor(0.85)
+                if let sub, !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(soft).lineLimit(2) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if risky || star || (chosen && !tick) {
                 HStack(spacing: 12) {
                     if risky { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(soft == .muted ? .caution : soft) }

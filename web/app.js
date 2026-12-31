@@ -36,6 +36,8 @@ async function refresh() {
 const cardNow = () => deck?.cards.find(c => c.id === current)
 
 function detail(card) {
+  // What keeps a workspace from closing changes without the card.
+  if (card.id.startsWith('finished')) return getDetail(card.id)
   const key = `${card.id}:${card.thread.length}:${card.question}`
   if (!details.has(key)) {
     if (details.size > 40) details.clear()
@@ -61,7 +63,7 @@ function draw() {
   if (!deck || busy || composer || stage.querySelector('.drag')) return
   if (!cardNow()) current = deck.cards[0]?.id
   const card = cardNow()
-  const key = JSON.stringify([card ?? [deck.done, deck.later], card?.steps && progress(card)])
+  const key = JSON.stringify([card ?? [deck.done, deck.later, deck.kept], card?.steps && progress(card)])
   if (key === shown) return
   shown = key
   const el = card ? drawCard(card) : drawEnd()
@@ -89,8 +91,8 @@ function drawCard(card) {
     media,
     h('.body', {},
       card.left?.length && h('.half', {}, icon('hourglass-medium'), t.unfinished),
-      h('.who', {}, card.title),
-      h('.meta', {},
+      card.title && h('.who', {}, card.title),
+      !card.finished && h('.meta', {},
         meta('git-branch', [card.repo, card.branch].filter(Boolean).join('/'), '.mono'),
         meta('timer', age(card.since)),
         meta('lock-simple', card.blocks && t.blocks(card.blocks))),
@@ -101,8 +103,9 @@ function drawCard(card) {
       card.steps ? drawStep(card) : card.picker
         ? h('.screen', {}, icon('arrow-square-out'), t.screen)
         : h('.lanes', {},
-          card.options.map((option, i) => lane(option.label, { option: i, risky: option.risky, star: i === card.recommended, ask: card.canAsk })),
-          lane(t.other, { other: true, ask: card.canAsk })),
+          card.options.map((option, i) => lane(option.label, { option: i, risky: option.risky, star: i === card.recommended, ask: card.canAsk, sub: option.sub })),
+          !card.finished && lane(t.other, { other: true, ask: card.canAsk })),
+      card.finished && card.kept > 0 && h('button.kept', { onclick: e => { if (!e.detail) openDetail() } }, icon('lock-simple'), h('span', {}, t.kept(card.kept)), icon('caret-down')),
     ),
     h('.hint.up', {}, icon('clock'), t.later),
     h('.hint.down', {}, icon('arrow-u-up-left'), t.back),
@@ -111,7 +114,8 @@ function drawCard(card) {
       card.canAsk && h('button', { onclick: () => compose('ask') }, t.ask),
       h('button', { onclick: () => back() }, t.back)),
   )
-  detail(card).then(d => drawMedia(media, d), () => {})
+  // Few enough workspaces have all of them in the lanes already.
+  if (!card.finished || card.finished > 3) detail(card).then(d => drawMedia(media, d), () => {})
   media.addEventListener('keydown', e => { if (e.key === 'Enter') openDetail() })
   el.addEventListener('click', e => {
     // Only the keyboard gets here with no detail: a finger has to push.
@@ -223,14 +227,14 @@ function write(card, text, at = progress(card).at) {
 
 const drawReply = ({ q, a }) => h('.reply', {}, h('small', {}, q), h('b', {}, a ?? ''))
 
-function lane(label, { option, risky, star, other, ask, tick, chosen, next, off } = {}) {
+function lane(label, { option, risky, star, other, ask, tick, chosen, next, off, sub } = {}) {
   return h(`button.lane${chosen ? '.chosen' : ''}`, {
     type: 'button', 'data-option': option, 'data-risky': risky, 'data-other': other, 'data-ask': ask, 'data-tick': tick, 'data-next': next, disabled: off,
     ...(tick && { role: 'checkbox', 'aria-checked': String(!!chosen) }),
   },
     h('span.fill'),
     h('span.knob', {}, tick ? chosen && icon('check') : icon(other ? 'pencil-simple' : 'caret-double-right')),
-    h('span.label', {}, label),
+    h('span.label', {}, label, sub && h('small', {}, sub)),
     risky && icon('warning', t.risky),
     chosen && !tick && h('span.star', {}, icon('check', t.chosen)),
     star && h('span.star', {}, icon('star-fill', t.recommended)),
@@ -266,7 +270,8 @@ function drawEnd() {
     h('h1', {}, t.done),
     h('ul', {},
       deck.later.map(c => h('li.later', {}, h('button', { onclick: () => bring(c.id) }, icon('clock'), h('span', {}, c.question, h('small', {}, c.title))))),
-      deck.done.map(c => h('li', {}, icon('check'), h('span', {}, c.answer, h('small', {}, c.title))))),
+      deck.kept > 0 && h('li.later', {}, h('button', { onclick: () => openDetail({ id: 'finished', thread: [] }) }, icon('lock-simple'), h('span', {}, t.kept(deck.kept)))),
+      deck.done.map(c => h('li', {}, icon('check'), h('span', {}, c.answer, c.title && h('small', {}, c.title))))),
     deck.signOut && h('button.out', { onclick: () => signOut().then(() => location.reload(), () => toast(t.offline)) }, t.signOut),
   )
   swipes(el, { lane() {}, ask() {}, up() {}, down: () => back(), tap() {} })
@@ -676,14 +681,15 @@ async function obey(heard, card, at) {
   // Aloud, only own words: a phrase cannot be told from a lane of another question.
   if (card.steps) return heard.do !== 'send' && write(card, heard.do === 'clear' ? '' : heard.text, at)
   if (heard.do === 'clear') draft = undefined
-  if (!own) return
+  if (!own && heard.do !== 'answer') return
   if (heard.do === 'send' && draftNow()) return push(own)
   if (heard.do === 'ask' && card.canAsk) return ask(heard.text)
   if (heard.do === 'reply') { own.classList.add('sent'); return answer(card, { text: heard.text }, heard.text) }
   if (heard.do === 'answer') {
-    own.classList.add('said')
-    own.querySelector('.label').textContent = heard.text
-    return push(stage.querySelector(`.lane[data-option="${heard.option}"]`))
+    own?.classList.add('said')
+    own?.querySelector('.label').replaceChildren(heard.text)
+    const named = stage.querySelector(`.lane[data-option="${heard.option}"]`)
+    return named && push(named)
   }
   if (heard.do !== 'draft' && heard.do !== 'ask') return
   // A pause to think does not start again.
@@ -691,8 +697,7 @@ async function obey(heard, card, at) {
   draft = { id: card.id, text: more ? `${draft.text} ${heard.text}` : heard.text, at: Date.now() }
 }
 
-function openDetail() {
-  const card = cardNow()
+function openDetail(card = cardNow()) {
   if (card) openSheet(async () => {
     const { text, pull } = await detail(card)
     return [...card.thread.map(drawReply), prose(text), ...(pull ? drawPull(pull, true) : [])]

@@ -77,6 +77,8 @@ h1 { font-size: 25px; line-height: 1.16; letter-spacing: -.022em; font-weight: 7
 .lane > .i { font-size: 24px; color: var(--muted) }
 .knob { width: 42px; height: 42px; border-radius: 15px; background: var(--knob); display: grid; place-items: center; font-size: 21px; flex: none; translate: var(--slide, 0) 0 }
 .label { font-size: 19px; font-weight: 600; flex: 1; min-width: 0; line-height: 1.2 }
+.label small { display: block; font-size: 15px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere } .push.ready small, .sent small { color: inherit }
+.kept { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin: 6px 0 -10px; padding: 0 4px; color: var(--muted); font-weight: 600; text-align: left } .kept span { flex: 1 } .kept .i { font-size: 20px } .kept .i:last-child { rotate: -90deg; font-size: 16px }
 .star { color: var(--accent); font-size: 20px }
 [data-other] .knob { background: var(--text); color: var(--ink) }
 [data-other] .label { color: var(--muted) }

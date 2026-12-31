@@ -1410,6 +1410,17 @@
           }
         }
       }
+    },
+    "%lld not closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sin cerrar"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
