@@ -168,14 +168,27 @@ struct CardView: View {
 
     private func words(_ room: Room, scrolls: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !card.unfinished.isEmpty { Label("Unfinished", systemImage: "hourglass").font(.callout).strong().foregroundStyle(.caution).padding(.bottom, 4).accessibilityIdentifier("unfinished") }
             Text(card.title).font(.callout).strong().foregroundStyle(.text).lineLimit(1)
             if room != .bare { facts.padding(.top, 6) }
             if half == nil { question(card.question, room) }
+            if !card.unfinished.isEmpty {
+                VStack(alignment: .leading, spacing: room == .roomy ? 8 : 5) {
+                    ForEach(card.unfinished, id: \.self) { thing in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            if room != .bare { Image(systemName: "circle.dashed").foregroundStyle(.muted).accessibilityHidden(true) }
+                            Text(thing).foregroundStyle(.body).lineLimit(room == .bare ? 1 : nil)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .font(room == .roomy ? .body : .callout).padding(.top, 10)
+            }
             if half != nil {
                 // The question goes with its options.
             } else if let last = card.thread.last {
                 Reply(said: last, short: room == .roomy ? 5 : room == .tight ? 3 : 2).padding(.top, 12)
-            } else if room != .bare, !card.why.isEmpty {
+            } else if room != .bare, card.unfinished.isEmpty, !card.why.isEmpty {
                 Text(card.why).font(.body).foregroundStyle(.muted).padding(.top, 6)
             }
             if !card.error.isEmpty {

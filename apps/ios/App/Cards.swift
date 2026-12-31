@@ -59,7 +59,10 @@ nonisolated struct Card: Codable, Equatable, Identifiable, Sendable {
     var canAsk = true
     // Not in the servers from before several questions. The ones that send it say `picker` too, for the apps from before.
     var steps: [Ask]?
+    /// What the agent left undone, when it asked nothing. Not in older servers.
+    var left: [String]?
 
+    var unfinished: [String] { left ?? [] }
     var place: String { [repo, branch].filter { !$0.isEmpty }.joined(separator: "/") }
     var age: Duration { .seconds(max(60, Date.now.timeIntervalSince1970 - since / 1000)) }
     /// Changes when there is something new to read in the detail.

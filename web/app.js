@@ -88,13 +88,15 @@ function drawCard(card) {
   const el = h('article.card', {},
     media,
     h('.body', {},
+      card.left?.length && h('.half', {}, icon('hourglass-medium'), t.unfinished),
       h('.who', {}, card.title),
       h('.meta', {},
         meta('git-branch', [card.repo, card.branch].filter(Boolean).join('/'), '.mono'),
         meta('timer', age(card.since)),
         meta('lock-simple', card.blocks && t.blocks(card.blocks))),
       !card.steps && h('h1', {}, card.question),
-      card.steps ? '' : card.thread.length ? drawReply(card.thread.at(-1)) : h('p', {}, card.why),
+      card.left?.length && h('ul.left', {}, card.left.map(x => h('li', {}, x))),
+      card.steps ? '' : card.thread.length ? drawReply(card.thread.at(-1)) : !card.left?.length && h('p', {}, card.why),
       card.error && h('.error', {}, icon('warning'), t[card.error]),
       card.steps ? drawStep(card) : card.picker
         ? h('.screen', {}, icon('arrow-square-out'), t.screen)

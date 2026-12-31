@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card } from './cards.ts'
+import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card, type Decision } from './cards.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
 import type { Agent, Entry, Place, Reply, Source } from './source.ts'
@@ -22,11 +22,17 @@ const SAY = {
     answer: (q: string, a: string) => `Answer to "${q}": ${a}`,
     ask: (q: string, about: string, text: string) =>
       `About "${q}"${about && ` (${about})`}: ${text}\n\nJust answer this. The decision is still open, so don't act on it yet.`,
+    left: (n: number) => (n === 1 ? '1 thing left' : `${n} things left`), goOn: 'Go on with it', leave: 'Leave it',
+    more: (left: string) => `Go on with what you left:\n${left}`,
+    about: (left: string, text: string) => `About what you left:\n${left}\n\n${text}`,
   },
   es: {
     answer: (q: string, a: string) => `Respuesta a «${q}»: ${a}`,
     ask: (q: string, about: string, text: string) =>
       `Sobre «${q}»${about && ` (${about})`}: ${text}\n\nContesta solo a esto. La decisión sigue abierta: no hagas nada todavía.`,
+    left: (n: number) => (n === 1 ? 'Queda 1 cosa' : `Quedan ${n} cosas`), goOn: 'Sigue con esto', leave: 'Déjalo así',
+    more: (left: string) => `Sigue con lo que has dejado:\n${left}`,
+    about: (left: string, text: string) => `Sobre lo que has dejado:\n${left}\n\n${text}`,
   },
 }
 
@@ -40,6 +46,9 @@ const turn = (entries: Entry[], at: number) => {
 }
 /** A long turn pushes what it answers out of what can be read: then the message alone has to do. A new prompt is always a new turn. */
 const sameTurn = (now: string, before = '') => now === before || (!now.includes(':') && now === before.split(':')[0])
+/** The lanes of a card with loose ends. Leaving it says nothing to the agent. */
+const GO_ON = 0, LEAVE = 1
+const bulleted = (left: string[]) => left.map(x => `- ${x}`).join('\n')
 const pendingQuestion = (entries: Entry[]) => entries.findLast(e => e.kind === 'question' && e.pending && e.text)
 
 /** The questions on screen, when they do not fit in the lanes of one card. */
@@ -204,7 +213,7 @@ export class Engine {
       return
     }
 
-    const { decision: found, same, reply }: Extraction = picker
+    const { decision: asks, same, reply, left }: Extraction = picker
       ? { decision: toDecision({ question: picker.text, options: picker.options?.map(label => ({ label })) }), reply: '' }
       : await this.#extract({
         message, asked,
@@ -212,7 +221,7 @@ export class Engine {
         // All that was said since it asked: the answer may have come by another way, and the last message be about something else.
         since: card && entries.slice(Math.max(0, entries.findLastIndex(e => e.kind === 'message' && hash(e.text ?? '') === (card.origin ?? card.hash))), at).filter(e => e.kind === 'message' && e.text).map(e => `${e.role}: ${e.text!.slice(-4000)}`),
         // A question that left the screen was answered there.
-        open: card && !card.picker && !card.pending ? { question: card.question, options: card.options.map(o => o.label) } : undefined,
+        open: card && !card.left?.length && !card.picker && !card.pending ? { question: card.question, options: card.options.map(o => o.label) } : undefined,
       }).catch(error => {
         // There is something newer, and nobody to read it: better the old question, which still cannot approve it, than none. A reply is there to read as it came.
         const now = card && this.#store.get(card.id)
@@ -220,6 +229,8 @@ export class Engine {
         throw error
       })
 
+    // Loose ends in the reply do not take the place of a question that is still open.
+    const found = asks ?? (asked && !card?.left?.length ? null : this.#looseEnds(left))
     // The owner may have acted while the model was thinking.
     const current = card && this.#store.get(card.id)
     if (current && (current.state !== card.state || current.thread.length !== card.thread.length)) return
@@ -227,18 +238,18 @@ export class Engine {
 
     // With no words for it, a decision that is still open keeps its own, marks and all.
     const own = current && (same || asked)
-      ? { question: current.question, why: current.why, options: current.options, recommended: current.recommended, blocks: current.blocks, pr: current.pr } : null
+      ? { question: current.question, why: current.why, options: current.options, recommended: current.recommended, blocks: current.blocks, pr: current.pr, left: current.left } : null
     // A mark that an option had is not lost because the model forgets it the second time.
     const old = current?.options ?? [], marked = !!same && old.some(o => o.risky)
     for (const o of found?.options ?? []) o.risky ||= old.find(x => x.label === o.label)?.risky ?? (marked && !holdsBack(o.label))
     const decision = found ?? own
     if (decision) {
-      const kept = same || asked || current?.question === decision.question
+      const kept = same || asked || (current?.question === decision.question && String(current.left ?? '') === String(decision.left ?? ''))
       this.#store.save({
         ...(current ?? this.#blank()),
         // Always another card: an answer to the old one, from a screen that has not heard yet, must not count for this one.
         id: randomUUID(), state: 'open', answer: '', choice: undefined,
-        ...decision, origin: current && (same || !found) ? current.origin ?? current.hash : hash(message),
+        ...decision, left: decision.left, origin: current && (same || !found) ? current.origin ?? current.hash : hash(message),
         ...(kept ? {} : { thread: [], laterUntil: 0, error: current?.error === 'changed' ? 'changed' as const : '' as const, since: agent.updatedAt }),
         ...(current && asked ? { thread: current.thread.with(-1, { q: asked, a: reply || (at > entries.findLastIndex(e => e.role === 'user' && e.text?.includes(asked)) ? message.slice(0, 220) : undefined) }), laterUntil: 0, error: '' as const } : {}),
         source, session: agent.id, hash: key, text: message || picker?.text || '', busy: false,
@@ -247,6 +258,16 @@ export class Engine {
       })
     }
     if (current) this.#store.save({ ...current, state: 'gone' })
+  }
+
+  /** What an agent left undone, with its two ways out. */
+  #looseEnds(left?: string[]): Decision | null {
+    if (!left?.length) return null
+    const say = SAY[this.#options.language]
+    return {
+      question: say.left(left.length), why: left.join(' · ').slice(0, 200), options: [{ label: say.goOn, risky: false }, { label: say.leave, risky: false }],
+      recommended: GO_ON, blocks: '', pr: 0, left,
+    }
   }
 
   #blank(): Card {
@@ -323,7 +344,7 @@ export class Engine {
     const about = Number.isInteger(option) ? card.options[option as number]?.label ?? '' : ''
     this.#store.save({ ...card, state: 'sending', error: '' })
     try {
-      await source.send(card.session, SAY[this.#options.language].ask(card.question, about, text))
+      await source.send(card.session, SAY[this.#options.language].ask(card.left?.join('; ') || card.question, about, text))
     } catch (error) {
       this.#store.save({ ...card, state: 'open', error: 'failed' })
       throw error
@@ -350,7 +371,7 @@ export class Engine {
     // Undone, or undone and answered again: that answer has its own timer.
     if (card?.state !== 'held' || card.releaseAt > Date.now() + 5) return
     this.#store.save({ ...card, state: 'sending' })
-    if (card.session) {
+    if (card.session && !(card.left?.length && card.choice === LEAVE)) {
       try {
         const source = this.#sources[sourceOf(card)]
         if (!source) throw new Error(`${sourceOf(card)} is no longer in the config`)
@@ -367,7 +388,10 @@ export class Engine {
           return
         }
         if (card.pending) await source.answer!(card.session, card.pending, card.replies ?? [this.#reply(card, question?.options ?? [])])
-        else await source.send(card.session, SAY[this.#options.language].answer(card.question, card.answer))
+        else {
+          const say = SAY[this.#options.language], left = bulleted(card.left ?? [])
+          await source.send(card.session, !left ? say.answer(card.question, card.answer) : card.choice === GO_ON ? say.more(left) : say.about(left, card.answer))
+        }
         // So that the same message does not ask again while the agent takes its time to start.
         if (!card.pending) this.#store.write(`seen:${card.session}`, { at: 0, hash: card.hash })
       } catch (error) {

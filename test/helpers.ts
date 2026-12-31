@@ -76,11 +76,13 @@ export function creates(host: FakeHost, repos: string[], refuse: (task: string) 
   return started
 }
 
-/** Reads "Q: question | *option | !risky option": enough to stand in for a model. */
+/** Reads "Q: question | *option | !risky option" and "LEFT: thing | thing": enough to stand in for a model. */
 export async function fakeExtract({ message, asked }: Context): Promise<Extraction> {
   const [question, ...labels] = (message.match(/Q: (.*)/)?.[1] ?? '').split(' | ')
   const options = labels.map(l => ({ label: l.replace(/^[*!]+/, ''), risky: l.includes('!') }))
+  const left = message.match(/LEFT: (.*)/)?.[1]?.split(' | ') ?? []
   return {
+    outcome: question ? 'asks' : left.length ? 'unfinished' : 'finished', left,
     decision: question ? {
       question, options, recommended: labels.findIndex(l => l.startsWith('*')), why: '', blocks: '', pr: Number(message.match(/PR (\d+)/)?.[1] ?? 0),
     } : null,

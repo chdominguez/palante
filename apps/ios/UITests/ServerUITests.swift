@@ -62,7 +62,7 @@ import XCTest
         drag(app.descendants(matching: .any)["send"].firstMatch, 260, 0)
         question("Red or blue?")
         // Once the reply is in, that card goes before the rest.
-        let back = expectation(for: NSPredicate(format: "value == '3'"), evaluatedWith: app.descendants(matching: .any)["count"].firstMatch)
+        let back = expectation(for: NSPredicate(format: "value == '4'"), evaluatedWith: app.descendants(matching: .any)["count"].firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 15), .completed)
         drag(lane("Blue"), 260, 0)
         question("Merge the parser?")
@@ -73,6 +73,9 @@ import XCTest
         XCTAssert(words.waitForExistence(timeout: 5))
         words.typeText("Field guide")
         drag(app.descendants(matching: .any)["send"].firstMatch, 260, 0)
+        // Loose ends go last.
+        question("2 things left")
+        drag(lane("Leave it"), 260, 0)
         XCTAssert(app.staticTexts["all-clear"].waitForExistence(timeout: 8))
     }
 
