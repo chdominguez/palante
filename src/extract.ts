@@ -60,9 +60,9 @@ function fromWords({ options, recommended }: any, said: string) {
   return { options: kept, recommended: kept.indexOf(options[recommended]) }
 }
 
-/** A lone word settles something only as a whole message, like "Yes". */
+/** A lone word settles something only when it is all that was said, like "Yes" or "Done." */
 const settles = (words: unknown, later: string[]) =>
-  copied(words, later.join('\n')) && (/\S\s+\S/.test(String(words).trim()) || later.some(x => copied(x.replace(/^(user|assistant): /, ''), String(words))))
+  copied(words, later.join('\n')) && (/\S\s+\S/.test(String(words).trim()) || later.some(x => x.replace(/^(user|assistant): /, '').split(/[.!?:,;\n]+/).some(part => copied(part, String(words)))))
 
 export function commandExtractor(command: string[], owner = ''): Extractor {
   const args = command.map(a => a.replace('{prompt}', () => PROMPT).replace('{schema}', () => JSON.stringify(SCHEMA)))
