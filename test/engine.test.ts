@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Conflict, Engine } from '../src/engine.ts'
+import type { Card } from '../src/cards.ts'
+import { commandExtractor } from '../src/extract.ts'
 import { fakeExtract, setup, wait } from './helpers.ts'
 
 test('a finished chat with a question becomes a card, a report does not', async () => {
@@ -97,10 +99,9 @@ test('asking sends the card away until the agent replies', async () => {
   host.say('a', 'A flaky test.')
   await engine.tick()
   const [card] = engine.view().cards
-  assert.equal(card!.id, id)
   assert.equal(card!.question, 'Merge it?', 'the decision survives a reply that does not repeat it')
   assert.deepEqual(card!.thread, [{ q: 'Why did CI fail?', a: 'A flaky test.' }])
-  engine.answer(id, { option: 1 })
+  engine.answer(card!.id, { option: 1 })
   await wait(90)
   assert.equal(host.sent.length, 2)
 })
@@ -282,4 +283,71 @@ test('a question that was answered on the screen of its agent does not stay open
   host.say('a', 'Painted.')
   await engine.tick()
   assert.deepEqual([opens, engine.view().cards.length], [[undefined], 0])
+})
+
+test('after a reply the card is another one: a screen that is behind cannot answer with a lane that changed', async () => {
+  const { host, engine } = setup({}, async c => ({ ...(await fakeExtract(c)), same: !!c.open }))
+  host.say('a', 'Q: Which copy goes? | Keep both | !Delete the old one')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!
+  await engine.ask(id, 'Which one is newer?', undefined)
+  host.say('a', 'Q: Which copy goes? | !Delete both | Keep both')
+  await engine.tick()
+  const [card] = engine.view().cards
+  assert.deepEqual([card!.thread.length, card!.options[0]!.label], [1, 'Delete both'])
+  // The other screen still shows "Keep both" in the first lane.
+  assert.throws(() => engine.answer(id, { option: 0 }), Conflict)
+  engine.answer(card!.id, { option: 1 })
+  await wait(80)
+  assert.match(host.sent.at(-1)!.text, /Keep both$/)
+})
+
+test('a question read again from the same message is another card too', async () => {
+  let turn = 0
+  const { host, engine } = setup({}, async () => fakeExtract({ message: turn++ ? 'Q: Delete it? | !Delete | Keep' : 'Q: Delete it? | Keep | !Delete' }))
+  host.say('a', 'Delete it?')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!, { entries } = host.chats.get('a')!
+  // A question on screen stops the answer, and is gone before the next look.
+  engine.answer(id, { option: 0 })
+  entries.push({ kind: 'question', text: 'Sure?', pending: true })
+  await wait(80)
+  entries.pop()
+  await engine.tick()
+  assert.equal(engine.view().cards[0]!.options[0]!.label, 'Delete')
+  assert.throws(() => engine.answer(id, { option: 0 }), Conflict)
+})
+
+test('a question that is still open keeps its marks when the message is about something else', async () => {
+  const model = (out: object) => commandExtractor([process.execPath, '-e', `process.stdin.resume().on('end',()=>console.log(${JSON.stringify(JSON.stringify(out))}))`])
+  const first = model({ decision: true, question: 'Turn it on?', why: 'It costs 5 a day', recommended: 1, blocks: 'the launch', options: [{ label: 'Turn it on', words: 'turn it on', risky: true }, { label: 'Wait', words: '', risky: false }] })
+  const again = model({ decision: true, same: true, question: 'Turn it on now?', options: [{ label: 'Turn it on', words: 'turn it on', risky: false }] })
+  const { host, engine } = setup({}, c => (!c.open ? first : c.message.includes('docs') ? model({ decision: false }) : again)(c))
+  host.say('a', 'Shall I turn it on?')
+  await engine.tick()
+  const words = ({ question, why, options, recommended, blocks }: Card) => ({ question, why, options, recommended, blocks })
+  const before = words(engine.view().cards[0]!)
+  assert.equal(before.options[0]!.risky, true)
+  host.say('a', 'I tidied the docs.')
+  await engine.tick()
+  assert.deepEqual(words(engine.view().cards[0]!), before)
+  host.say('a', 'Ready to turn it on.')
+  await engine.tick()
+  assert.deepEqual([engine.view().cards[0]!.question, engine.view().cards[0]!.options], ['Turn it on now?', [{ label: 'Turn it on', risky: true }]], 'the model forgot the mark')
+})
+
+test('an answer that did not go out leaves its card in sight, though the model fails', async () => {
+  let down = false
+  const { host, engine } = setup({}, async c => { if (down) throw new Error('no model'); return fakeExtract(c) })
+  host.say('a', 'Q: Delete the copy? | !Delete')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!
+  host.say('a', 'Q: Delete the original? | !Delete')
+  down = true
+  for (const _ of [1, 2]) {
+    engine.answer(id, { option: 0 })
+    await wait(80)
+    await engine.tick()
+    assert.deepEqual([host.sent.length, engine.view().cards.map(c => c.error)], [0, ['changed']])
+  }
 })

@@ -1,4 +1,4 @@
-import { copied, holdsBack, oversteps, toDecision, type Decision } from './cards.ts'
+import { copied, oversteps, saysNo, toDecision, type Decision } from './cards.ts'
 import { run } from './run.ts'
 
 export interface Context {
@@ -13,7 +13,7 @@ export interface Context {
   /** Question the owner asked about that decision. */
   asked?: string
 }
-/** `same` means that it is still the open decision, though its words may be others now. */
+/** `same` means that it is still the open decision: in the words of `decision`, or in its own when there is none. */
 export interface Extraction { decision: Decision | null; same?: boolean; reply: string }
 export type Extractor = (context: Context) => Promise<Extraction>
 
@@ -48,15 +48,13 @@ export const SCHEMA = {
 
 const tag = (name: string, value?: string) => (value ? `<${name}>\n${value}\n</${name}>\n` : '')
 
-const asDecision = (open: NonNullable<Context['open']>) => toDecision({ question: open.question, options: open.options.map(label => ({ label })) })
-
 /** The words around the ones that were copied, without the names of files. */
 const around = (words: string, said: string) => [words, ...said.split('\n').filter(line => copied(words, line))].join('\n').replace(/\S*[/\\]\S*/g, ' ')
 
 /** Only the options that come from what the agent wrote: a push on one that the model made up would order it. */
 function fromWords({ options, recommended }: any, said: string) {
   if (!Array.isArray(options)) return {}
-  const kept = options.filter((o: any) => typeof o?.label === 'string' && (holdsBack(o.label) || (copied(o.words, said) && !oversteps(o.label, around(o.words, said)))))
+  const kept = options.filter((o: any) => typeof o?.label === 'string' && (saysNo(o.label) || (copied(o.words, said) && !oversteps(o.label, around(o.words, said)))))
   return { options: kept, recommended: kept.indexOf(options[recommended]) }
 }
 
@@ -72,7 +70,7 @@ export function commandExtractor(command: string[], owner = ''): Extractor {
     if (!new RegExp(`(#|/|PR )${raw.pr}\\b`, 'i').test(message)) raw.pr = 0
     const reply = typeof raw.reply === 'string' ? raw.reply.trim() : '', said = [...since, message].join('\n')
     // Losing a question nobody answered is worse than asking it twice: without the words that settle it, it stays.
-    if (open && !raw.decision && !copied(raw.settled, said)) return { same: true, decision: asDecision(open), reply }
+    if (open && !raw.decision && !copied(raw.settled, said)) return { same: true, decision: null, reply }
     const decision = raw.decision ? toDecision({ ...raw, ...fromWords(raw, said) }) : null
     return { same: !!open && !!decision && raw.same === true, decision, reply }
   }
@@ -83,6 +81,5 @@ export const plainExtractor: Extractor = async ({ message, open, asked }) => {
   const tail = message.trim().split('\n').filter(line => line.trim()).slice(-6).join('\n').replace(/[*_`]/g, '')
   const question = tail.match(/¿[^?\n]{4,}\?|(?:^|[.!:]\s+)([^.!?:\n¿]{4,}\?)/m)
   const found = question && toDecision({ question: question[1] ?? question[0] })
-  const decision = found || (open ? asDecision(open) : null)
-  return { decision: asked && !found ? decision : found, reply: asked ? message.trim().slice(0, 220) : '' }
+  return { decision: found || null, same: !!open && !!asked && !found, reply: asked ? message.trim().slice(0, 220) : '' }
 }
