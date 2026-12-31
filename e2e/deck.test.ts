@@ -216,6 +216,7 @@ test('several questions: one at a time, back keeps what was chosen, and they go 
   await page.getByRole('textbox').fill('And the VAT')
   await drag('.composer .lane', 330, 0)
   await page.getByText('Go on with 3').waitFor()
+  assert.deepEqual(await page.locator('.bar i').evaluateAll(all => all.map(i => i.clientHeight)), [4, 4, 4])
   await shot('steps-2')
 
   // Back and forth, and the page closed half way: everything is where it was.
