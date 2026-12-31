@@ -93,12 +93,12 @@ struct ConnectView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Connect your computer").font(.title).fontWeight(.semibold).tracking(-0.6).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, 12)
                 if typing { address } else { StepsView() }
                 // Large text needs the room at the bottom for the steps.
                 if size.isAccessibilitySize { other.padding(.top, 20) }
             }
-            .padding(.horizontal, 20).padding(.top, close == nil ? 16 : 68).padding(.bottom, 24)
+            .padding(.horizontal, 20).padding(.top, close == nil ? 12 : 68).padding(.bottom, 24)
             .frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)

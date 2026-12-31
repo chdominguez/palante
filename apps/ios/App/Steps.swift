@@ -19,16 +19,18 @@ struct StepsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
             Picker("Agents in", selection: $host) { ForEach(Host.allCases) { Text(verbatim: $0.rawValue) } }.pickerStyle(.segmented)
             step(1, "This phone has to reach your computer") {
                 Link(destination: URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!) {
                     Text("The easy way: Tailscale on both").strong().foregroundStyle(.goText).multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(.rect)
                 }
+                // Its touch area reaches into the gap below.
+                .padding(.bottom, -12)
             }
-            step(2, host == .orca ? "Paste this in a terminal of Orca" : "Paste this in a terminal") { terminal.padding(.top, 10) }
+            step(2, host == .orca ? "Paste this in a terminal of Orca" : "Paste this in a terminal") { terminal.padding(.top, 8) }
             switch host {
-            case .orca: step(3, "In Orca, press the phone") { OrcaPanel().padding(.top, 10) }
+            case .orca: step(3, "In Orca, press the phone") { OrcaPanel().padding(.top, 8) }
             case .t3: step(3, "The code comes out there") { EmptyView() }
             }
         }
@@ -93,7 +95,7 @@ private struct OrcaPanel: View {
             .padding(.vertical, 8).padding(.leading, 4)
             Rectangle().fill(.line).frame(height: 1)
             Text("Connect a phone").font(.subheadline).foregroundStyle(.ink)
-                .frame(maxWidth: .infinity, minHeight: 38).background(.text, in: .rect(cornerRadius: 8)).padding(12)
+                .frame(maxWidth: .infinity, minHeight: 38).background(.text, in: .rect(cornerRadius: 8)).padding(10)
         }
         // A drawing: its words are in the label, at any size.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
