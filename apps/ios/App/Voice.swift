@@ -143,7 +143,7 @@ import SwiftUI
         guard let said = phrase, let pcm = sound?.pcm else { return }
         phrase = nil
         let service = model.service
-        let words = Task { () throws -> (Heard?, Dictated?) in
+        let words = Task { () async throws -> (Heard?, Dictated?) in
             guard said.box != nil else { return (try await service.hear(pcm, card: said.card?.id), nil) }
             // A task is only written down, so the words that were on screen will do when the last answer does not come.
             do { return (nil, try await service.dictated(pcm)) } catch { if said.text.isEmpty { throw error }; return (nil, Dictated(text: said.text)) }
