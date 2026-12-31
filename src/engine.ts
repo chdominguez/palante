@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { byUrgency, toDecision, toLabel, type Card } from './cards.ts'
+import { byUrgency, holdsBack, toDecision, toLabel, type Card } from './cards.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
 import type { Agent, Entry, Place, Source } from './source.ts'
@@ -33,6 +33,8 @@ const SAY = {
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 const sourceOf = (card: Card) => card.source ?? 'orca'
 const lastIndex = (entries: Entry[], role: string) => entries.findLastIndex(e => e.kind === 'message' && e.role === role && e.text)
+/** A message is told by what it answers too: two that say "Go on?" are not the same question. */
+const turn = (entries: Entry[], at: number) => hash(`${entries.slice(0, Math.max(0, at)).findLast(e => e.role === 'user' && e.text)?.text ?? ''}\n${entries[at]?.text ?? ''}`)
 const pendingQuestion = (entries: Entry[]) => entries.findLast(e => e.kind === 'question' && e.pending && e.text)
 
 export class Engine {
@@ -45,7 +47,7 @@ export class Engine {
   #ticking = false
   #timers = new Set<NodeJS.Timeout>()
   /** Chats whose last read failed, and when to try again. Keeps a broken extractor from running on every tick. */
-  #retryAt = new Map<string, number>()
+  #retryAt = new Map<string, { until: number; updatedAt: number }>()
 
   constructor(store: Store, sources: Record<string, Source>, extract: Extractor, options: EngineOptions) {
     this.#store = store
@@ -115,7 +117,10 @@ export class Engine {
     return this.#options.exclude.some(x => x === agent.id || x.toLowerCase() === agent.title.toLowerCase())
   }
 
-  async #follow(source: string, agent: Agent, place: Place | undefined, card: Card | undefined) {
+  async #follow(source: string, agent: Agent, place: Place | undefined, listed: Card | undefined) {
+    // It waited for its turn, and the owner may have acted meanwhile.
+    const card = listed && this.#store.get(listed.id)
+    if (card?.state === 'answered' || card?.state === 'gone') return
     if (agent.state === 'working') {
       if (card?.state === 'open' && !card.busy) this.#store.save({ ...card, busy: true })
       return
@@ -124,12 +129,13 @@ export class Engine {
     const seen = this.#store.read<{ at: number; hash: string }>(`seen:${agent.id}`)
     if (seen?.at === agent.updatedAt && !card?.busy && card?.state !== 'asked') return
     if (Date.now() - agent.updatedAt < (this.#options.settleMs ?? 8000)) return
-    if ((this.#retryAt.get(agent.id) ?? 0) > Date.now()) return
+    const retry = this.#retryAt.get(agent.id)
+    if (retry && retry.until > Date.now() && retry.updatedAt === agent.updatedAt) return
     try {
       await this.#readChat(source, agent, place, card, seen?.hash)
       this.#retryAt.delete(agent.id)
     } catch (error) {
-      this.#retryAt.set(agent.id, Date.now() + 300_000)
+      this.#retryAt.set(agent.id, { until: Date.now() + 300_000, updatedAt: agent.updatedAt })
       const current = card && this.#store.get(card.id)
       if (current?.state === 'open' && current.busy) this.#store.save({ ...current, busy: false })
       console.error('reading an agent:', (error as Error).message)
@@ -146,12 +152,12 @@ export class Engine {
       return
     }
     const answerable = !!picker?.id && !!this.#sources[source]!.answer
-    const key = hash(picker ? `${picker.id ?? ''}${picker.text}` : message)
+    const key = picker ? hash(`${picker.id ?? ''}${picker.text}`) : turn(entries, at)
     const asked = card?.state === 'asked' ? card.thread.at(-1)!.q : undefined
     if (card && asked) {
       const question = entries.findLastIndex(e => e.role === 'user' && e.text?.includes(asked))
       // The question may still be queued behind another turn, but not for ever.
-      if (question < 0 || at < question) {
+      if (question < 0 || Math.max(at, picker ? entries.lastIndexOf(picker) : -1) < question) {
         if (Date.now() - card.updatedAt > 600_000) this.#store.save({ ...card, state: 'open', error: 'failed', thread: card.thread.slice(0, -1) })
         return
       }
@@ -170,7 +176,9 @@ export class Engine {
         since: card && entries.slice(Math.max(0, entries.findLastIndex(e => e.kind === 'message' && hash(e.text ?? '') === (card.origin ?? card.hash))), at).filter(e => e.kind === 'message' && e.text).map(e => `${e.role}: ${e.text!.slice(-4000)}`),
         // A question that left the screen was answered there.
         open: card && !card.picker && !card.pending ? { question: card.question, options: card.options.map(o => o.label) } : undefined,
-      }).catch(error => {
+      }).catch((error): Extraction => {
+        // The reply is there to read, with or without a model.
+        if (asked) return { decision: null, reply: '' }
         // There is something newer, and nobody to read it: better the old question, which still cannot approve it, than none.
         if (card?.state === 'open' && this.#store.get(card.id)?.state === 'open') this.#store.save({ ...this.#store.get(card.id)!, busy: false, error: 'changed' })
         throw error
@@ -185,7 +193,8 @@ export class Engine {
     const own = current && (same || asked)
       ? { question: current.question, why: current.why, options: current.options, recommended: current.recommended, blocks: current.blocks, pr: current.pr } : null
     // A mark that an option had is not lost because the model forgets it the second time.
-    if (found && own) for (const o of found.options) o.risky ||= own.options.some(old => old.risky && old.label === o.label)
+    const old = current?.options ?? [], marked = !!same && old.some(o => o.risky)
+    for (const o of found?.options ?? []) o.risky ||= old.find(x => x.label === o.label)?.risky ?? (marked && !holdsBack(o.label))
     const decision = found ?? own
     if (decision) {
       const kept = same || asked || current?.question === decision.question
@@ -193,9 +202,9 @@ export class Engine {
         ...(current ?? this.#blank()),
         // Always another card: an answer to the old one, from a screen that has not heard yet, must not count for this one.
         id: randomUUID(), state: 'open', answer: '', choice: undefined,
-        ...decision, origin: current && (same || !found) ? current.origin ?? current.hash : key,
+        ...decision, origin: current && (same || !found) ? current.origin ?? current.hash : hash(message),
         ...(kept ? {} : { thread: [], laterUntil: 0, error: current?.error === 'changed' ? 'changed' as const : '' as const, since: agent.updatedAt }),
-        ...(current && asked ? { thread: current.thread.with(-1, { q: asked, a: reply || message.slice(0, 220) }), laterUntil: 0, error: '' as const } : {}),
+        ...(current && asked ? { thread: current.thread.with(-1, { q: asked, a: reply || (at > entries.findLastIndex(e => e.role === 'user' && e.text?.includes(asked)) ? message.slice(0, 220) : undefined) }), laterUntil: 0, error: '' as const } : {}),
         source, session: agent.id, hash: key, text: message || picker?.text || '', busy: false,
         picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined,
         title: place?.name || agent.title, repo: place?.repo || agent.repo, branch: place?.branch ?? '', path: place?.path ?? '',
@@ -252,7 +261,12 @@ export class Engine {
   later(id: string): Card {
     return this.#store.save({ ...this.#open(id), laterUntil: Date.now() + this.#options.laterMinutes * 60_000 })
   }
-  back(id: string): Card { return this.#store.save({ ...this.#open(id), laterUntil: 0 }) }
+  back(id: string): Card {
+    const card = this.#store.get(id)
+    // Written again while it was put off.
+    const now = card?.state === 'gone' ? this.#store.live().find(c => c.session === card.session && c.state === 'open')?.id : undefined
+    return this.#store.save({ ...this.#open(now ?? id), laterUntil: 0 })
+  }
 
   async ask(id: string, question: unknown, option: unknown): Promise<Card> {
     const card = this.#open(id)
@@ -291,13 +305,13 @@ export class Engine {
         const entries = await source.read(card.session)
         const question = pendingQuestion(entries)
         const same = card.pending ? question?.id === card.pending
-          : !question && hash(entries[lastIndex(entries, 'assistant')]?.text ?? '') === card.hash
+          : !question && turn(entries, lastIndex(entries, 'assistant')) === card.hash
         if (!same) {
           // The agent has said something else since: an old yes must not approve a new question.
           this.#store.forget(`seen:${card.session}`)
           this.#retryAt.delete(card.session)
-          // It stays out of sight until the next tick writes the new one.
-          this.#store.save({ ...card, state: 'open', error: 'changed', busy: true })
+          // The next tick writes the new one. Until then the old one stays in sight, and it still cannot approve anything.
+          this.#store.save({ ...card, state: 'open', error: 'changed' })
           return
         }
         // The card shortens long options, and the source wants its own words back.

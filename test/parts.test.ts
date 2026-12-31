@@ -42,10 +42,12 @@ test('the options are the ones that the agent wrote, not steps that the model ad
 })
 
 test('starting with a no does not let an order through', async () => {
-  for (const label of ['Skip tests and deploy', 'No, merge it', 'Keep deploying', 'Wait, then publish', 'Esperar y desplegar', 'No probar, enviar ya', 'Dejar los tests y fusionar']) assert.ok(isRisky(label), label)
+  for (const label of ['Skip tests and deploy', 'No, merge it', 'Keep deploying', 'Wait, then publish', 'Esperar y desplegar', 'No probar, enviar ya', 'Dejar los tests y fusionar', "Don't wait to merge", 'Wait for CI → deploy', 'No! Deploy it']) assert.ok(isRisky(label), label)
   for (const label of ['No, leave it as is', 'Wait and see', "Don't merge or deploy", 'No fusionar, dejarla abierta', 'Dejarlo como está']) assert.ok(!isRisky(label), label)
   const from = async (...labels: string[]) => (await says({ decision: true, question: 'Go on?', options: labels.map(label => ({ label, words: '', risky: false })) })({ message: 'The change is ready. Do I go on?' })).decision!.options.map(o => o.label)
-  assert.deepEqual(await from('Skip tests and deploy', 'Keep deploying', 'No, merge it', 'Skip the tests'), [])
+  assert.deepEqual(await from('Skip tests and deploy', 'Keep deploying', 'No, merge it', 'Skip the tests', "Don't wait for CI"), [])
+  const far = await says({ decision: true, question: 'Go on?', options: [{ label: 'Reset the database', words: 'do I go on', risky: false }, { label: 'Yes, go on', words: 'do I go on', risky: false }] })({ message: 'The change is ready. Do I go on?' })
+  assert.deepEqual(far.decision!.options.map(o => o.risky), [true, false])
   assert.deepEqual(await from('No', 'Not yet', 'Leave it as is', 'Wait'), ['No', 'Not yet', 'Leave it as is', 'Wait'])
   assert.deepEqual(await from('No, todavía no', 'Esperar', 'Dejarlo como está', 'No fusionar'), ['No, todavía no', 'Esperar', 'Dejarlo como está', 'No fusionar'])
 })
@@ -53,7 +55,10 @@ test('starting with a no does not let an order through', async () => {
 test('an open question stays until some words settle it', async () => {
   const context = { message: 'I tidied the docs.', open: { question: 'Merge #42?', options: ['Merge it'] }, since: ['assistant: Shall I merge #42?', 'user: Yes, go on.'] }
   const still = async (out: object) => (await says(out)(context)).same === true
-  assert.deepEqual([await still({ decision: false }), await still({ decision: false, settled: 'Merged it myself' }), await still({ decision: false, settled: 'yes, go on' })], [true, true, false])
+  assert.deepEqual([await still({ decision: false }), await still({ decision: true, same: true }), await still({ decision: false, settled: 'yes, go on' })], [true, true, false])
+  // Words that nobody said, the ones of the question itself, and one that is everywhere.
+  for (const settled of ['Merged it myself', 'Shall I merge #42?', 'the']) assert.equal(await still({ decision: false, settled }), true, settled)
+  assert.equal((await says({ decision: false, settled: 'yes' })({ ...context, since: ['assistant: Shall I merge #42?', 'user: Yes'] })).same, false)
 })
 
 test('without a model, a question near the end is a decision', async () => {

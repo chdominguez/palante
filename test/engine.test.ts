@@ -80,7 +80,7 @@ test('an old yes does not approve a new question', async () => {
   engine.answer(id, { option: 0 })
   await wait(90)
   assert.equal(host.sent.length, 0)
-  assert.equal(engine.view().cards.length, 0, 'the old question is not shown again')
+  assert.equal(engine.view().cards[0]!.error, 'changed')
   await engine.tick()
   const [card] = engine.view().cards
   assert.deepEqual([card!.question, card!.error, card!.answer], ['Delete the original?', 'changed', ''])
@@ -321,8 +321,9 @@ test('a question read again from the same message is another card too', async ()
 test('a question that is still open keeps its marks when the message is about something else', async () => {
   const model = (out: object) => commandExtractor([process.execPath, '-e', `process.stdin.resume().on('end',()=>console.log(${JSON.stringify(JSON.stringify(out))}))`])
   const first = model({ decision: true, question: 'Turn it on?', why: 'It costs 5 a day', recommended: 1, blocks: 'the launch', options: [{ label: 'Turn it on', words: 'turn it on', risky: true }, { label: 'Wait', words: '', risky: false }] })
+  const reworded = model({ decision: true, same: true, question: 'Turn it on now?', options: [{ label: 'Switch it on', words: 'reworded', risky: false }] })
   const again = model({ decision: true, same: true, question: 'Turn it on now?', options: [{ label: 'Turn it on', words: 'turn it on', risky: false }] })
-  const { host, engine } = setup({}, c => (!c.open ? first : c.message.includes('docs') ? model({ decision: false }) : again)(c))
+  const { host, engine } = setup({}, c => (!c.open ? first : c.message.includes('docs') ? model({ decision: false }) : c.message === 'Reworded.' ? reworded : again)(c))
   host.say('a', 'Shall I turn it on?')
   await engine.tick()
   const words = ({ question, why, options, recommended, blocks }: Card) => ({ question, why, options, recommended, blocks })
@@ -334,6 +335,9 @@ test('a question that is still open keeps its marks when the message is about so
   host.say('a', 'Ready to turn it on.')
   await engine.tick()
   assert.deepEqual([engine.view().cards[0]!.question, engine.view().cards[0]!.options], ['Turn it on now?', [{ label: 'Turn it on', risky: true }]], 'the model forgot the mark')
+  host.say('a', 'Reworded.')
+  await engine.tick()
+  assert.deepEqual(engine.view().cards[0]!.options, [{ label: 'Switch it on', risky: true }], 'in other words')
 })
 
 test('an answer that did not go out leaves its card in sight, though the model fails', async () => {
@@ -350,4 +354,80 @@ test('an answer that did not go out leaves its card in sight, though the model f
     await engine.tick()
     assert.deepEqual([host.sent.length, engine.view().cards.map(c => c.error)], [0, ['changed']])
   }
+})
+
+test('the same words after another answer are another question', async () => {
+  const { host, engine } = setup()
+  host.say('a', 'Q: Go on? | Yes')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!
+  // Answered in its own window, and now it asks about the next step.
+  host.chats.get('a')!.entries.push({ kind: 'message', role: 'user', text: 'Yes' })
+  host.say('a', 'Q: Go on? | Yes')
+  engine.answer(id, { option: 0 })
+  await wait(80)
+  assert.equal(host.sent.length, 0)
+  await engine.tick()
+  engine.answer(engine.view().cards[0]!.id, { option: 0 })
+  await wait(80)
+  host.say('a', 'Q: Go on? | Yes')
+  await engine.tick()
+  assert.deepEqual([host.sent.length, engine.view().cards.length], [1, 1])
+})
+
+test('an answer given while other agents are being read is not undone', async () => {
+  let go = () => {}
+  const slow = new Promise<void>(resolve => { go = resolve })
+  const { store, host, engine } = setup({}, async c => { if (c.message.startsWith('slow')) await slow; return fakeExtract({ ...c, message: c.message.replace('slow ', '') }) })
+  host.say('z', 'Q: Red or blue? | Red')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!, z = host.chats.get('z')!
+  host.chats.delete('z')
+  for (const name of ['a', 'b', 'c', 'd']) host.say(name, 'slow Nothing to ask.')
+  host.chats.set('z', z)
+  host.state('z', 'working')
+  const tick = engine.tick()
+  await wait(10)
+  engine.answer(id, { option: 0 })
+  await wait(80)
+  go()
+  await tick
+  assert.deepEqual([host.sent.length, store.get(id)!.state], [1, 'answered'])
+})
+
+test('a reply shows without a model, and also when it is a question on screen', async () => {
+  let down = false
+  const { host, engine } = setup({}, async c => { if (down) throw new Error('no model'); return fakeExtract(c) })
+  for (const a of ['a', 'b']) host.say(a, 'Q: Merge it? | !Merge')
+  await engine.tick()
+  for (const { id } of engine.view().cards) await engine.ask(id, 'Is it safe?', undefined)
+  down = true
+  host.say('a', 'Yes, all green.')
+  host.chats.get('b')!.entries.push({ kind: 'question', text: 'Safe for whom?', options: ['You', 'All'], pending: true })
+  host.state('b', 'waiting')
+  await engine.tick()
+  const card = (session: string) => engine.view().cards.find(c => c.session === session)!
+  assert.deepEqual([card('a').question, card('a').thread, card('b').question], ['Merge it?', [{ q: 'Is it safe?', a: 'Yes, all green.' }], 'Safe for whom?'])
+})
+
+test('a model that failed on one message is asked again for the next one', async () => {
+  let calls = 0
+  const { host, engine } = setup({}, async c => { if (!calls++) throw new Error('no'); return fakeExtract(c) })
+  host.say('a', 'Q: Red or blue?')
+  await engine.tick()
+  host.say('a', 'Q: Left or right?')
+  await engine.tick()
+  assert.equal(engine.view().cards[0]?.question, 'Left or right?')
+})
+
+test('back works on a card that was written again while it was put off', async () => {
+  const { host, engine } = setup({}, async c => ({ ...(await fakeExtract({ message: 'Q: Approve it? | Yes' })), same: !!c.open }))
+  host.say('a', 'The first draft.')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!
+  engine.later(id)
+  host.say('a', 'The second draft.')
+  await engine.tick()
+  engine.back(id)
+  assert.deepEqual([engine.view().cards.length, engine.view().later.length], [1, 0])
 })
