@@ -24,6 +24,8 @@ export interface Entry {
   options?: string[]
   /** All it asks, when it is more than one question, takes several options or takes no other words. */
   steps?: Asked[]
+  /** It asks to be let do something. Words instead of a yes are a no. */
+  permission?: boolean
   /** Those of `options` that need the whole push, besides the ones their words give away. */
   risky?: string[]
 }

@@ -10,7 +10,7 @@ import type { Place } from '../src/source.ts'
 import { closes, setup, wait } from './helpers.ts'
 
 test('finished workspaces share the last card, and close after the undo window', async () => {
-  const { host, engine } = setup()
+  const { host, engine, store } = setup()
   const closed = closes(host)
   host.say('b', 'All done.')
   host.say('a', 'All done.')
@@ -34,6 +34,7 @@ test('finished workspaces share the last card, and close after the undo window',
   assert.deepEqual(engine.view().cards.map(c => c.question), ['Red or blue?'])
   assert.deepEqual(engine.view().done.map(c => c.answer).sort(), ['Close a', 'Close b'])
   assert.throws(() => engine.undo(cards[1]!.id), Conflict)
+  assert.deepEqual(store.acts(0, Infinity).map(a => [a.kind, a.type, a.answer, a.source]), [['accept', 'finished', 'Close all 2', 'orca']], 'one push is one decision')
 })
 
 test('a push for a list that changed closes nothing', async () => {
