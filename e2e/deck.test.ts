@@ -382,7 +382,7 @@ test('a closed box keeps its words, also the ones of an agent that did not start
 })
 
 test('held down it opens listening, proposes the repo that was named and creates nothing', voice, async () => {
-  const started = creates(world.host, REPOS)
+  const started = creates(world.host, ['api', 'web', '.web-shop']) // a hidden one is proposed too
   hearing = 400
   await open(COLOUR)
   const box = (await plus().boundingBox())!
@@ -396,7 +396,7 @@ test('held down it opens listening, proposes the repo that was named and creates
   // Stopped in the middle of the phrase: its words are not lost.
   await page.getByRole('button', { name: 'Dictate' }).click()
   await page.locator('.ear[aria-pressed=false]').waitFor()
-  await page.getByRole('button', { name: 'Repo: web-shop' }).waitFor()
+  await page.getByRole('button', { name: 'Repo: .web-shop' }).waitFor()
   assert.match(await task().inputValue(), /^In web shop, undo the blue button/)
   await shot('create-voice')
   assert.equal(world.engine.launches.view().length, 0)
