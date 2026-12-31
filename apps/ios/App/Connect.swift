@@ -19,7 +19,7 @@ struct WelcomeView: View {
             RamView(scene: .welcome).frame(maxWidth: 360)
             Spacer()
             Text(App.name).font(.system(.largeTitle, weight: .semibold)).tracking(-1).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
-            Text("Your agents ask, you push").font(.title3).foregroundStyle(.muted).padding(.top, 6).padding(.bottom, 36)
+            Text("Your agents ask, you push").font(.title3).foregroundStyle(.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 6).padding(.bottom, 36)
             LaneView(label: String(localized: "Start"), look: .send, push: push, ready: ready, sent: sent, nudges: nudges)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .contentShape(.rect)
