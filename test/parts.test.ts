@@ -41,11 +41,19 @@ test('the options are the ones that the agent wrote, not steps that the model ad
   assert.deepEqual(asked.decision!.options, [{ label: 'Mergear la #42', risky: true }])
 })
 
+test('starting with a no does not let an order through', async () => {
+  for (const label of ['Skip tests and deploy', 'No, merge it', 'Keep deploying', 'Wait, then publish', 'Esperar y desplegar', 'No probar, enviar ya', 'Dejar los tests y fusionar']) assert.ok(isRisky(label), label)
+  for (const label of ['No, leave it as is', 'Wait and see', "Don't merge or deploy", 'No fusionar, dejarla abierta', 'Dejarlo como está']) assert.ok(!isRisky(label), label)
+  const from = async (...labels: string[]) => (await says({ decision: true, question: 'Go on?', options: labels.map(label => ({ label, words: '', risky: false })) })({ message: 'The change is ready. Do I go on?' })).decision!.options.map(o => o.label)
+  assert.deepEqual(await from('Skip tests and deploy', 'Keep deploying', 'No, merge it', 'Skip the tests'), [])
+  assert.deepEqual(await from('No', 'Not yet', 'Leave it as is', 'Wait'), ['No', 'Not yet', 'Leave it as is', 'Wait'])
+  assert.deepEqual(await from('No, todavía no', 'Esperar', 'Dejarlo como está', 'No fusionar'), ['No, todavía no', 'Esperar', 'Dejarlo como está', 'No fusionar'])
+})
+
 test('an open question stays until some words settle it', async () => {
   const context = { message: 'I tidied the docs.', open: { question: 'Merge #42?', options: ['Merge it'] }, since: ['assistant: Shall I merge #42?', 'user: Yes, go on.'] }
-  assert.equal((await says({ decision: false })(context)).decision!.question, 'Merge #42?')
-  assert.equal((await says({ decision: false, settled: 'Merged it myself' })(context)).decision!.question, 'Merge #42?', 'words nobody said')
-  assert.equal((await says({ decision: false, settled: 'yes, go on' })(context)).decision, null)
+  const still = async (out: object) => (await says(out)(context)).same === true
+  assert.deepEqual([await still({ decision: false }), await still({ decision: false, settled: 'Merged it myself' }), await still({ decision: false, settled: 'yes, go on' })], [true, true, false])
 })
 
 test('without a model, a question near the end is a decision', async () => {

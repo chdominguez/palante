@@ -130,6 +130,8 @@ export class Engine {
       this.#retryAt.delete(agent.id)
     } catch (error) {
       this.#retryAt.set(agent.id, Date.now() + 300_000)
+      const current = card && this.#store.get(card.id)
+      if (current?.state === 'open' && current.busy) this.#store.save({ ...current, busy: false })
       console.error('reading an agent:', (error as Error).message)
     }
   }
@@ -159,7 +161,7 @@ export class Engine {
       return
     }
 
-    const { decision, same, reply }: Extraction = picker
+    const { decision: found, same, reply }: Extraction = picker
       ? { decision: toDecision({ question: picker.text, options: picker.options?.map(label => ({ label })) }), reply: '' }
       : await this.#extract({
         message, asked,
@@ -168,6 +170,10 @@ export class Engine {
         since: card && entries.slice(Math.max(0, entries.findLastIndex(e => e.kind === 'message' && hash(e.text ?? '') === (card.origin ?? card.hash))), at).filter(e => e.kind === 'message' && e.text).map(e => `${e.role}: ${e.text!.slice(-4000)}`),
         // A question that left the screen was answered there.
         open: card && !card.picker && !card.pending ? { question: card.question, options: card.options.map(o => o.label) } : undefined,
+      }).catch(error => {
+        // There is something newer, and nobody to read it: better the old question, which still cannot approve it, than none.
+        if (card?.state === 'open' && this.#store.get(card.id)?.state === 'open') this.#store.save({ ...this.#store.get(card.id)!, busy: false, error: 'changed' })
+        throw error
       })
 
     // The owner may have acted while the model was thinking.
@@ -175,25 +181,27 @@ export class Engine {
     if (current && (current.state !== card.state || current.thread.length !== card.thread.length)) return
     this.#store.write(`seen:${agent.id}`, { at: agent.updatedAt, hash: key })
 
-    if (card && asked) {
-      const thread = card.thread.with(-1, { q: asked, a: reply || message.slice(0, 220) })
-      this.#store.save({ ...card, ...decision, thread, hash: key, text: message, state: 'open', busy: false, laterUntil: 0, error: '', ...(decision && { origin: same ? card.origin ?? card.hash : key }) })
-    } else if (decision) {
-      const kept = same || card?.question === decision.question
-      // Another card, though it asks the same: an answer to the old one, from a screen that has not heard yet, must not count for this message.
-      const renewed = card && card.hash !== key
+    // With no words for it, a decision that is still open keeps its own, marks and all.
+    const own = current && (same || asked)
+      ? { question: current.question, why: current.why, options: current.options, recommended: current.recommended, blocks: current.blocks, pr: current.pr } : null
+    // A mark that an option had is not lost because the model forgets it the second time.
+    if (found && own) for (const o of found.options) o.risky ||= own.options.some(old => old.risky && old.label === o.label)
+    const decision = found ?? own
+    if (decision) {
+      const kept = same || asked || current?.question === decision.question
       this.#store.save({
-        ...(card ?? this.#blank()), ...(renewed && { id: randomUUID(), answer: '', choice: undefined }),
-        ...decision, origin: same && card ? card.origin ?? card.hash : key,
-        ...(kept ? {} : { thread: [], laterUntil: 0, error: card?.error === 'changed' ? 'changed' as const : '' as const, since: agent.updatedAt }),
+        ...(current ?? this.#blank()),
+        // Always another card: an answer to the old one, from a screen that has not heard yet, must not count for this one.
+        id: randomUUID(), state: 'open', answer: '', choice: undefined,
+        ...decision, origin: current && (same || !found) ? current.origin ?? current.hash : key,
+        ...(kept ? {} : { thread: [], laterUntil: 0, error: current?.error === 'changed' ? 'changed' as const : '' as const, since: agent.updatedAt }),
+        ...(current && asked ? { thread: current.thread.with(-1, { q: asked, a: reply || message.slice(0, 220) }), laterUntil: 0, error: '' as const } : {}),
         source, session: agent.id, hash: key, text: message || picker?.text || '', busy: false,
         picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined,
         title: place?.name || agent.title, repo: place?.repo || agent.repo, branch: place?.branch ?? '', path: place?.path ?? '',
       })
-      if (renewed) this.#store.save({ ...card, state: 'gone' })
-    } else if (card) {
-      this.#store.save({ ...card, state: 'gone' })
     }
+    if (current) this.#store.save({ ...current, state: 'gone' })
   }
 
   #blank(): Card {
@@ -287,6 +295,7 @@ export class Engine {
         if (!same) {
           // The agent has said something else since: an old yes must not approve a new question.
           this.#store.forget(`seen:${card.session}`)
+          this.#retryAt.delete(card.session)
           // It stays out of sight until the next tick writes the new one.
           this.#store.save({ ...card, state: 'open', error: 'changed', busy: true })
           return
