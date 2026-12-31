@@ -8,15 +8,18 @@
 #   MAC_DIR     work folder there (default Builds/deck-ios)
 #   MAC_LOCK    folder that marks the Mac as busy, if others build on it too (default Builds/.deck-lock)
 #   MAC_SIM     simulator to test in (default iPhone-17), like iPad-Pro-11-inch-M5-12GB
+#   REPO_URL    what the steps to connect tell people to clone (default: origin)
 #   XCODEGEN    path of XcodeGen there (default xcodegen)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/palante/mac.conf
 # What the environment says wins over the file.
-if [ -f "$conf" ]; then while IFS='=' read -r key value; do [[ $key =~ ^(MAC_[A-Z]+|XCODEGEN)$ ]] && [ -z "${!key:-}" ] && export "$key=$value"; done < "$conf"; fi
+if [ -f "$conf" ]; then while IFS='=' read -r key value; do [[ $key =~ ^(MAC_[A-Z]+|REPO_URL|XCODEGEN)$ ]] && [ -z "${!key:-}" ] && export "$key=$value"; done < "$conf"; fi
 : "${MAC_HOST:?set MAC_HOST to the SSH name of a Mac, in the environment or in $conf}"
 DIR=${MAC_DIR:-Builds/deck-ios} LOCK=${MAC_LOCK:-Builds/.deck-lock} GEN=${XCODEGEN:-xcodegen} SIM=${MAC_SIM:-iPhone-17}
 what=${1:?test, demo or ipa}; shift
+# As people clone it: over https, and never with the token an address may carry.
+REPO_URL=${REPO_URL:-$(git remote get-url origin 2>/dev/null | sed -E 's#^(ssh://)?git@([^:/]+)[:/]#https://\2/#; s#//[^/@]*@#//#; s#\.git$##' || true)}
 
 short=0.0.0 build=1 version=dev
 if [ "$what" = ipa ]; then
@@ -54,10 +57,10 @@ fi
 
 code=0
 there=yes
-ssh "${tunnel[@]}" "$MAC_HOST" caffeinate -i bash -s -- "$DIR" "$GEN" "$what" "$short" "$build" "$version" "$SIM" "$@" <<'REMOTE' &
+ssh "${tunnel[@]}" "$MAC_HOST" caffeinate -i bash -s -- "$DIR" "$GEN" "$what" "$short" "$build" "$version" "$SIM" "$REPO_URL" "$@" <<'REMOTE' &
 set -euo pipefail
 ps -o pgid= $$ | tr -d ' ' > "$HOME/$1/group"
-dir=$1 gen=$2 what=$3 short=$4 build=$5 version=$6 sim=$7; shift 7
+dir=$1 gen=$2 what=$3 short=$4 build=$5 version=$6 sim=$7 repo=$8; shift 8
 cd "$HOME/$dir/apps/ios"
 # Nothing big stays behind: a used simulator alone takes 6 GB.
 trap 'rm -rf build/dd' EXIT
@@ -66,13 +69,13 @@ rm -rf build/out && mkdir -p build/out
 fail() { { grep -E '(error|warning): |^error:' "$1" | grep -v 'appintentsmetadata' | sort -u | head -40 || true; } >&2; tail -5 "$1" >&2; exit 1; }
 if [ "$what" = ipa ]; then
   xcodebuild build -project Deck.xcodeproj -scheme Deck -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/dd \
-    CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$short" CURRENT_PROJECT_VERSION="$build" APP_VERSION="$version" > build/out/build.log 2>&1 || fail build/out/build.log
+    CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$short" CURRENT_PROJECT_VERSION="$build" APP_VERSION="$version" REPO_URL="$repo" > build/out/build.log 2>&1 || fail build/out/build.log
   mkdir build/out/Payload && cp -R build/dd/Build/Products/Release-iphoneos/Deck.app build/out/Payload/
   cd build/out && zip -qry Deck.ipa Payload && rm -rf Payload
   exit
 fi
 xcodebuild build-for-testing -project Deck.xcodeproj -scheme Deck -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
-  ARCHS=arm64 CODE_SIGN_IDENTITY=- > build/out/build.log 2>&1 || fail build/out/build.log
+  ARCHS=arm64 CODE_SIGN_IDENTITY=- REPO_URL="$repo" > build/out/build.log 2>&1 || fail build/out/build.log
 runtime=$(xcrun simctl list runtimes | sed -n 's/.*\(com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*\).*/\1/p' | tail -1)
 udid=$(xcrun simctl list devices available | sed -n "s/^ *deck-tests-$sim (\([0-9A-F-]*\)).*/\1/p" | head -1)
 [ -n "$udid" ] || udid=$(xcrun simctl create "deck-tests-$sim" "com.apple.CoreSimulator.SimDeviceType.$sim" "$runtime")

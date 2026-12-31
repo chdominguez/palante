@@ -49,7 +49,7 @@ function clients(path: string, raw: unknown): Record<string, Client> {
 
 /** Without `secrets` there is no sign-in either, for commands that serve nothing: only the service can read them. */
 export function loadConfig(path = configPath(), secrets = true): Config {
-  if (!existsSync(path)) throw new Error(`No config at ${path}. Copy config.example.json there.`)
+  if (!existsSync(path)) throw new Error(`No config at ${path}. Run: node setup.js`)
   const raw = JSON.parse(readFileSync(path, 'utf8'))
   if (typeof raw.origin !== 'string' || new URL(raw.origin).origin !== raw.origin) {
     throw new Error(`${path}: "origin" must be the address you open, like https://box.example.ts.net:8490`)

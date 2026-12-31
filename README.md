@@ -14,16 +14,19 @@ Free, open source and self-hosted. Runs on Node with no runtime dependencies and
 
 ## Install
 
-You need Node 24, [Orca](https://github.com/stablyai/orca) running your agents, [Tailscale](https://tailscale.com) with HTTPS on, and optionally the GitHub CLI for pull requests. To use it without Tailscale, see [Sign-in](#sign-in).
+You need Node 24 or later, [Orca](https://github.com/stablyai/orca) running your agents, [Tailscale](https://tailscale.com) with HTTPS on, and optionally the GitHub CLI for pull requests. To use it without Tailscale, see [Sign-in](#sign-in).
+
+In a terminal of Orca:
 
 ```bash
-git clone <this repository> palante && cd palante
-mkdir -p ~/.config/palante && cp config.example.json ~/.config/palante/config.json   # then edit it
-node src/cli.ts start
-tailscale serve --bg --https 8490 http://127.0.0.1:4180
+git clone <this repository> palante; node palante/setup.js
 ```
 
-Open the `origin` address on your phone and add it to the home screen. `start` runs it in the background and `status` says whether it is up; to keep it running for good, see [`deploy/palante.service`](deploy/palante.service).
+It writes the [config](#config) from what Tailscale knows, starts the server, gives it an address that only your Tailscale reaches, and adds the [panel](#orca-plugin) to Orca after asking you. Press **Connect a phone** there and scan the code with the app, or open the address on your phone and add it to the home screen. Running it again only does what is missing.
+
+`node src/cli.ts start` runs the server in the background and `status` says whether it is up; to keep it running for good, see [`deploy/palante.service`](deploy/palante.service).
+
+To do it by hand, copy `config.example.json` to `~/.config/palante/config.json`, edit it, and run `start` and `tailscale serve --bg --https 8490 http://127.0.0.1:4180`.
 
 ## Connect a phone
 
@@ -44,11 +47,13 @@ The phone still has to reach the server: with Tailscale, it needs Tailscale on. 
 - **On the same machine**, it runs the command of the clone it is in, and starts the server if it is down. Orca does not pass `PALANTE_CONFIG` or the `XDG_` folders on, so the config and the state have to be in their usual places. With [Sign-in](#sign-in), the server only starts from its service.
 - **On another one**, the panel asks for the address of the deck. It works behind Tailscale, which tells the server who asks, and not with Sign-in.
 
-In Orca, open Settings › Plugins › Add plugin › From a folder, choose `apps/orca` and enable it. To load it from its clone instead, which the first way needs: `orca plugin dev load apps/orca`.
+[The setup](#install) adds it from its clone, which the first way needs, like `orca plugin dev load apps/orca`. For the second, open Settings › Plugins › Add plugin › From a folder in Orca, choose `apps/orca` and enable it.
 
 ## iPhone and iPad
 
 [`apps/ios`](apps/ios) is a native app for iOS 26 or later: the same cards and rules, with a tutorial you learn by doing, haptics, VoiceOver actions for every gesture, and the number of open cards on its icon. It connects with the [QR code or its address](#connect-a-phone). The address of the deck alone is enough behind Tailscale, or with [Sign-in](#sign-in). New cards arrive as notifications when iOS lets the app look for them in the background, which it decides by itself. There is no push service.
+
+The steps to connect show the address of the repository the build came from: `scripts/mac.sh` takes it from `origin`, and `REPO_URL` sets another.
 
 Build it on a Mac with Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apps/ios && xcodegen generate`, open `Deck.xcodeproj`, choose your team and run. The name is in [`name.xcconfig`](name.xcconfig) and the bundle identifier in [`App.xcconfig`](apps/ios/App.xcconfig); your own values go in `Local.xcconfig`, which git ignores.
 
