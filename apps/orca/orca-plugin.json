@@ -4,12 +4,12 @@
   "name": "Palante",
   "version": "0.1.0",
   "description": "Connect your phone to answer your agents with a swipe.",
-  "engines": { "orca": ">=1.4.246" },
+  "engines": { "orca": ">=1.4.274" },
   "execution": "trusted-worker",
   "pluginApi": 1,
   "main": "worker.mjs",
   "contributes": {
-    "panels": [{ "id": "phones", "title": "Palante", "icon": "layers", "entry": "panel.html" }],
+    "panels": [{ "id": "phones", "title": "Palante", "icon": { "path": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01" }, "entry": "panel.html" }],
     "settings": [{ "key": "address", "title": "Palante address", "type": "string", "default": "", "placeholder": "https://" }]
   },
   "capabilities": [{ "kind": "settings:own" }]

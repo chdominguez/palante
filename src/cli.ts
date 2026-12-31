@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { mkdirSync, openSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { databasePath, inboxToken, loadConfig, type Config } from './config.ts'
+import { configPath, databasePath, inboxToken, loadConfig, type Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
@@ -11,11 +11,13 @@ import { NAME } from './name.ts'
 import { Orca } from './orca.ts'
 import { path, print, qr } from './qr.ts'
 import { createApp } from './server.ts'
+import { configure, panel, publish } from './setup.ts'
 import { SignIn } from './signin.ts'
 import { Store } from './store.ts'
 import { httpTranscriber } from './voice.ts'
 
-const HELP = `palante serve
+const HELP = `palante setup             from a new clone to a phone: settings, server, address and the panel in Orca
+palante serve
 palante start             the same, in the background
 palante status [--json]   whether it is running, and the phones that are connected
 palante pair [--json]     a QR code and an address that connect one phone
@@ -80,6 +82,16 @@ async function start() {
   throw new Error(readFileSync(log, 'utf8').trim().split('\n')[0] || `It did not start. See ${log}`)
 }
 
+/** Run again, it only does what is missing. */
+async function setup() {
+  if (!existsSync(configPath())) await configure(configPath())
+  await start()
+  await publish(loadConfig(undefined, false))
+  if (await panel()) return console.log('\nIn Orca, press "Connect a phone"')
+  console.log('Scan this with the app instead\n')
+  pair(false)
+}
+
 async function status(json: boolean) {
   const config = settings(), on = await running(config)
   if (json) return console.log(JSON.stringify({ running: on, origin: config.origin, devices: phones().list().map(({ id, name, since }) => ({ id, name, since })) }))
@@ -139,7 +151,8 @@ async function ask(args: string[]) {
 
 const [command, ...args] = process.argv.slice(2)
 try {
-  if (command === 'serve') serve()
+  if (command === 'setup') await setup()
+  else if (command === 'serve') serve()
   else if (command === 'ask') await ask(args)
   else if (command === 'start') await start()
   else if (command === 'status') await status(args.includes('--json'))
