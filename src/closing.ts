@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { lstat, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { clean, type Card } from './cards.ts'
 import { Conflict } from './launch.ts'
 import { run } from './run.ts'
@@ -6,20 +8,20 @@ import type { Agent, Place, Source } from './source.ts'
 import type { Store } from './store.ts'
 
 /** Why a workspace can go, or what would be lost with it. */
-export type Verdict = { gone: 'merged' | 'unchanged' } | { kept: 'dirty' | 'unpushed' | 'unmerged' | 'children' | 'unknown'; count: number }
+export type Verdict = { gone: 'merged' | 'unchanged' } | { kept: 'dirty' | 'ignored' | 'unpushed' | 'unmerged' | 'children' | 'unknown'; count: number }
 export type Inspect = (path: string, branch: string) => Promise<Verdict>
 
 const SAY = {
   en: {
     finished: (n: number) => `${n} finished`, close: (name: string) => `Close ${name}`, all: (n: number) => `Close all ${n}`, not: 'Not closed',
     merged: 'Branch merged', unchanged: 'No changes', failed: (why: string) => `Not closed: ${why}`, unknown: () => 'Could not be checked',
-    dirty: (n: number) => (n === 1 ? '1 unsaved change' : `${n} unsaved changes`), unpushed: (n: number) => (n === 1 ? '1 commit not pushed' : `${n} commits not pushed`),
+    dirty: (n: number) => (n === 1 ? '1 unsaved change' : `${n} unsaved changes`), ignored: (n: number) => (n === 1 ? '1 file git ignores' : `${n} files git ignores`), unpushed: (n: number) => (n === 1 ? '1 commit not pushed' : `${n} commits not pushed`),
     unmerged: (n: number) => (n === 1 ? '1 commit not merged' : `${n} commits not merged`), children: (n: number) => (n === 1 ? '1 workspace inside' : `${n} workspaces inside`),
   },
   es: {
     finished: (n: number) => (n === 1 ? '1 terminado' : `${n} terminados`), close: (name: string) => `Cerrar ${name}`, all: (n: number) => `Cerrar los ${n}`, not: 'Sin cerrar',
     merged: 'Rama fusionada', unchanged: 'Sin cambios', failed: (why: string) => `No se ha cerrado: ${why}`, unknown: () => 'No se ha podido comprobar',
-    dirty: (n: number) => (n === 1 ? '1 cambio sin guardar' : `${n} cambios sin guardar`), unpushed: (n: number) => (n === 1 ? '1 commit sin subir' : `${n} commits sin subir`),
+    dirty: (n: number) => (n === 1 ? '1 cambio sin guardar' : `${n} cambios sin guardar`), ignored: (n: number) => (n === 1 ? '1 archivo que git ignora' : `${n} archivos que git ignora`), unpushed: (n: number) => (n === 1 ? '1 commit sin subir' : `${n} commits sin subir`),
     unmerged: (n: number) => (n === 1 ? '1 commit sin fusionar' : `${n} commits sin fusionar`), children: (n: number) => (n === 1 ? '1 workspace dentro' : `${n} workspaces dentro`),
   },
 }
@@ -35,6 +37,26 @@ async function wasMerged(path: string, branch: string, head: string) {
   return yes
 }
 
+/** What tools write again by themselves. */
+const REMADE = ['node_modules', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.next', '.turbo', '.cache', '.wrangler', '.expo', 'dist', 'build', 'target', 'DerivedData', 'coverage',
+  '*.tsbuildinfo', '*.pyc', 'next-env.d.ts', '.DS_Store']
+
+/** How many ignored files would go with the workspace: the ones that no tool makes again and that the main one does not have too. */
+async function onlyHere(path: string, git: (...args: string[]) => Promise<string>) {
+  const files = (await git('ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', '.',
+    ...REMADE.flatMap(name => [`:(exclude,glob)**/${name}`, `:(exclude,glob)**/${name}/**`]))).split('\0').filter(Boolean)
+  const main = (await git('worktree', 'list', '--porcelain', '-z')).split('\0')[0]!.replace(/^worktree /, '')
+  let count = 0
+  for (const file of files) {
+    const mine = join(path, file), other = join(main, file)
+    const [a, b] = await Promise.all([mine, other].map(f => lstat(f).catch(() => undefined)))
+    // A link keeps nothing itself.
+    if (a?.isSymbolicLink()) continue
+    if (!a || !b?.isFile() || a.size !== b.size || !(await readFile(mine)).equals(await readFile(other))) count++
+  }
+  return count
+}
+
 /** What git knows about a workspace. It only reads, and what it cannot find out counts against closing. */
 export const inspect: Inspect = async (path, branch) => {
   const git = async (...args: string[]) => (await run(['git', '--no-optional-locks', '-C', path, ...args])).trim()
@@ -48,9 +70,13 @@ export const inspect: Inspect = async (path, branch) => {
     }
     if (!base) return { kept: 'unknown', count: 0 }
     if (await git('merge-base', '--is-ancestor', head, base).then(() => true, () => false)) {
-      return { gone: (await git('rev-list', '--first-parent', base)).split('\n').includes(head) ? 'unchanged' : 'merged' }
+      const count = await onlyHere(path, git)
+      return count ? { kept: 'ignored', count } : { gone: (await git('rev-list', '--first-parent', base)).split('\n').includes(head) ? 'unchanged' : 'merged' }
     }
-    if (await wasMerged(path, branch, head)) return { gone: 'merged' }
+    if (await wasMerged(path, branch, head)) {
+      const count = await onlyHere(path, git)
+      return count ? { kept: 'ignored', count } : { gone: 'merged' }
+    }
     const unpushed = Number(await git('rev-list', '--count', 'HEAD', '--not', '--remotes'))
     return unpushed ? { kept: 'unpushed', count: unpushed } : { kept: 'unmerged', count: Number(await git('rev-list', '--count', `${base}..HEAD`)) }
   } catch { return { kept: 'unknown', count: 0 } }

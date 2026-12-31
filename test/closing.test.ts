@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -148,6 +148,17 @@ test('git decides what would be lost', async () => {
     git(repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'topic')
     git(repo, 'push', '-q', 'origin', 'main')
     assert.deepEqual(await inspect(tree, 'topic'), { gone: 'merged' })
+    // Git says nothing of what it ignores, and it goes with the folder.
+    writeFileSync(join(repo, '.git/info/exclude'), 'local.json\nbackups/\nnode_modules\nlinked\n')
+    for (const at of [repo, tree]) writeFileSync(join(at, 'local.json'), 'same')
+    mkdirSync(join(tree, 'app/node_modules/x'), { recursive: true })
+    writeFileSync(join(tree, 'app/node_modules/x/index.js'), 'x')
+    symlinkSync(repo, join(tree, 'linked'))
+    assert.deepEqual(await inspect(tree, 'topic'), { gone: 'merged' })
+    writeFileSync(join(tree, 'local.json'), 'mine')
+    mkdirSync(join(tree, 'backups'))
+    for (const name of ['a', 'b']) writeFileSync(join(tree, 'backups', name), name)
+    assert.deepEqual(await inspect(tree, 'topic'), { kept: 'ignored', count: 3 })
     assert.deepEqual(await inspect(root, 'topic'), { kept: 'unknown', count: 0 })
   } finally { rmSync(root, { recursive: true }) }
 })
