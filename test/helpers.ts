@@ -1,6 +1,7 @@
 import type { Context, Extraction } from '../src/extract.ts'
 import { Engine, type EngineOptions } from '../src/engine.ts'
 import type { Agent, Entry, Place, Source } from '../src/source.ts'
+import { nameOf } from '../src/orca.ts'
 import { Store } from '../src/store.ts'
 
 /** A source in memory: chats are arrays, and sending appends the owner's message. */
@@ -33,6 +34,24 @@ export class FakeHost implements Source {
     chat.entries.push({ kind: 'message', role: 'user', text })
     chat.agent.state = 'working'
   }
+}
+
+/** Lets a source start agents, except the ones `refuse` has a reason for. */
+export function creates(host: FakeHost, repos: string[], refuse: (task: string) => Error | undefined = () => undefined, ms = 0) {
+  const started: string[][] = []
+  Object.assign(host, {
+    repos: async () => repos.map(name => ({ id: name, name })),
+    create: async (...args: string[]) => {
+      started.push(args)
+      await wait(ms)
+      const reason = refuse(args[1]!)
+      if (reason) throw reason
+      const id = nameOf(args[1]!)
+      host.say(id, 'On it.', 'working')
+      return id
+    },
+  })
+  return started
 }
 
 /** Reads "Q: question | *option | !risky option": enough to stand in for a model. */

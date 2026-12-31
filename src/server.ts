@@ -12,7 +12,7 @@ import { readPull, type Pull } from './pull.ts'
 import { path as draw, qr } from './qr.ts'
 import type { SignIn } from './signin.ts'
 import type { Store } from './store.ts'
-import { hear, type Transcriber } from './voice.ts'
+import { hear, repoIn, type Transcriber } from './voice.ts'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -69,7 +69,7 @@ const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(
 const publicCard = ({ hash, path, text, session, source, pending, choice, ...card }: Card) => ({ ...card, canAsk: !!session && !card.picker && !pending })
 
 const publicLaunch = ({ id, where, task, state, releaseAt, branch, error, unsure, resume, source, repo }: Launch) =>
-  ({ id, where, task, state, releaseAt, branch, error, repo: `${source}:${repo}`, canRetry: state === 'failed' && (!unsure || !!resume) })
+  ({ id, where, task, state, releaseAt, branch, error, repo: `${source}:${repo}`, unsure, canRetry: state === 'failed' && (!unsure || !!resume) })
 
 export interface Deps {
   config: Config; store: Store; engine: Engine; token: string; web: string
@@ -169,6 +169,11 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       const sound = await readBytes(req, 'audio/l16', 1 << 20)
       // While a phrase is still being said, only its words so far are wanted.
       if (req.url!.endsWith('?partial')) return { text: await transcribe(sound) }
+      // Words for a new agent: nothing in them is a command.
+      if (req.url!.endsWith('?task')) {
+        const text = await transcribe(sound)
+        return { text, repo: repoIn(text, await engine.launches.repos().then(r => r.repos, () => [])) }
+      }
       return hear(sound, transcribe, config.language, card?.options, card?.recommended)
     }
 

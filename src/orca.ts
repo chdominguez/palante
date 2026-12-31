@@ -3,10 +3,13 @@ import { run } from './run.ts'
 import { Unsure, type Agent, type Entry, type Place, type Repo, type Source } from './source.ts'
 
 class Refused extends Error {
+  reason: string
   resume?: string
   unsure: boolean
-  constructor(message: string, error?: any) {
-    super(message)
+  constructor(what: string, error?: any) {
+    const reason = error?.message ?? 'failed'
+    super(`${what}: ${reason}`)
+    this.reason = reason
     this.unsure = error?.data?.launchOutcome === 'unknown' || error?.code === 'agent_session_operation_unknown'
     this.resume = error?.data?.operationId
   }
@@ -28,7 +31,7 @@ export class Orca implements Source {
       throw error
     })
     const reply = JSON.parse(out)
-    if (!reply.ok) throw new Refused(`orca ${args[0]} ${args[1]}: ${reply.error?.message ?? 'failed'}`, reply.error)
+    if (!reply.ok) throw new Refused(`orca ${args[0]} ${args[1]}`, reply.error)
     return reply.result
   }
 
@@ -76,7 +79,8 @@ export class Orca implements Source {
       ], 300_000)
       launch = result
     } catch (error) {
-      if (error instanceof Refused && !error.unsure) throw error
+      // The owner reads this one.
+      if (error instanceof Refused && !error.unsure) throw new Error(error.reason)
       throw new Unsure((error as Error).message, (error as Refused).resume)
     }
     // The list names a chat by its session, not by the handle.

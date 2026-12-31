@@ -8,7 +8,7 @@ import playwright, { type Browser, type BrowserContext, type Page } from 'playwr
 import { createApp } from '../src/server.ts'
 import { SignIn } from '../src/signin.ts'
 import type { Pull } from '../src/pull.ts'
-import { setup } from '../test/helpers.ts'
+import { creates, setup } from '../test/helpers.ts'
 
 const name = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit'
 const SHOTS = process.env.SHOTS
@@ -284,6 +284,106 @@ test('auto voice starts again on the next visit and stops when it is switched of
   saying = 'blue'
   await page.waitForTimeout(3000)
   assert.equal(world.engine.view().cards.length, 1)
+})
+
+// New agents
+
+const plus = () => page.getByRole('button', { name: 'New agent' })
+const go = (name = 'Create') => page.getByRole('button', { name, exact: true })
+const task = () => page.getByRole('textbox', { name: 'Task' })
+/** The next look at the source finds the agent. */
+const runs = async () => {
+  while (!world.engine.launches.view().some(l => l.state === 'sent')) await page.waitForTimeout(100)
+  await world.engine.tick()
+  await page.getByText('is running').waitFor({ timeout: 9000 })
+}
+const REPOS = ['api', 'web', 'web-shop', 'an-extremely-long-repository-name-that-does-not-fit']
+
+test('a new agent: the task, its repo, undo with the words back, and the notice that it runs', async () => {
+  const started = creates(world.host, REPOS)
+  await open(COLOUR)
+  await plus().click()
+  await task().fill('Add a compact mode')
+  await go().click() // no repo was ever used, so it asks for one
+  await page.getByRole('searchbox').fill('websh')
+  await shot('create-repos')
+  await page.getByRole('button', { name: 'web-shop' }).click()
+  await shot('create')
+  await go().click()
+  await page.getByText('Creating').waitFor()
+  await shot('creating')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  assert.equal(await task().inputValue(), 'Add a compact mode')
+  await page.waitForTimeout(3300)
+  assert.equal(started.length, 0, 'undone means never started')
+  await go().click()
+  await runs()
+  await shot('created')
+  assert.deepEqual(started.map(s => s.slice(0, 2)), [['web-shop', 'Add a compact mode']])
+  await title('Red or blue?')
+  await plus().click()
+  assert.equal(await task().inputValue(), '')
+  await page.getByRole('button', { name: 'Repo: web-shop' }).waitFor()
+})
+
+test('an agent that does not start opens the box again with its words and the reason', async () => {
+  let gone = true
+  const started = creates(world.host, REPOS, () => (gone ? new Error('The base branch is gone') : undefined))
+  await open(COLOUR)
+  await plus().click()
+  await task().fill('Add a compact mode')
+  await go().click()
+  await page.getByRole('button', { name: 'api' }).click()
+  await go().click()
+  await page.getByText('Didn\'t start: The base branch is gone').waitFor({ timeout: 9000 })
+  assert.equal(await task().inputValue(), 'Add a compact mode')
+  await shot('create-failed')
+  gone = false
+  await go('Retry').click()
+  await runs()
+  assert.equal(started.length, 2)
+  assert.equal(world.engine.launches.view().length, 1)
+})
+
+test('a closed box keeps its words, also the ones of an agent that did not start', async () => {
+  creates(world.host, REPOS, () => new Error('No'))
+  await open(COLOUR)
+  await plus().click()
+  await task().fill('Half a thought')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await plus().click()
+  assert.equal(await task().inputValue(), 'Half a thought')
+  await go().click()
+  await page.getByRole('button', { name: 'api' }).click()
+  await go().click()
+  await go('Retry').waitFor({ timeout: 9000 })
+  await page.getByRole('button', { name: 'Close' }).click()
+  await plus().click()
+  assert.equal(await task().inputValue(), 'Half a thought')
+  assert.equal(world.engine.launches.view().length, 0)
+})
+
+test('held down it opens listening, proposes the repo that was named and creates nothing', voice, async () => {
+  const started = creates(world.host, REPOS)
+  await open(COLOUR)
+  const box = (await plus().boundingBox())!
+  saying = 'In web shop, undo the blue button'
+  await page.mouse.move(box.x + 20, box.y + 20)
+  await page.mouse.down()
+  await page.waitForTimeout(600)
+  await page.mouse.up()
+  await page.locator('.ear[aria-pressed=true]').waitFor()
+  await page.locator('.live', { hasText: 'web shop' }).waitFor()
+  await page.getByRole('button', { name: 'Repo: web-shop' }).waitFor()
+  await shot('create-voice')
+  await page.getByRole('button', { name: 'Dictate' }).click()
+  assert.match(await task().inputValue(), /^In web shop, undo the blue button/)
+  assert.equal(world.engine.launches.view().length, 0)
+  assert.equal(started.length, 0)
+  await page.getByRole('button', { name: 'Close' }).click()
+  await page.locator('.voice[aria-pressed=false]').waitFor()
+  assert.equal(world.engine.view().cards.length, 1, 'what is dictated for a new agent never answers a card')
 })
 
 test('without a session the page offers the accounts to sign in with', async () => {

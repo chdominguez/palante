@@ -17,10 +17,14 @@ export const offerDevice = () => call('devices', {})
 export const removeDevice = id => call(`devices/${id}/remove`, {})
 export const getDeck = () => call('deck')
 export const getDetail = id => call(`cards/${id}/detail`)
-/** Sends a phrase and gets back its words and what they ask of the card. */
-export async function transcribe(pcm, card = '', partial = false) {
-  const response = await fetch(`/api/hear/${card}${partial ? '?partial' : ''}`, { method: 'POST', body: pcm, headers: { 'content-type': 'audio/l16' } })
+/** Sends a phrase and gets back its words and what they ask of the card, or the repo they name when it is a `task`. */
+export async function transcribe(pcm, card = '', as = '') {
+  const response = await fetch(`/api/hear/${card}${as && `?${as}`}`, { method: 'POST', body: pcm, headers: { 'content-type': 'audio/l16' } })
   if (!response.ok) throw new ApiError(response.status, 'hear')
   return response.json()
 }
+export const getRepos = () => call('repos')
+export const launch = (repo, task) => call('launches', { repo, task })
+export const undoLaunch = id => call(`launches/${id}/undo`, {})
+export const retryLaunch = id => call(`launches/${id}/retry`, {})
 export const act = (id, action, body = {}) => call(`cards/${id}/${action}`, body)
