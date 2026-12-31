@@ -631,6 +631,17 @@
         }
       }
     },
+    "Paste this in a terminal": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pega esto en una terminal"
+          }
+        }
+      }
+    },
     "Paste this in a terminal of Orca": {
       "extractionState": "manual",
       "localizations": {
@@ -939,6 +950,17 @@
         }
       }
     },
+    "The code comes out there": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El código sale ahí"
+          }
+        }
+      }
+    },
     "The easy way: Tailscale on both": {
       "extractionState": "manual",
       "localizations": {
@@ -1059,24 +1081,24 @@
         }
       }
     },
-    "Your computer is not answering. Start %@ in Orca, and check that this phone is on its network": {
+    "Your computer is not answering. Start %@ there, and check that this phone is on its network": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El ordenador no contesta. Inicia %@ en Orca y comprueba que el móvil está en su red"
+            "value": "El ordenador no contesta. Inicia %@ en él y comprueba que el móvil está en su red"
           }
         }
       }
     },
-    "Your computer is not answering. Turn on Tailscale here, and %@ in Orca": {
+    "Your computer is not answering. Turn on Tailscale here, and %@ there": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El ordenador no contesta. Enciende Tailscale aquí y %@ en Orca"
+            "value": "El ordenador no contesta. Enciende Tailscale aquí y %@ allí"
           }
         }
       }

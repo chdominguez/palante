@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// What runs the agents on the computer. With more than one, the steps ask first.
+/// What runs the agents on the computer.
 enum Host: String, CaseIterable, Identifiable {
-    case orca = "Orca"
+    case orca = "Orca", t3 = "T3 Code"
     var id: Self { self }
 }
 
@@ -13,23 +13,24 @@ struct StepsView: View {
     @Environment(\.dynamicTypeSize) private var size
 
     /// The build knows where it was cloned from. Without that, whoever built it has the clone.
-    static let command: String = {
+    private var command: String {
         let repo = Bundle.main.object(forInfoDictionaryKey: "RepoURL") as? String ?? ""
-        return repo.isEmpty ? "node setup.js" : "git clone \(repo) palante; node palante/setup.js"
-    }()
+        return (repo.isEmpty ? "node setup.js" : "git clone \(repo) palante; node palante/setup.js") + (host == .t3 ? " t3" : "")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if Host.allCases.count > 1 {
-                Picker("Agents in", selection: $host) { ForEach(Host.allCases) { Text(verbatim: $0.rawValue) } }.pickerStyle(.segmented)
-            }
+            Picker("Agents in", selection: $host) { ForEach(Host.allCases) { Text(verbatim: $0.rawValue) } }.pickerStyle(.segmented)
             step(1, "This phone has to reach your computer") {
                 Link(destination: URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!) {
                     Text("The easy way: Tailscale on both").strong().foregroundStyle(.goText).multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(.rect)
                 }
             }
-            step(2, "Paste this in a terminal of Orca") { terminal.padding(.top, 10) }
-            step(3, "In Orca, press the phone") { OrcaPanel().padding(.top, 10) }
+            step(2, host == .orca ? "Paste this in a terminal of Orca" : "Paste this in a terminal") { terminal.padding(.top, 10) }
+            switch host {
+            case .orca: step(3, "In Orca, press the phone") { OrcaPanel().padding(.top, 10) }
+            case .t3: step(3, "The code comes out there") { EmptyView() }
+            }
         }
     }
 
@@ -49,13 +50,13 @@ struct StepsView: View {
 
     private var terminal: some View {
         VStack(spacing: 0) {
-            Text(verbatim: Self.command).font(.code(.footnote)).foregroundStyle(.body).textSelection(.enabled)
+            Text(verbatim: command).font(.code(.footnote)).foregroundStyle(.body).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(14).accessibilityIdentifier("command")
             Rectangle().fill(.line).frame(height: 1)
             let row = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
             row {
                 Button {
-                    UIPasteboard.general.string = Self.command
+                    UIPasteboard.general.string = command
                     copied = true
                     Haptics.done()
                     AccessibilityNotification.Announcement(String(localized: "Copied")).post()
@@ -63,7 +64,7 @@ struct StepsView: View {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc").modifier(Half())
                 }
                 .accessibilityIdentifier("copy")
-                ShareLink(item: Self.command) { Label("Share", systemImage: "square.and.arrow.up").modifier(Half()) }.accessibilityIdentifier("share")
+                ShareLink(item: command) { Label("Share", systemImage: "square.and.arrow.up").modifier(Half()) }.accessibilityIdentifier("share")
             }
             .buttonStyle(.plain)
         }

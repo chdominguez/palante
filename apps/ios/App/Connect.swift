@@ -215,8 +215,8 @@ struct ConnectView: View {
                 trouble = switch error as? Trouble {
                 case .offline: "Offline. Turn on Wi-Fi or mobile data"
                 case .unreachable: origin.host()?.hasSuffix(".ts.net") == true
-                    ? "Your computer is not answering. Turn on Tailscale here, and \(App.name) in Orca"
-                    : "Your computer is not answering. Start \(App.name) in Orca, and check that this phone is on its network"
+                    ? "Your computer is not answering. Turn on Tailscale here, and \(App.name) there"
+                    : "Your computer is not answering. Start \(App.name) there, and check that this phone is on its network"
                 case .forbidden: "Not allowed. Scan a QR code"
                 case .expired: "Code expired. Get a new one"
                 case .closed where code != nil: "Update the server"
