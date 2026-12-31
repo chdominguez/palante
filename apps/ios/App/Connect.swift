@@ -16,7 +16,7 @@ struct WelcomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            Image(.welcome).resizable().scaledToFit().frame(maxWidth: 360, maxHeight: 380).accessibilityHidden(true)
+            RamView(scene: .welcome).frame(maxWidth: 360)
             Spacer()
             Text(App.name).font(.system(.largeTitle, weight: .semibold)).tracking(-1).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
             Text("Your agents ask, you push").font(.title3).foregroundStyle(.muted).padding(.top, 6).padding(.bottom, 36)

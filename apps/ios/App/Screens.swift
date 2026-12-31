@@ -16,7 +16,7 @@ struct EndView: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Image(.allClear).resizable().scaledToFit().frame(maxWidth: 250, maxHeight: 210).frame(maxWidth: .infinity).accessibilityHidden(true)
+            RamView(scene: .clear).frame(maxWidth: 260).frame(maxWidth: .infinity)
             Text("All clear").font(.largeTitle).fontWeight(.semibold).tracking(-0.8).foregroundStyle(.text).padding(.top, 20)
                 .accessibilityAddTraits(.isHeader).accessibilityActions { Swipes(model: model) }.accessibilityIdentifier("all-clear")
             VStack(alignment: .leading, spacing: 4) {
@@ -54,7 +54,7 @@ struct TroubleView: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            Image(trouble == .offline ? .offline : .unreachable).resizable().scaledToFit().frame(maxWidth: 260, maxHeight: 220).accessibilityHidden(true)
+            RamView(scene: trouble == .offline ? .offline : .unreachable).frame(maxWidth: 300)
             Text(title).font(.title).fontWeight(.semibold).tracking(-0.4).foregroundStyle(.text).multilineTextAlignment(.center).padding(.top, 24)
                 .accessibilityAddTraits(.isHeader)
             if let server = model.service as? Server {
