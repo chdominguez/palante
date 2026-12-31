@@ -138,7 +138,11 @@ nonisolated struct Launch: Codable, Equatable, Identifiable, Sendable {
     /// It failed, and an agent may be running all the same.
     var unsure = false
     var canRetry = false
+    var program: String?
+    var model: String?
+    var effort: String?
 
+    var brain: Brain? { program.map { Brain(program: $0, model: model, effort: effort) } }
     var name: String { branch.split(separator: "/").last.map(String.init) ?? `where` }
 }
 nonisolated struct Repo: Codable, Equatable, Identifiable, Sendable { var id: String; var name: String }
@@ -147,7 +151,40 @@ nonisolated struct Repos: Codable, Equatable, Sendable {
     var recent: [String]
     /// Put away, and only found by their name. Not in the servers from before them.
     var hidden: [Repo]?
+    /// Folders of the server that are not in the list yet. Nil when it takes no new projects.
+    var folders: [Repo]?
     var all: [Repo] { repos + (hidden ?? []) }
+}
+/// Where a new project would go, or what is there already.
+nonisolated struct Found: Codable, Equatable, Sendable {
+    enum State: String, Codable, Sendable { case new, there, listed, taken, missing, invalid }
+    var state: State
+    var id: String?
+    var name: String
+}
+/// What a new agent runs in. Without a model it is the one that its program uses by itself.
+nonisolated struct Brain: Codable, Equatable, Sendable {
+    var program: String
+    var model: String?
+    var effort: String?
+}
+nonisolated struct Model: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var efforts: [String]
+    var old: Bool?
+}
+nonisolated struct Program: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    /// It reaches several providers, so its own model could be of any of them.
+    var needsModel: Bool?
+    var models: [Model]
+}
+nonisolated struct Programs: Codable, Equatable, Sendable {
+    var programs: [Program]
+    /// The last ones that were chosen, newest first.
+    var chosen: [Brain]
 }
 /// Words for a new agent, and the repo they name.
 nonisolated struct Dictated: Codable, Equatable, Sendable { var text: String; var repo: String? }

@@ -11,6 +11,7 @@ final class SampleDeck: DeckService {
     private(set) var log: [String] = []
     private var launches: [Launch] = []
     private var used: [String] = []
+    private var chosen: [Brain] = []
     var work = Now()
     /// Fails like a server that went away.
     var broken: Trouble?
@@ -96,12 +97,28 @@ final class SampleDeck: DeckService {
 
     func repos() async throws -> Repos {
         if let broken { throw broken }
-        return Repos(repos: ["api", "blog", "catalog", "infrastructure-and-deployment-scripts", "mobile", "sample", "web", "web-shop"].map { Repo(id: $0, name: $0) }, recent: used, hidden: [Repo(id: "old-shop", name: "old-shop")])
+        return Repos(repos: ["api", "blog", "catalog", "infrastructure-and-deployment-scripts", "mobile", "sample", "web", "web-shop"].map { Repo(id: $0, name: $0) }, recent: used, hidden: [Repo(id: "old-shop", name: "old-shop")], folders: [Repo(id: "folder:/old-site", name: "old-site")])
     }
-    func launch(_ repo: String, task: String) async throws -> Launch {
+    func programs() async throws -> Programs {
+        if let broken { throw broken }
+        func models(_ names: [String], old: [String] = [], _ efforts: [String]) -> [Model] { names.map { Model(id: $0, name: $0, efforts: efforts) } + old.map { Model(id: $0, name: $0, efforts: efforts, old: true) } }
+        return Programs(programs: [
+            Program(id: "claude", name: "Claude", models: models(["Opus 5.6", "Fable 5.2", "Sonnet 5.6", "Haiku 5.5"], old: ["Opus 5.5", "Sonnet 5.5"], ["low", "medium", "high", "xhigh", "max"])),
+            Program(id: "codex", name: "Codex", models: models(["GPT-6 Luna"], old: ["GPT-5.6 Luna"], ["low", "high"])),
+            Program(id: "open/router", name: "OpenRouter", needsModel: true, models: models(["DeepSeek V4.1 Flash", "Kimi K3", "Qwen 4 Coder"], ["none", "high"])),
+        ], chosen: chosen)
+    }
+    func project(_ name: String) async throws -> Found {
+        if let broken { throw broken }
+        let slug = name.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+        return slug.isEmpty ? Found(state: .invalid, name: "") : slug == "old-site" ? Found(state: .there, id: "folder:/old-site", name: slug) : Found(state: .new, id: "new:\(slug)", name: slug)
+    }
+    func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch {
         if let broken { throw broken }
         used = [repo] + used.filter { $0 != repo }
-        launches.append(Launch(id: UUID().uuidString, where: repo, repo: repo, task: task))
+        if let brain { chosen = [brain] + chosen.filter { $0.program != brain.program || $0.model != brain.model } }
+        let name = repo.split { ":/".contains($0) }.last.map(String.init) ?? repo
+        launches.append(Launch(id: UUID().uuidString, where: name, repo: repo, task: task, program: brain?.program, model: brain?.model, effort: brain?.effort))
         return start(launches.count - 1)
     }
     func undoLaunch(_ id: String) async throws -> Launch {

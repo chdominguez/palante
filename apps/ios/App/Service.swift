@@ -28,7 +28,10 @@ protocol DeckService: AnyObject {
     func words(_ sound: Data, card: String?) async throws -> String
     func dictated(_ sound: Data) async throws -> Dictated
     func repos() async throws -> Repos
-    func launch(_ repo: String, task: String) async throws -> Launch
+    func programs() async throws -> Programs
+    /// What a name for a project, or the path of a folder, would give. Nothing is made yet.
+    func project(_ name: String) async throws -> Found
+    func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch
     func undoLaunch(_ id: String) async throws -> Launch
     func retryLaunch(_ id: String) async throws -> Launch
 }
@@ -105,7 +108,11 @@ final class Server: DeckService {
     // New agents
 
     func repos() async throws -> Repos { try await decode(send(request("api/repos", timeout: 45))) }
-    func launch(_ repo: String, task: String) async throws -> Launch { try await decode(post("api/launches", ["repo": repo, "task": task], timeout: 45)) }
+    func programs() async throws -> Programs { try await decode(send(request("api/programs", timeout: 45))) }
+    func project(_ name: String) async throws -> Found { try await decode(post("api/projects", ["name": name], timeout: 45)) }
+    func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch {
+        try await decode(post("api/launches", ["repo": repo, "task": task, "program": brain?.program, "model": brain?.model, "effort": brain?.effort].compactMapValues(\.self), timeout: 45))
+    }
     func undoLaunch(_ id: String) async throws -> Launch { try await decode(post("api/launches/\(id)/undo", [String: String]())) }
     func retryLaunch(_ id: String) async throws -> Launch { try await decode(post("api/launches/\(id)/retry", [String: String]())) }
 

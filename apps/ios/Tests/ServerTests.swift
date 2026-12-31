@@ -86,19 +86,28 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) var seen: [String] = []
         Stub.reply = { request, body in
             seen.append(request.url!.path())
-            if request.url!.path() == "/api/repos" { return (200, #"{"repos":[{"id":"orca:1","name":"web"}],"recent":["orca:1"],"hidden":[{"id":"orca:2","name":"old"}]}"#) }
+            if request.url!.path() == "/api/repos" { return (200, #"{"repos":[{"id":"orca:1","name":"web"}],"recent":["orca:1"],"hidden":[{"id":"orca:2","name":"old"}],"folders":[{"id":"folder:/a/b","name":"b"}]}"#) }
+            if request.url!.path() == "/api/programs" { return (200, #"{"programs":[{"id":"orca:claude","name":"Claude","models":[{"id":"opus","name":"Opus","efforts":["low"]},{"id":"o","name":"O","efforts":[],"old":true}]}],"chosen":[{"program":"orca:claude","model":"opus"}]}"#) }
+            if request.url!.path() == "/api/projects" {
+                #expect((try? JSONDecoder().decode([String: String].self, from: body)) == ["name": "Shop"])
+                return (200, #"{"state":"new","id":"new:shop","name":"shop"}"#)
+            }
             if request.url!.query() == "task" { return (200, #"{"text":"In web, fix it","repo":"orca:1"}"#) }
-            #expect(request.url!.path() != "/api/launches" || (try? JSONDecoder().decode([String: String].self, from: body)) == ["repo": "orca:1", "task": "Fix it"])
-            return (200, #"{"id":"l","where":"web","task":"Fix it","state":"failed","releaseAt":1798653733164,"branch":"","error":"No","repo":"orca:1","unsure":true,"canRetry":false}"#)
+            #expect(request.url!.path() != "/api/launches" || (try? JSONDecoder().decode([String: String].self, from: body)) == ["repo": "orca:1", "task": "Fix it", "program": "orca:claude", "model": "opus"])
+            return (200, #"{"id":"l","where":"web","task":"Fix it","state":"failed","releaseAt":1798653733164,"branch":"","error":"No","repo":"orca:1","unsure":true,"canRetry":false,"program":"orca:claude","model":"opus"}"#)
         }
         let repos = try await server.repos()
         #expect(repos.recent == ["orca:1"] && repos.all.map(\.id) == ["orca:1", "orca:2"])
         #expect(try await server.dictated(Data(count: 4)) == Dictated(text: "In web, fix it", repo: "orca:1"))
-        let launch = try await server.launch("orca:1", task: "Fix it")
-        #expect(launch.state == .failed && launch.unsure && launch.name == "web")
+        #expect(repos.folders == [Repo(id: "folder:/a/b", name: "b")])
+        let programs = try await server.programs(), brain = Brain(program: "orca:claude", model: "opus")
+        #expect(programs.chosen == [brain] && programs.programs[0].models.map(\.old) == [nil, true])
+        #expect(try await server.project("Shop") == Found(state: .new, id: "new:shop", name: "shop"))
+        let launch = try await server.launch("orca:1", task: "Fix it", brain: brain)
+        #expect(launch.state == .failed && launch.unsure && launch.name == "web" && launch.brain == brain)
         _ = try await server.undoLaunch("l")
         _ = try await server.retryLaunch("l")
-        #expect(seen == ["/api/repos", "/api/hear", "/api/launches", "/api/launches/l/undo", "/api/launches/l/retry"])
+        #expect(seen == ["/api/repos", "/api/hear", "/api/programs", "/api/projects", "/api/launches", "/api/launches/l/undo", "/api/launches/l/retry"])
     }
 
     @Test func answersCarryTheOriginTheServerAsksFor() async throws {

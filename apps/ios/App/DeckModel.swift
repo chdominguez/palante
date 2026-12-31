@@ -37,6 +37,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// The box of a new agent.
     var creating: NewAgent? { didSet { if creating == nil { oldValue?.closed() } } }
     private(set) var repos: Repos?
+    private(set) var programs: Programs?
     /// Another screen is over the deck.
     @ObservationIgnored var away = false
     @ObservationIgnored private var told: Set<String> = []
@@ -402,6 +403,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     func loadRepos() async -> Bool {
         do { repos = try await service.repos(); return true } catch { return false }
     }
+    /// Without them there is still the one that always starts.
+    func loadPrograms() async { if let new = try? await service.programs() { programs = new } }
     /// Says that a new agent is running, or opens the box again for one that is not.
     private func tell() {
         guard let launches = deck?.launches, !away, !busy, !holding, creating == nil, composer == nil, details == nil, !looking, confirming == nil, toast?.step == nil else { return }
@@ -529,6 +532,19 @@ enum Say {
         case .unreachable: String(localized: "Server not answering")
         case .forbidden, .signIn: String(localized: "Not allowed")
         default: String(localized: "Not sent")
+        }
+    }
+    static func effort(_ value: String) -> String {
+        switch value {
+        case "none": String(localized: "None")
+        case "minimal": String(localized: "Minimal")
+        case "low": String(localized: "Low")
+        case "medium": String(localized: "Medium")
+        case "high": String(localized: "High")
+        case "xhigh": String(localized: "Very high")
+        case "max": String(localized: "Maximum")
+        case "thinking": String(localized: "Thinking")
+        default: value
         }
     }
 }
