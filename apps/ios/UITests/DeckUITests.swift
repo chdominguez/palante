@@ -270,9 +270,10 @@ import XCTest
             let scan = app.buttons["scan"], panel = any("panel")
             XCTAssert(scan.waitForExistence(timeout: 8) && scan.isHittable, name)
             shot("steps-\(name)")
-            // The button never covers the last step for good.
-            for _ in 0..<6 where !panel.exists || panel.frame.maxY > scan.frame.minY { app.swipeUp() }
-            XCTAssertLessThanOrEqual(panel.frame.maxY, scan.frame.minY, name)
+            // What holds the button starts 12 points above it. It never covers the last step, and only the largest text has to scroll.
+            let clear = { panel.exists && panel.frame.maxY <= scan.frame.minY - 12 }
+            if name == "largest" { for _ in 0..<6 where !clear() { app.swipeUp() } }
+            XCTAssert(clear(), name)
             shot("steps-\(name)-end")
         }
         open(["-fresh", "-taught", "YES", "-camera", "YES"])
