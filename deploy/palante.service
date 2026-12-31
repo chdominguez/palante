@@ -9,7 +9,7 @@ After=network-online.target
 ExecStart=/usr/bin/env node %h/palante/src/cli.ts serve
 # The agents' CLI, gh and node must be on this path.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-Restart=on-failure
+Restart=always
 RestartSec=3
 UMask=0077
 NoNewPrivileges=yes
