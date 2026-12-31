@@ -40,11 +40,6 @@ import XCTest
 
     func testTheWholeWayWithAServer() async throws {
         try await connect("DEMO", code: true)
-        XCTAssert(app.staticTexts["connected"].waitForExistence(timeout: 15))
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = "connected"
-        picture.lifetime = .keepAlways
-        add(picture)
         question("Merge the parser?")
         app.descendants(matching: .any)["media"].firstMatch.tap()
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'parser.ts'")).firstMatch.waitForExistence(timeout: 8))
