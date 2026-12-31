@@ -81,7 +81,8 @@ if [ "$what" = ipa ]; then
 fi
 xcodebuild build-for-testing -project Deck.xcodeproj -scheme Deck -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
   ARCHS=arm64 CODE_SIGN_IDENTITY=- REPO_URL="$repo" > build/out/build.log 2>&1 || fail build/out/build.log
-runtime=$(xcrun simctl list runtimes | sed -n 's/.*\(com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*\).*/\1/p' | tail -1)
+# Not the ones made for a single device, like iOS-27-2-iPhone19-4.
+runtime=$(xcrun simctl list runtimes | sed -n 's/.*\(com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*[0-9]\) *$/\1/p' | tail -1)
 udid=$(xcrun simctl list devices available | sed -n "s/^ *deck-tests-$sim (\([0-9A-F-]*\)).*/\1/p" | head -1)
 [ -n "$udid" ] || udid=$(xcrun simctl create "deck-tests-$sim" "com.apple.CoreSimulator.SimDeviceType.$sim" "$runtime")
 trap 'xcrun simctl shutdown "$udid" 2>/dev/null || true; xcrun simctl delete "$udid" || true; rm -rf build/dd' EXIT
