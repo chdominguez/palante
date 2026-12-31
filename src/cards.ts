@@ -1,6 +1,6 @@
 import type { Asked, Reply } from './source.ts'
 
-export interface Option { label: string; risky: boolean }
+export interface Option { label: string; risky: boolean; sub?: string }
 /** One of several questions that are answered together. */
 export interface Step { question: string; options: Option[]; several: boolean; fixed: boolean }
 export interface Exchange { q: string; a?: string }
@@ -57,6 +57,9 @@ export interface Card extends Decision {
   /** When a held answer goes out. */
   releaseAt: number
   error: '' | 'failed' | 'changed'
+  /** How many workspaces are finished, on their card, which takes no words of your own. And how many more could not be closed. */
+  finished?: number
+  kept?: number
   updatedAt: number
 }
 

@@ -13,7 +13,10 @@ enum Alerts {
 
     /// A card is new again when it comes back with a reply.
     static func key(_ card: Card) -> String { "\(card.id):\(card.thread.count)" }
-    static func fresh(_ cards: [Card], seen: Set<String>) -> [Card] { cards.filter { !seen.contains(key($0)) } }
+    static func fresh(_ cards: [Card], seen: Set<String>) -> [Card] {
+        // Finished work can wait until somebody looks.
+        cards.filter { !seen.contains(key($0)) && $0.finished == nil }
+    }
 
     static func ask() async -> Bool { (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false }
 

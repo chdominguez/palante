@@ -9,6 +9,7 @@ export class FakeHost implements Source {
   chats = new Map<string, { agent: Agent; entries: Entry[] }>()
   sent: { id: string; text: string }[] = []
   broken = false
+  place: Partial<Place> = {}
 
   say(id: string, text: string, state: Agent['state'] = 'done') {
     const chat = this.chats.get(id) ?? {
@@ -24,7 +25,7 @@ export class FakeHost implements Source {
     return [...this.chats.values()].map(c => ({ ...c.agent, said: c.entries.findLast(e => e.role === 'assistant')?.text }))
   }
   async places() {
-    return new Map<string, Place>([...this.chats.keys()].map(id => [`w-${id}`, { path: '/tmp', branch: `fix/${id}`, repo: 'sample', name: id, pr: 0 }]))
+    return new Map<string, Place>([...this.chats.keys()].map(id => [`w-${id}`, { path: '/tmp', branch: `fix/${id}`, repo: 'sample', name: id, pr: 0, agents: 1, ...this.place }]))
   }
   async read(id: string) { return [...this.chats.get(id)!.entries] }
   async send(id: string, text: string) {
@@ -76,6 +77,19 @@ export function creates(host: FakeHost, repos: string[], refuse: (task: string) 
   return started
 }
 
+/** Lets a source close workspaces, unless `refuse` has a reason. */
+export function closes(host: FakeHost, refuse = () => '') {
+  const closed: string[] = []
+  Object.assign(host, {
+    close: async (worktree: string) => {
+      if (refuse()) throw new Error(refuse())
+      closed.push(worktree)
+      host.chats.delete(worktree.slice(2))
+    },
+  })
+  return closed
+}
+
 /** Reads "Q: question | *option | !risky option" and "LEFT: thing | thing": enough to stand in for a model. */
 export async function fakeExtract({ message, asked }: Context): Promise<Extraction> {
   const [question, ...labels] = (message.match(/Q: (.*)/)?.[1] ?? '').split(' | ')
@@ -94,7 +108,7 @@ export function setup(options: Partial<EngineOptions> = {}, extract = fakeExtrac
   const store = new Store(':memory:')
   const host = new FakeHost()
   const make = () => new Engine(store, { orca: host }, extract, {
-    exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0, ...options,
+    exclude: [], maxAgeDays: 7, language: 'en', undoSeconds: 0.05, laterMinutes: 60, settleMs: 0, inspect: async () => ({ gone: 'merged' }), ...options,
   })
   return { store, host, engine: make(), make }
 }

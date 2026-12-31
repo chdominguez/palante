@@ -181,7 +181,7 @@ import SwiftUI
         // Aloud, only own words: a phrase cannot be told from a lane of another question.
         if now.steps != nil { return heard.do == .send ? () : model.write(heard.do == .clear ? "" : text, at: at) }
         if heard.do == .clear { model.draft = nil }
-        guard !card.picker else { return }
+        guard !card.picker, card.finished == nil || heard.do == .answer else { return }
         switch heard.do {
         case .send where !model.words.isEmpty: await model.push(.other)
         case .ask where card.canAsk: await model.ask(text)

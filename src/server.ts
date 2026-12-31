@@ -132,7 +132,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     return device ? { who: 'device', device: device.id } : { who: 'owner', login }
   }
 
-  const find = (id: string) => store.get(id) ?? (() => { throw new HttpError(404, 'No such card') })()
+  const find = (id: string) => engine.find(id) ?? (() => { throw new HttpError(404, 'No such card') })()
 
   async function api(req: IncomingMessage, path: string): Promise<unknown> {
     const [, , group, id = '', action = ''] = path.split('/')
@@ -149,7 +149,9 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
 
     if (route === 'POST questions') return { id: engine.post(await readBody(req)).id }
     if (route === 'GET questions/:id') {
-      const card = find(id)
+      // Only what programs post: finished workspaces are for the owner.
+      const card = store.get(id)
+      if (!card) throw new HttpError(404, 'No such card')
       if (card.session) throw new HttpError(404, 'No such card')
       return { state: card.state, answer: card.state === 'answered' ? card.answer : null }
     }

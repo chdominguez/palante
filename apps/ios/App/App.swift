@@ -58,6 +58,7 @@ struct RootView: View {
             deck.work = .sample(late: server == "late")
             return deck
         case "loose": return SampleDeck([.loose])
+        case "finished": return SampleDeck([.finished])
         case "offline", "unreachable":
             let deck = SampleDeck()
             deck.broken = server == "offline" ? .offline : .unreachable

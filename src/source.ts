@@ -8,7 +8,11 @@ export interface Agent {
   /** The last it said, when the list has it. */
   said?: string
 }
-export interface Place { path: string; branch: string; repo: string; name: string; pr: number }
+export interface Place {
+  path: string; branch: string; repo: string; name: string; pr: number
+  /** For `close`. How many agents it has, how many workspaces hang from it, and whether it has to stay whatever happens. */
+  agents?: number; children?: number; fixed?: boolean
+}
 export interface Entry {
   kind: string
   role?: string
@@ -49,4 +53,6 @@ export interface Source {
    * or with none when `agents` will never list it. `resume` comes from the `Unsure` of an earlier try.
    */
   create?(repo: string, task: string, resume?: string): Promise<string>
+  /** Closes a workspace. It must refuse rather than lose work. */
+  close?(worktree: string): Promise<void>
 }

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card, type Decision } from './cards.ts'
+import { Closings, isFinished, type Inspect } from './closing.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
 import type { Agent, Entry, Place, Reply, Source } from './source.ts'
@@ -13,6 +14,8 @@ export interface EngineOptions {
   laterMinutes: number
   /** A chat must be quiet this long before it is read: agents often start again at once. */
   settleMs?: number
+  /** Stands in for git in the tests. */
+  inspect?: Inspect
 }
 
 export { Conflict }
@@ -58,6 +61,7 @@ const stepsOf = ({ steps, text, options = [] }: Entry) =>
 export class Engine {
   error = ''
   launches: Launches
+  closings: Closings
   #store: Store
   #sources: Record<string, Source>
   #extract: Extractor
@@ -75,6 +79,7 @@ export class Engine {
     this.#extract = extract
     this.#options = options
     this.launches = new Launches(store, sources, options.undoSeconds)
+    this.closings = new Closings(store, sources, options)
     for (const card of store.live()) {
       if (card.state === 'held') this.#releaseLater(card)
       // The process died mid-send. The next tick reads the chat and finds out whether it arrived.
@@ -84,6 +89,7 @@ export class Engine {
 
   stop() {
     this.launches.stop()
+    this.closings.stop()
     for (const timer of this.#timers) clearTimeout(timer)
   }
 
@@ -91,10 +97,15 @@ export class Engine {
     const now = Date.now()
     const live = this.#store.live()
     const open = live.filter(c => c.state === 'open' && !c.busy)
+    open.sort(byUrgency)
+    // Always the last one.
+    const finished = this.closings.card()
+    if (finished) open.push(finished)
     return {
-      cards: open.filter(c => c.laterUntil <= now).sort(byUrgency),
+      cards: open.filter(c => c.laterUntil <= now),
       later: open.filter(c => c.laterUntil > now),
-      asked: live.filter(c => c.state === 'asked').length,
+      kept: this.closings.kept,
+      asked: live.filter(c => c.state === 'asked').length + this.closings.busy,
       done: this.#store.answeredSince(new Date().setHours(0, 0, 0, 0)).slice(0, 12),
       error: this.error,
     }
@@ -128,6 +139,7 @@ export class Engine {
     await Promise.all(Array.from({ length: 4 }, async () => {
       for (let agent; (agent = queue.shift());) await this.#follow(source, agent, places.get(agent.worktree), live.get(agent.id))
     }))
+    await this.closings.look(source, agents, places)
     const known = new Set(agents.map(a => a.id))
     for (const card of live.values()) {
       if (known.has(card.session)) continue
@@ -170,13 +182,13 @@ export class Engine {
       return
     }
     if (card?.state === 'held' || card?.state === 'sending') return
-    const seen = this.#store.read<{ at: number; hash: string }>(`seen:${agent.id}`)
+    const seen = this.#store.read<{ at: number; hash: string; outcome?: string }>(`seen:${agent.id}`)
     if (seen?.at === agent.updatedAt && !card?.busy && card?.state !== 'asked') return
     if (Date.now() - agent.updatedAt < (this.#options.settleMs ?? 8000)) return
     const retry = this.#retryAt.get(agent.id)
     if (retry && retry.until > Date.now() && retry.updatedAt === agent.updatedAt) return
     try {
-      await this.#readChat(source, agent, place, card, seen?.hash)
+      await this.#readChat(source, agent, place, card, seen)
       this.#retryAt.delete(agent.id)
     } catch (error) {
       this.#retryAt.set(agent.id, { until: Date.now() + 300_000, updatedAt: agent.updatedAt })
@@ -186,7 +198,7 @@ export class Engine {
     }
   }
 
-  async #readChat(source: string, agent: Agent, place: Place | undefined, listed: Card | undefined, seenHash: string | undefined) {
+  async #readChat(source: string, agent: Agent, place: Place | undefined, listed: Card | undefined, seen?: { hash: string; outcome?: string }) {
     const entries = await this.#sources[source]!.read(agent.id)
     const card = listed && this.#store.get(listed.id)
     if (card?.state !== listed?.state) return
@@ -207,13 +219,13 @@ export class Engine {
         if (Date.now() - card.updatedAt > 600_000) this.#store.save({ ...card, state: 'open', error: 'failed', thread: card.thread.slice(0, -1) })
         return
       }
-    } else if (sameTurn(key, seenHash)) {
-      this.#store.write(`seen:${agent.id}`, { at: agent.updatedAt, hash: key })
+    } else if (sameTurn(key, seen?.hash)) {
+      this.#store.write(`seen:${agent.id}`, { ...seen, at: agent.updatedAt, hash: key })
       if (card?.busy) this.#store.save({ ...card, busy: false })
       return
     }
 
-    const { decision: asks, same, reply, left }: Extraction = picker
+    const { decision: asks, same, reply, left, outcome }: Extraction = picker
       ? { decision: toDecision({ question: picker.text, options: picker.options?.map(label => ({ label })) }), reply: '' }
       : await this.#extract({
         message, asked,
@@ -234,7 +246,7 @@ export class Engine {
     // The owner may have acted while the model was thinking.
     const current = card && this.#store.get(card.id)
     if (current && (current.state !== card.state || current.thread.length !== card.thread.length)) return
-    this.#store.write(`seen:${agent.id}`, { at: agent.updatedAt, hash: key })
+    this.#store.write(`seen:${agent.id}`, { at: agent.updatedAt, hash: key, outcome })
 
     // With no words for it, a decision that is still open keeps its own, marks and all.
     const own = current && (same || asked)
@@ -291,6 +303,12 @@ export class Engine {
 
   // Owner
 
+  find(id: string): Card | undefined {
+    if (!isFinished(id)) return this.#store.get(id)
+    const card = this.closings.card()
+    return card?.id === id ? card : id === 'finished' ? { ...this.#blank(), text: this.closings.text() } : undefined
+  }
+
   #open(id: string): Card {
     const card = this.#store.get(id)
     if (card?.state !== 'open') throw new Conflict('This card is no longer open')
@@ -299,6 +317,7 @@ export class Engine {
 
   /** Answers with a lane or with free text. It goes out when the undo window closes. */
   answer(id: string, choice: { option?: unknown; text?: unknown; replies?: unknown }): Card {
+    if (isFinished(id)) return this.closings.answer(id, choice.option)
     const card = this.#open(id)
     if (card.picker) throw new Conflict('This question can only be answered on screen')
     if (card.steps) {
@@ -320,15 +339,18 @@ export class Engine {
   }
 
   undo(id: string): Card {
+    if (isFinished(id)) return this.closings.undo(id)
     const card = this.#store.get(id)
     if (card?.state !== 'held') throw new Conflict('Already sent')
     return this.#store.save({ ...card, state: 'open', answer: '', releaseAt: 0 })
   }
 
   later(id: string): Card {
-    return this.#store.save({ ...this.#open(id), laterUntil: Date.now() + this.#options.laterMinutes * 60_000 })
+    const until = Date.now() + this.#options.laterMinutes * 60_000
+    return isFinished(id) ? this.closings.later(id, until) : this.#store.save({ ...this.#open(id), laterUntil: until })
   }
   back(id: string): Card {
+    if (isFinished(id)) return this.closings.later(id, 0)
     const card = this.#store.get(id)
     // Written again while it was put off.
     const now = card?.state === 'gone' ? this.#store.live().find(c => c.session === card.session && c.state === 'open')?.id : undefined
@@ -399,6 +421,9 @@ export class Engine {
         throw error
       }
     }
+    // The owner wants nothing else from it, so its workspace may be offered for closing.
+    const seen = card.left?.length && card.choice === LEAVE && this.#store.read<object>(`seen:${card.session}`)
+    if (seen) this.#store.write(`seen:${card.session}`, { ...seen, outcome: 'finished' })
     this.#store.save({ ...card, state: 'answered', releaseAt: 0 })
   }
 }

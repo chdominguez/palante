@@ -23,6 +23,7 @@ struct EndView: View {
                 ForEach(model.deck?.later ?? []) { card in
                     Button { Task { await model.bring(card.id) } } label: { row("clock", card.question, card.title, .muted).contentShape(.rect) }.buttonStyle(.plain)
                 }
+                if let kept = model.deck?.kept, kept > 0 { KeptButton(count: kept) { model.openKept() } }
                 ForEach((model.deck?.done ?? []).prefix(5)) { row("checkmark", $0.answer, $0.title, .goText) }
             }
             .padding(.top, 16)

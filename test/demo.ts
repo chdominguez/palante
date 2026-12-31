@@ -6,7 +6,7 @@ import { Devices } from '../src/devices.ts'
 import { createApp } from '../src/server.ts'
 import { SignIn, type Provider } from '../src/signin.ts'
 import { httpTranscriber } from '../src/voice.ts'
-import { answersOnScreen, creates, EXPORT, setup } from './helpers.ts'
+import { answersOnScreen, closes, creates, EXPORT, setup } from './helpers.ts'
 
 /**
  * A deck with made-up agents, to try a client without touching a real one: npm run demo
@@ -15,7 +15,7 @@ import { answersOnScreen, creates, EXPORT, setup } from './helpers.ts'
  */
 const port = Number(process.env.PORT ?? 4190)
 const origin = process.env.ORIGIN ?? `http://localhost:${port}`
-const { store, host, engine } = setup({ undoSeconds: 5 })
+const { store, host, engine } = setup({ undoSeconds: 5, inspect: async (_, branch) => (branch.endsWith('invoices') ? { kept: 'unpushed', count: 1 } : { gone: branch.endsWith('questions') ? 'unchanged' : 'merged' }) })
 // A task with "fail" does not start.
 creates(host, ['api', 'blog', 'catalog', 'docs-site', 'infrastructure-and-deploy-scripts', 'mobile', 'notes', 'sample', 'web', 'web-shop', 'website-2024'],
   task => (task.includes('fail') ? new Error('The base branch is gone') : undefined), 2500)
@@ -76,5 +76,8 @@ host.say('docs', 'The first draft has no title yet.\n\nQ: What is the guide call
 answersOnScreen(host).ask('export', 'The table can be exported now. Three things are missing to finish it.', EXPORT)
 if (process.env.WORK !== 'none') for (const [id, said] of [['mail', 'The tests pass. Now I build the package for both systems.'], ['filters', 'Rendering the last scene.'], ['questions', 'Waiting for a machine.'], ['links', 'Two links were broken. I look for the rest.']] as const) host.say(id, said, 'working')
 host.say('search', 'The date filter works and the tests pass.\n\nI have not tried it on a tablet, and the guide still shows the old screen.\n\nLEFT: Try the date filter on a tablet | Update the guide with the new screen')
+// Finished workspaces, and one that would lose work.
+closes(host)
+for (const id of ['header', 'search-index', 'invoices', 'api-questions']) host.say(id, 'Merged and live. Nothing is left.')
 engine.tick()
 setInterval(() => engine.tick(), 1000)

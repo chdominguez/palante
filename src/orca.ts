@@ -65,6 +65,10 @@ export class Orca implements Source {
       repo: w.repo ?? '',
       name: w.displayName ?? '',
       pr: w.linkedPR?.number ?? 0,
+      agents: w.agents?.length ?? 0,
+      children: w.childWorktreeIds?.length ?? 0,
+      // The checkout of the repo itself, a plain folder, or the home of a bot.
+      fixed: w.workspaceKind !== 'git' || w.isMainWorktree !== false || !!w.defaultBranch || !!w.bot || !!w.botHome,
     }]))
   }
 
@@ -107,5 +111,10 @@ export class Orca implements Source {
     if (kind === 'structured' && prompt === 'not-delivered') await this.send(sessionId, task).catch(error => { throw new Unsure(error.message) })
     else if (prompt !== 'journaled' && prompt !== 'handed-to-terminal') throw new Unsure('orca worktree create: no word that the agent got the task')
     return kind === 'structured' ? sessionId as string : ''
+  }
+
+  /** Never forced: Orca refuses over anything that would be lost. The branch stays. */
+  async close(worktree: string) {
+    await this.#call(['worktree', 'rm', '--worktree', `id:${worktree}`], 120_000).catch(error => { throw error instanceof Refused ? new Error(error.reason) : error })
   }
 }
