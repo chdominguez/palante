@@ -1,4 +1,4 @@
-import { act, ApiError, getDeck, getDetail, getDevices, getNow, getRepos, getSaid, launch, offerDevice, removeDevice, retryLaunch, signOut, transcribe, undoLaunch } from './api.js'
+import { act, ApiError, findProject, getDeck, getDetail, getDevices, getNow, getPrograms, getRepos, getSaid, launch, offerDevice, removeDevice, retryLaunch, signOut, transcribe, undoLaunch } from './api.js'
 import { h, icon, prose, qr } from './dom.js'
 import { listen } from './ear.js'
 import { swipes } from './gestures.js'
@@ -420,20 +420,29 @@ let held = false   // the button was held down, which opens the box listening
   for (const end of ['pointerup', 'pointercancel', 'pointerleave']) newButton.addEventListener(end, () => clearTimeout(timer))
   newButton.addEventListener('contextmenu', e => e.preventDefault())
 }
-let repos          // { repos, hidden, recent }, from the last time they were asked for
+let repos          // { repos, hidden, recent, folders }, from the last time they were asked for
+let programs       // { programs, chosen }, the same
 
 /**
  * The task and its repo. What is written stays on this device until an agent has it. `failed` is one that did not
  * start: it is put away when the box closes, and its words stay.
  */
-function create({ task, repo, failed, listening } = {}) {
+const plain = text => text.normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+const choiceOf = ({ program, model, effort }) => ({ program, model, effort })
+
+function create({ task, was, failed, listening } = {}) {
   if (composer) return
   const kept = task === undefined ? '' : localStorage.task ?? ''
   const wasOn = !!mic
-  let chosen = repo, byHand = !!repo, sending = false
+  // A place that is not in the lists yet, and the model it had, come back with it.
+  let chosen = was?.repo, byHand = !!was, sending = false, extra = was && { id: was.repo, name: was.where }
+  let want = was?.program ? choiceOf(was) : undefined
   const input = h('textarea', { rows: 3, 'aria-label': t.task, placeholder: t.task, enterkeyhint: 'enter' }, task ?? localStorage.task ?? '')
   const live = h('p.live', { 'aria-hidden': 'true' })
   const place = h('button.repo', { type: 'button', onclick: () => pick() })
+  const brain = h('button.repo', { type: 'button', onclick: () => pickModel() })
+  const effort = h('select', { 'aria-label': t.effort, onchange: () => { want = { ...want, effort: effort.value || undefined }; drawFoot() } })
+  const strength = h('span'), force = h('label.repo.effort', {}, icon('gauge'), strength, icon('caret-down'), effort)
   const ear = h('button.ear', { type: 'button', 'aria-label': t.dictate, onclick: () => { input.blur(); if (!mic) return hark(); finish(); hush() } }, icon('microphone'))
   const go = h('button.go', { type: 'button', onclick: () => submit() })
   const box = h('.box')
@@ -442,13 +451,25 @@ function create({ task, repo, failed, listening } = {}) {
     const words = [kept, input.value.trim()].filter(Boolean).join('\n\n')
     words ? localStorage.task = words : localStorage.removeItem('task')
   }
-  const again = () => failed?.canRetry && input.value.trim() === failed.task && chosen === failed.repo
-  const known = () => [...repos?.repos ?? [], ...repos?.hidden ?? []].find(r => r.id === chosen)
-  const name = () => known()?.name ?? failed?.where
+  const again = () => failed?.canRetry && input.value.trim() === failed.task && chosen === failed.repo && JSON.stringify(want ?? {}) === JSON.stringify(choiceOf(failed))
+  const known = () => [...repos?.repos ?? [], ...repos?.hidden ?? [], ...repos?.folders ?? [], ...extra ? [extra] : []].find(r => r.id === chosen)
+  const name = () => known()?.name
+  const program = () => programs?.programs.find(p => p.id === want?.program)
+  const model = () => program()?.models.find(m => m.id === want?.model)
+  const strong = value => t.efforts[value] ?? value
   const drawFoot = () => {
-    place.replaceChildren(icon('git-branch'), h('span', {}, name() ?? t.repo), icon('caret-down'))
+    place.replaceChildren(icon(chosen?.startsWith('new:') ? 'folder-plus' : 'git-branch'), h('span', {}, name() ?? t.repo), icon('caret-down'))
     place.setAttribute('aria-label', [t.repo, name()].filter(Boolean).join(': '))
     go.textContent = again() ? t.retry : t.create
+    const efforts = model()?.efforts ?? []
+    brain.hidden = !program()
+    force.hidden = !efforts.length
+    if (!program()) return
+    brain.replaceChildren(icon('sparkle'), h('span', {}, model()?.name ?? program().name), icon('caret-down'))
+    brain.setAttribute('aria-label', `${t.model}: ${[program().name, model()?.name].filter(Boolean).join(', ')}`)
+    effort.replaceChildren(...['', ...efforts].map(value => h('option', { value }, value ? strong(value) : t.usual)))
+    effort.value = want.effort ?? ''
+    strength.textContent = want.effort ? strong(want.effort) : t.effort
   }
   const drawEar = () => {
     ear.setAttribute('aria-pressed', String(!!mic))
@@ -478,7 +499,7 @@ function create({ task, repo, failed, listening } = {}) {
         sending = go.disabled = false
         return !composer ? undefined : task ? pick() : input.focus()
       }
-      const made = again() ? await retryLaunch(failed.id) : await launch(chosen, task)
+      const made = again() ? await retryLaunch(failed.id) : await launch(chosen, task, want)
       if (failed && made.id !== failed.id) undoLaunch(failed.id).catch(() => {})
       kept ? localStorage.task = kept : localStorage.removeItem('task')
       leave()
@@ -495,33 +516,101 @@ function create({ task, repo, failed, listening } = {}) {
     box.replaceChildren(
       h('.head', {}, icon('plus'), h('span', {}, t.newAgent), h('button.x', { onclick: close, 'aria-label': t.close }, icon('x'))),
       ...(failed ? [h('.error', { role: 'alert' }, icon('warning'), h('span', {}, failed.unsure ? t.maybe : t.notStarted(failed.error)))] : []),
-      input, live, h('.foot', {}, place, deck.voice ? ear : '', go))
+      input, live, h('.foot.how', {}, brain, force), h('.foot', {}, place, deck.voice ? ear : '', go))
     drawFoot()
   }
   function pick() {
     const list = h('.repos')
     const search = h('input', { type: 'search', placeholder: t.search, 'aria-label': t.search, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' })
-    const plain = text => text.normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
-    const row = r => h('button', { type: 'button', 'aria-pressed': String(r.id === chosen), onclick: () => { chosen = r.id; byHand = true; write(); place.focus() } },
+    const row = r => h('button', { type: 'button', 'aria-pressed': String(r.id === chosen), onclick: () => settle(r) },
       h('span', {}, r.name), r.id === chosen && icon('check'))
     const fill = () => {
       if (!repos) return list.replaceChildren(h('p', {}, '…'))
-      const found = (plain(search.value) ? [...repos.repos, ...repos.hidden] : repos.repos).filter(r => plain(r.name).includes(plain(search.value)))
+      const like = list => list.filter(r => plain(r.name).includes(plain(search.value)))
+      const found = like(plain(search.value) ? [...repos.repos, ...repos.hidden] : repos.repos), folders = like(repos.folders ?? [])
       const recent = search.value ? [] : repos.recent.map(id => repos.repos.find(r => r.id === id))
       list.replaceChildren(
+        ...(repos.folders ? [h('button.fresh', { type: 'button', onclick: () => nameProject(search.value) }, icon('folder-plus'), h('span', {}, t.newProject))] : []),
         ...(recent.length ? [h('h2', {}, t.recent), ...recent.map(row), h('h2', {}, t.all)] : []),
-        ...found.map(row))
+        ...found.map(row),
+        ...(folders.length ? [h('h2', {}, t.folders), ...folders.map(row)] : []))
     }
     search.addEventListener('input', fill)
-    search.addEventListener('keydown', e => { if (e.key === 'Enter') list.querySelector('button')?.click() })
-    box.replaceChildren(
-      h('.head', {}, h('label.find', {}, icon('magnifying-glass'), search), h('button.x', { onclick: () => { write(); place.focus() }, 'aria-label': t.close }, icon('x'))),
-      list)
+    search.addEventListener('keydown', e => { if (e.key === 'Enter') (list.querySelector('button:not(.fresh)') ?? list.querySelector('button'))?.click() })
+    box.replaceChildren(finder(search, place), list)
     fill()
     if (!repos) load().then(() => { if (list.isConnected) fill() })
     // A finger wants the list, not the keyboard over it.
     if (!matchMedia('(pointer: coarse)').matches) search.focus()
   }
+  const finder = (search, from) =>
+    h('.head', {}, h('label.find', {}, icon('magnifying-glass'), search), h('button.x', { onclick: () => { write(); from.focus() }, 'aria-label': t.close }, icon('x')))
+  const settle = r => { chosen = r.id; extra = r; byHand = true; write(); place.focus() }
+
+  function nameProject(written) {
+    const input = h('input', { value: written, 'aria-label': t.nameOrPath, placeholder: t.nameOrPath, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'go' })
+    const said = h('p', { role: 'status' }), use = h('button.go', {}, t.goAhead)
+    let there
+    input.addEventListener('input', () => { there = undefined; said.textContent = ''; use.textContent = t.goAhead })
+    box.replaceChildren(h('.head', {}, icon('folder-plus'), h('span', {}, t.newProject), h('button.x', { onclick: () => pick(), 'aria-label': t.close }, icon('x'))),
+      h('form.project', { onsubmit: async e => {
+        e.preventDefault()
+        if (there) return settle(there)
+        if (!input.value.trim()) return input.focus()
+        use.disabled = true
+        const found = await findProject(input.value).catch(() => {})
+        use.disabled = false
+        if (!input.isConnected) return
+        if (found?.state === 'new') return settle(found)
+        if (!found) return said.textContent = t.offline
+        if (found.id) { there = found; use.textContent = t.use }
+        said.textContent = found.id ? t.there(found.name) : found.state === 'taken' ? t.taken(found.name) : t[found.state]
+      } }, h('.find', {}, input), said, use))
+    input.focus()
+  }
+
+  function pickModel() {
+    let at = program()
+    const list = h('.repos'), tabs = h('.tabs', { role: 'group' })
+    const search = h('input', { type: 'search', placeholder: t.search, 'aria-label': t.search, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' })
+    const row = (p, m, small) => {
+      const on = want.program === p.id && want.model === m?.id
+      return h('button', { type: 'button', 'aria-pressed': String(on), onclick: () => {
+        // With the effort that it had the last time.
+        want = { program: p.id, model: m?.id, effort: programs.chosen.find(c => c.program === p.id && c.model === m?.id)?.effort }
+        write()
+        brain.focus()
+      } }, h('span', {}, m?.name ?? t.usual, small && h('small', {}, p.name)), on && icon('check'))
+    }
+    const fill = () => {
+      const words = search.value.split(/\s+/).map(plain).filter(Boolean)
+      tabs.hidden = !!words.length
+      tabs.replaceChildren(...programs.programs.map(p => h('button', { type: 'button', 'aria-pressed': String(p === at), onclick: () => { at = p; fill(); list.scrollTop = 0; tabs.querySelector('[aria-pressed=true]').focus() } }, p.name)))
+      if (words.length) {
+        const found = programs.programs.flatMap(p => p.models.filter(m => words.every(w => plain(`${p.name} ${m.name}`).includes(w))).map(m => row(p, m, true)))
+        return list.replaceChildren(...(found.length ? found : [h('p', {}, t.none)]))
+      }
+      const now = at.models.filter(m => !m.old), old = at.models.filter(m => m.old)
+      const recent = programs.chosen.filter(c => c.program === at.id).map(c => at.models.find(m => m.id === c.model)).filter(Boolean).slice(0, 4)
+      list.replaceChildren(
+        ...(at.needsModel ? [] : [row(at)]),
+        ...(recent.length && at.models.length > 8 ? [h('h2', {}, t.recent), ...recent.map(m => row(at, m)), h('h2', {}, t.all)] : []),
+        ...now.map(m => row(at, m)),
+        ...(old.length ? [h('h2', {}, t.older), ...old.map(m => row(at, m))] : []))
+    }
+    search.addEventListener('input', fill)
+    search.addEventListener('keydown', e => { if (e.key === 'Enter') list.querySelector('button')?.click() })
+    box.replaceChildren(finder(search, brain), tabs, list)
+    fill()
+    tabs.querySelector('[aria-pressed=true]').scrollIntoView({ inline: 'center', block: 'nearest' })
+    if (!matchMedia('(pointer: coarse)').matches) search.focus()
+  }
+  // Without the lists there is still the one that always starts.
+  const loadPrograms = () => getPrograms().then(got => {
+    programs = got
+    if (!program()) want = got.chosen.find(c => got.programs.some(p => p.id === c.program)) ?? (got.programs[0] && { program: got.programs[0].id })
+    if (box.contains(place)) drawFoot()
+  }, () => {})
   const load = () => getRepos().then(got => {
     repos = got
     if (!known()) chosen = got.recent[0]
@@ -531,7 +620,7 @@ function create({ task, repo, failed, listening } = {}) {
 
   composer = h('.composer', { role: 'dialog', 'aria-modal': 'true', 'aria-label': t.newAgent }, box)
   composer.addEventListener('keydown', e => {
-    if (e.key === 'Escape') box.contains(input) ? close() : write()
+    if (e.key === 'Escape') box.contains(input) ? close() : (write(), input.focus())
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
   })
   input.addEventListener('input', () => { if (!failed) store(); drawFoot() })
@@ -549,18 +638,20 @@ function create({ task, repo, failed, listening } = {}) {
   }
   if (!failed && task !== undefined) store()
   chosen ??= repos?.recent[0]
+  want ??= programs?.chosen[0]
   write()
   drawEar()
   document.body.append(composer)
   if (listening) { ear.focus(); hark() } else input.focus()
   load()
+  loadPrograms()
 }
 
 async function undoCreate(id) {
   toast()
   try {
-    const { task, repo } = await undoLaunch(id)
-    create({ task, repo })
+    const was = await undoLaunch(id)
+    create({ task: was.task, was })
   } catch (error) { toast(error instanceof ApiError ? t.late : t.offline) }
   refresh()
 }
@@ -572,7 +663,7 @@ function drawLaunches() {
   const failed = deck.launches.find(l => l.state === 'failed' && !told.has(l.id + l.releaseAt))
   if (failed) {
     told.add(failed.id + failed.releaseAt)
-    return create({ task: failed.task, repo: failed.repo, failed })
+    return create({ task: failed.task, was: failed, failed })
   }
   const on = deck.launches.find(l => l.state === 'on' && !told.has(l.id))
   if (!on) return
