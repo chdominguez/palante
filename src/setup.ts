@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { promisify } from 'node:util'
@@ -22,16 +23,22 @@ async function tailscale() {
 /** The ports `tailscale serve` has in use. */
 const taken = async (command: string) => Object.keys(JSON.parse(await output(command, 'serve', 'status', '--json')).TCP ?? {}).map(Number)
 
+const free = (port: number) => new Promise<boolean>(resolve => {
+  const probe = createServer().on('error', () => resolve(false)).listen(port, '127.0.0.1', () => probe.close(() => resolve(true)))
+})
+
 /** Writes the config of a new install: the address of this computer in Tailscale, for whoever is signed in to it here. */
 export async function configure(path: string) {
   const { command, status } = await tailscale(), login = status.User?.[status.Self.UserID]?.LoginName
   // A computer with a tag belongs to nobody.
   if (!login?.includes('@')) throw new Error(`Tailscale does not say who you are here. Copy config.example.json to ${path} and edit it`)
   const { extractor } = JSON.parse(readFileSync(join(root, 'config.example.json'), 'utf8')), used = await taken(command)
-  let port = 8490
-  while (used.includes(port)) port++
+  let outside = 8490, port = 4180
+  while (used.includes(outside)) outside++
+  while (!await free(port)) port++
   const config = {
-    origin: `https://${status.Self.DNSName.replace(/\.$/, '')}:${port}`,
+    origin: `https://${status.Self.DNSName.replace(/\.$/, '')}:${outside}`,
+    port,
     logins: [login],
     language: Intl.DateTimeFormat().resolvedOptions().locale.startsWith('es') ? 'es' : 'en',
     orca: {},
