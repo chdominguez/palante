@@ -172,7 +172,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       // Words for a new agent: nothing in them is a command.
       if (req.url!.endsWith('?task')) {
         const text = await transcribe(sound)
-        return { text, repo: repoIn(text, await engine.launches.repos().then(r => r.repos, () => [])) }
+        return { text, repo: repoIn(text, await engine.launches.repos().then(r => [...r.repos, ...r.hidden], () => [])) }
       }
       return hear(sound, transcribe, config.language, card?.options, card?.recommended)
     }
