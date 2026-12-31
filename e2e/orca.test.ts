@@ -69,7 +69,7 @@ test('the panel of the Orca plugin starts the server and connects a phone', asyn
   assert.equal(at, origin)
   const reply = await fetch(`${origin}/api/pair`, { method: 'POST', body: JSON.stringify({ code, name: 'Test phone' }), headers: { 'content-type': 'application/json' } })
   assert.equal(reply.status, 200)
-  await page.getByRole('status').filter({ hasText: 'Phone connected' }).waitFor()
+  await page.getByRole('status').filter({ hasText: 'Connected' }).waitFor()
   await page.getByText('Test phone').waitFor()
   assert.equal(await page.locator('svg').count(), 0, 'a used code goes away')
   await shot('connected')
@@ -111,7 +111,7 @@ test('the panel reaches a server on another machine by its address', async t => 
   await page.getByRole('img', { name: 'QR code' }).waitFor()
   const code = (await page.locator('code').innerText()).split('/#pair=')[1]
   assert.equal((await fetch(`${origin}/api/pair`, { method: 'POST', body: JSON.stringify({ code, name: 'Test phone' }), headers: { 'content-type': 'application/json' } })).status, 200)
-  await page.getByRole('status').filter({ hasText: 'Phone connected' }).waitFor()
+  await page.getByRole('status').filter({ hasText: 'Connected' }).waitFor()
   await page.getByText('Test phone').waitFor()
   assert.deepEqual(errors, [])
 })
