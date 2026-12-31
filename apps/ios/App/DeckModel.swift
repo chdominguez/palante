@@ -13,9 +13,11 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         let mode: Mode
         let card: Card
         var option: Int?
+        let about: String
+        /// What its lane says.
+        var go = String(localized: "Send")
         var text = ""
         var sending = false
-        var about: String { option.map { card.options[$0].label } ?? card.question }
     }
 
     let service: any DeckService
@@ -66,6 +68,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     var teaching: Bool { gate != nil }
 
     var draft: Draft?
+    /// Cards with several questions, by id. A card left half way goes on where it was.
+    private(set) var halves = Half.saved { didSet { Half.saved = halves } }
     @ObservationIgnored private(set) lazy var voice = Voice(model: self)
     @ObservationIgnored private var read: [String: Detail] = [:]
     @ObservationIgnored private var toastTimer: Task<Void, Never>?
@@ -73,7 +77,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     init(_ service: any DeckService) { self.service = service }
 
     var next: Card? { beneath ?? deck?.cards.first { $0.id != shown?.id } }
-    var words: String { draft?.id == shown?.id ? draft?.text ?? "" : "" }
+    var words: String { shown.flatMap(half)?.choice.text ?? (draft?.id == shown?.id ? draft?.text ?? "" : "") }
     /// How far the card on screen has gone, 0 to 1.
     var progress: CGFloat { min(1, max(abs(offset.width) / size.width, abs(offset.height) / (size.height * 0.6))) }
 
@@ -94,7 +98,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         } catch let error as Trouble {
             trouble = error
             // Out: what was on screen is not for this phone any more.
-            if error == .signIn { deck = nil; shown = nil; details = nil; composer = nil; creating = nil; repos = nil; read = [:] }
+            if error == .signIn { deck = nil; shown = nil; details = nil; composer = nil; creating = nil; repos = nil; read = [:]; halves = [:] }
         } catch {}
     }
 
@@ -178,8 +182,11 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     /// A lane pushed all the way, or named aloud.
     func push(_ lane: LaneID) async {
-        guard let card = shown, !busy, !card.picker else { return }
+        guard let card = shown, !busy else { return }
+        if let half = half(card) { return await pick(lane, half, card) }
+        guard !card.picker else { return }
         switch lane {
+        case .next: return
         case .other:
             let text = words
             if text.isEmpty { return compose(.answer) }
@@ -192,6 +199,67 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             sent = lane
             await answer(card, .answer(option: i), card.options[i].label, move)
         }
+    }
+
+    // Several questions
+
+    /// As long as it still asks the same.
+    func half(_ card: Card) -> Half? {
+        guard let asks = card.steps, !asks.isEmpty else { return nil }
+        return halves[card.id].flatMap { $0.asks == asks ? $0 : nil } ?? Half(asks)
+    }
+    func place(_ card: Card) -> String { half(card).map { $0.place(card) } ?? card.id }
+    private func keep(_ half: Half, _ card: Card) {
+        // Those of cards that are gone.
+        if halves.count > 20, let deck { halves = halves.filter { id, _ in (deck.cards + deck.later).contains { $0.id == id } } }
+        withAnimation(calm ? nil : .smooth(duration: 0.2)) { halves[card.id] = half }
+    }
+
+    private func pick(_ lane: LaneID, _ now: Half, _ card: Card) async {
+        var half = now
+        switch lane {
+        case .option(let i):
+            guard half.ask.options.indices.contains(i) else { return }
+            if half.ask.several {
+                if half.choice.options.contains(i) { half.choice.options.removeAll { $0 == i } } else { half.choice.options.append(i) }
+                Haptics.nudge()
+                return keep(half, card)
+            }
+            half.choice = Choice(options: [i])
+        case .other:
+            guard !half.ask.fixed else { return }
+            if half.choice.text.isEmpty || half.ask.several { return compose(.answer) }
+        case .next:
+            guard half.ask.several, half.choice.count > 0 else { return }
+        }
+        keep(half, card)
+        if !half.last { return step(by: 1) }
+        sent = lane
+        await answer(card, .steps(half.choices), half.said, .answer)
+    }
+
+    func step(by: Int) {
+        guard let card = shown, !busy, var half = half(card), half.asks.indices.contains(half.at + by) else { return }
+        half.at += by
+        Haptics.nudge()
+        keep(half, card)
+        AccessibilityNotification.ScreenChanged().post()
+    }
+
+    /// Own words for a question, the one on screen or the one they were said for. Where only one answer goes, they take the place of the option.
+    func write(_ text: String, at: Int? = nil) {
+        guard let card = shown, var half = half(card) else { return }
+        let at = at ?? half.at
+        // Said for a question that has its answer already.
+        guard half.asks.indices.contains(at), !half.asks[at].fixed, at == half.at || half.asks[at].several else { return }
+        half.choices[at].text = text
+        if !half.asks[at].several, !text.isEmpty { half.choices[at].options = [] }
+        keep(half, card)
+    }
+
+    /// What the lane that goes on says.
+    func goOn(_ half: Half) -> String {
+        half.last ? String(localized: "Send") : half.choice.count > 0 && half.ask.several ? String(localized: "Go on with \(half.choice.count)") : String(localized: "Go on")
     }
 
     func later() async {
@@ -211,6 +279,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
 
     var canGoBack: Bool { taken.contains { $0.until > .now } }
+    /// A swipe down does something: it goes to the question before, or takes a step back.
+    var hasBefore: Bool { canGoBack || (shown.flatMap(half)?.at ?? 0) > 0 }
 
     /// Takes back one step, or the newest one that still can be. Repeat to go further back.
     func back(_ step: Step? = nil) async {
@@ -278,7 +348,9 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         // The tutorial has no step for your own words.
         guard mode == .ask || !teaching else { missed?(); return }
         guard allowed(mode == .ask ? .ask : .answer) else { return }
-        composer = Composer(mode: mode, card: card, option: option, text: mode == .answer ? words : prompt)
+        let half = half(card)
+        composer = Composer(mode: mode, card: card, option: option, about: option.flatMap(self.option)?.label ?? half?.ask.question ?? card.question, text: mode == .answer ? words : prompt)
+        if let half { composer?.go = half.ask.several ? String(localized: "Save") : goOn(half) }
     }
     /// What the tutorial writes for you.
     @ObservationIgnored var prompt = ""
@@ -286,6 +358,11 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     func submit() async {
         guard var now = composer, !now.sending else { return }
         let text = now.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let half = half(now.card) {
+            write(text)
+            composer = nil
+            return text.isEmpty || half.ask.several ? () : await push(.other)
+        }
         guard !text.isEmpty else { return Haptics.failed() }
         now.sending = true
         composer = now
@@ -359,6 +436,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         holding = true
         self.vertical = vertical
         self.lane = vertical ? nil : lane
+        // With nothing chosen there is no going on.
+        if lane == .next, shown.flatMap(half)?.choice.count == 0 { self.lane = nil }
         notch = 0
         Haptics.prepare()
     }
@@ -367,7 +446,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         guard holding else { return }
         if vertical {
             // With nothing to go back to, the card resists.
-            let give = by.height > 0 && !canGoBack ? by.height * 0.25 : by.height
+            let give = by.height > 0 && !hasBefore ? by.height * 0.25 : by.height
             offset = CGSize(width: 0, height: give)
             turn(ready: abs(give) > Reach.away, risky: false)
         } else if let lane {
@@ -395,7 +474,10 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             if !cancelled { missed?() }
             return rest()
         }
-        if vertical { Task { height < 0 ? await later() : await back() } }
+        if vertical, height > 0, let half = shown.flatMap(half), half.at > 0 {
+            rest()
+            step(by: -1)
+        } else if vertical { Task { height < 0 ? await later() : await back() } }
         else if let lane {
             rest()
             if push > 0 { Task { await self.push(lane) } } else { pull(lane) }
@@ -418,8 +500,18 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
 
     func isRisky(_ lane: LaneID) -> Bool {
-        guard case .option(let i) = lane, let card = shown, card.options.indices.contains(i) else { return false }
-        return card.options[i].risky
+        let half = shown.flatMap(half)
+        return switch lane {
+        case .other: false
+        // Marking one does nothing yet: what counts is the lane that goes on.
+        case .option(let i): half?.ask.several != true && option(i)?.risky == true
+        case .next: half.map { half in half.choice.options.contains { half.ask.options[$0].risky } } ?? false
+        }
+    }
+    /// One of those on screen.
+    func option(_ i: Int) -> Option? {
+        let all = shown.map { half($0)?.ask.options ?? $0.options } ?? []
+        return all.indices.contains(i) ? all[i] : nil
     }
 }
 

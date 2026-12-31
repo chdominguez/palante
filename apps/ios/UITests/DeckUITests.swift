@@ -100,6 +100,10 @@ import XCTest
         app.buttons["create"].tap() // no repo was ever used, so it asks for one
         XCTAssert(app.buttons["all-web-shop"].waitForExistence(timeout: 5))
         shot("new-repos")
+        XCTAssertFalse(app.buttons["all-old-shop"].exists)
+        app.searchFields.firstMatch.tap()
+        app.searchFields.firstMatch.typeText("shop")
+        XCTAssert(app.buttons["all-old-shop"].waitForExistence(timeout: 5)) // hidden, so only by its name
         app.buttons["all-web-shop"].tap()
         XCTAssert(app.buttons["create"].waitForExistence(timeout: 5))
         shot("new")
@@ -402,6 +406,54 @@ import XCTest
         shot("long")
         drag(lane("Wait"), 260, 0)
         XCTAssert(app.staticTexts["all-clear"].waitForExistence(timeout: 5))
+    }
+
+    func testSeveralQuestionsOneAtATime() {
+        open(["-fresh", "-taught", "YES", "-server", "steps"])
+        question("Which format do I export?")
+        shot("steps-one")
+        drag(lane("CSV"), 260, 0)
+        question("Which columns go in?")
+        shot("steps-none")
+        lane("Date").tap()
+        lane("Total").tap()
+        lane("other").tap()
+        let words = any("words")
+        XCTAssert(words.waitForExistence(timeout: 5))
+        words.typeText("The notes")
+        shot("steps-words")
+        drag(any("send"), 260, 0)
+        XCTAssert(any("words").waitForNonExistence(timeout: 5))
+        shot("steps-several")
+        app.buttons["previous"].tap()
+        question("Which format do I export?")
+        shot("steps-back")
+        drag(lane("CSV"), 260, 0)
+        question("Which columns go in?")
+        drag(lane("next"), 260, 0)
+        question("Where does the button go?")
+        shot("steps-last")
+        drag(lane("In the menu"), 260, 0)
+        question("Which colour for the button?")
+        app.buttons["undo"].tap()
+        question("Where does the button go?")
+        shot("steps-undone")
+    }
+
+    func testOptionsThatDoNotFitScroll() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            open(["-fresh", "-taught", "YES", "-server", "crowd", "-UIPreferredContentSizeCategoryName", size])
+            let last = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'lane-Bank number 7'")).firstMatch
+            XCTAssert(last.waitForExistence(timeout: 12))
+            shot("crowd-\(size)")
+            let first = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'lane-Bank number 1'")).firstMatch
+            for _ in 0..<14 where !last.isHittable { first.exists && first.isHittable ? first.swipeUp() : app.swipeUp() }
+            last.tap()
+            shot("crowd-end-\(size)")
+            drag(lane("next"), 260, 0)
+            question("Delete the old files?")
+            shot("crowd-risky-\(size)")
+        }
     }
 
     func testWithoutAServer() {

@@ -3,8 +3,9 @@ import SwiftUI
 /// One finger over the whole card. UIKit's recognizer tells a cancelled touch from a finished one, which SwiftUI's does not.
 struct CardPan: UIGestureRecognizerRepresentable {
     enum Phase { case began(vertical: Bool, at: CGPoint), moved(CGSize), ended(cancelled: Bool) }
-    /// The card scrolls, so up and down belong to the scroll.
+    /// Up and down belong to a scroll: always, or where the finger landed.
     var sideways = false
+    var scrolls: (CGPoint) -> Bool = { _ in false }
     /// A finger is on it, moving or not.
     var touched: (Bool) -> Void = { _ in }
     let handle: (Phase) -> Void
@@ -14,12 +15,12 @@ struct CardPan: UIGestureRecognizerRepresentable {
         let pan = Pan()
         pan.maximumNumberOfTouches = 1
         pan.delegate = context.coordinator
-        context.coordinator.sideways = sideways
+        context.coordinator.scrolls = { sideways || scrolls($0) }
         pan.touched = touched
         return pan
     }
     func updateUIGestureRecognizer(_ pan: Pan, context: Context) {
-        context.coordinator.sideways = sideways
+        context.coordinator.scrolls = { sideways || scrolls($0) }
         pan.touched = touched
     }
 
@@ -53,9 +54,9 @@ struct CardPan: UIGestureRecognizerRepresentable {
     }
 
     final class Judge: NSObject, UIGestureRecognizerDelegate {
-        var sideways = false
+        var scrolls: (CGPoint) -> Bool = { _ in false }
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard sideways, let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            guard let pan = recognizer as? Pan, scrolls(pan.start) else { return true }
             let speed = pan.velocity(in: pan.view)
             return abs(speed.x) > abs(speed.y)
         }

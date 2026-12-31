@@ -156,14 +156,14 @@ struct ComposerView: View {
                 .font(.title2).strong().foregroundStyle(.text).tint(.goText).lineLimit(3...7)
                 .focused($writing)
                 .accessibilityIdentifier("words")
-            LaneView(label: String(localized: "Send"), look: .send, push: push, ready: ready, sent: now.sending, nudges: nudges)
+            LaneView(label: now.go, look: .send, push: push, ready: ready, sent: now.sending, nudges: nudges)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .contentShape(.rect)
                 .onTapGesture { nudges += 1; Haptics.nudge() }
                 .pointed(model.teaching && push == 0 && !now.sending)
                 .gesture(CardPan(sideways: true, handle: pan))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Send").accessibilityAddTraits(.isButton)
+                .accessibilityLabel(now.go).accessibilityAddTraits(.isButton)
                 .accessibilityAction { Task { await model.submit() } }
                 .accessibilityIdentifier("send")
         }

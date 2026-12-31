@@ -86,12 +86,13 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) var seen: [String] = []
         Stub.reply = { request, body in
             seen.append(request.url!.path())
-            if request.url!.path() == "/api/repos" { return (200, #"{"repos":[{"id":"orca:1","name":"web"}],"recent":["orca:1"]}"#) }
+            if request.url!.path() == "/api/repos" { return (200, #"{"repos":[{"id":"orca:1","name":"web"}],"recent":["orca:1"],"hidden":[{"id":"orca:2","name":"old"}]}"#) }
             if request.url!.query() == "task" { return (200, #"{"text":"In web, fix it","repo":"orca:1"}"#) }
             #expect(request.url!.path() != "/api/launches" || (try? JSONDecoder().decode([String: String].self, from: body)) == ["repo": "orca:1", "task": "Fix it"])
             return (200, #"{"id":"l","where":"web","task":"Fix it","state":"failed","releaseAt":1798653733164,"branch":"","error":"No","repo":"orca:1","unsure":true,"canRetry":false}"#)
         }
-        #expect(try await server.repos().recent == ["orca:1"])
+        let repos = try await server.repos()
+        #expect(repos.recent == ["orca:1"] && repos.all.map(\.id) == ["orca:1", "orca:2"])
         #expect(try await server.dictated(Data(count: 4)) == Dictated(text: "In web, fix it", repo: "orca:1"))
         let launch = try await server.launch("orca:1", task: "Fix it")
         #expect(launch.state == .failed && launch.unsure && launch.name == "web")
@@ -107,6 +108,9 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         try await server.act("a", .reply("green"))
         try await server.act("a", .ask("why?", option: nil))
         try await server.act("a", .undo)
+        try await server.act("a", .steps([Choice(options: [1])]))
+        #expect(seen.last?.0 == "/api/cards/a/answer")
+        #expect(try JSONDecoder().decode([String: [Choice]].self, from: Data(seen.removeLast().2.utf8)) == ["replies": [Choice(options: [1])]])
         #expect(seen.map(\.0) == ["/api/cards/a/answer", "/api/cards/a/answer", "/api/cards/a/ask", "/api/cards/a/undo"])
         #expect(seen.allSatisfy { $0.1 == "https://deck.example.com:8490" })
         #expect(seen.map(\.2) == [#"{"option":2}"#, #"{"text":"green"}"#, #"{"text":"why?"}"#, "{}"])

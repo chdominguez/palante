@@ -16,7 +16,12 @@ export interface Entry {
   /** Set when `Source.answer` can answer that question, with the answers it takes. */
   id?: string
   options?: string[]
+  /** All it asks, when it is more than one question, takes several options or takes no other words. */
+  steps?: Asked[]
 }
+export interface Asked { question: string; options: string[]; /** Takes more than one option. */ several?: boolean; /** Takes only its options. */ fixed?: boolean }
+/** The answer to one question: which of its options, by their place, and own words. */
+export interface Reply { options: number[]; text?: string }
 
 /** Where a new agent can work. The id means something only to its source. One that was put away is only found by its name. */
 export interface Repo { id: string; name: string; hidden?: boolean }
@@ -33,8 +38,8 @@ export interface Source {
   places(): Promise<Map<string, Place>>
   read(agent: string): Promise<Entry[]>
   send(agent: string, text: string): Promise<void>
-  /** Answers a question on screen by its id. Leave it out when only the program's own window can. */
-  answer?(agent: string, question: string, answer: string): Promise<void>
+  /** Answers what is on screen by its id, with one reply for each question. Leave it out when only the program's own window can. */
+  answer?(agent: string, question: string, replies: Reply[]): Promise<void>
   /** With `create`, where it can start an agent. Leave both out when it cannot. */
   repos?(): Promise<Repo[]>
   /**

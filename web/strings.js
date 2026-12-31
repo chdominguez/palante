@@ -1,4 +1,5 @@
 const en = {
+  of: (n, all) => `${n} of ${all}`, earlier: 'Previous', chosen: 'Chosen', save: 'Save', goOn: n => (n ? `Go on with ${n}` : 'Go on'),
   other: 'Something else', later: 'Not now', back: 'Back', ask: 'Ask', send: 'Send', undo: 'Undo', close: 'Close',
   done: 'All clear', offline: 'Offline', agents: 'No agents', forbidden: 'Not allowed',
   failed: 'Not sent', changed: 'The agent said more', closed: 'No longer open',
@@ -11,6 +12,7 @@ const en = {
   minutes: n => `${n} min`, hours: (h, m) => (m ? `${h} h ${m} min` : `${h} h`), days: n => `${n} d`,
 }
 const es = {
+  of: (n, all) => `${n} de ${all}`, earlier: 'Atrás', chosen: 'Elegida', save: 'Guardar', goOn: n => (n ? `Seguir con ${n}` : 'Seguir'),
   other: 'Otra cosa', later: 'Ahora no', back: 'Volver', ask: 'Preguntar', send: 'Enviar', undo: 'Deshacer', close: 'Cerrar',
   done: 'Al día', offline: 'Sin conexión', agents: 'Sin agentes', forbidden: 'Sin permiso',
   failed: 'No enviado', changed: 'El agente ha dicho algo más', closed: 'Ya no está abierta',

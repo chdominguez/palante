@@ -60,6 +60,11 @@ final class SampleDeck: DeckService {
         switch action {
         case .answer(let option): held.append((all[i], all[i].options[option].label)); log.append("\(id) = \(all[i].options[option].label)")
         case .reply(let text): held.append((all[i], text)); log.append("\(id) = \(text)")
+        case .steps(let choices):
+            var half = Half(all[i].steps ?? [])
+            half.choices = choices
+            held.append((all[i], half.said))
+            log.append("\(id) = \(half.said)")
         case .undo:
             guard let last = held.lastIndex(where: { $0.card.id == id }) else { throw Trouble.closed }
             held.remove(at: last)
@@ -83,7 +88,7 @@ final class SampleDeck: DeckService {
 
     func repos() async throws -> Repos {
         if let broken { throw broken }
-        return Repos(repos: ["api", "blog", "catalog", "infrastructure-and-deployment-scripts", "mobile", "sample", "web", "web-shop"].map { Repo(id: $0, name: $0) }, recent: used)
+        return Repos(repos: ["api", "blog", "catalog", "infrastructure-and-deployment-scripts", "mobile", "sample", "web", "web-shop"].map { Repo(id: $0, name: $0) }, recent: used, hidden: [Repo(id: "old-shop", name: "old-shop")])
     }
     func launch(_ repo: String, task: String) async throws -> Launch {
         if let broken { throw broken }
@@ -127,6 +132,23 @@ final class SampleDeck: DeckService {
 
 #if DEBUG
 extension Card {
+    /// Several questions at once.
+    static let export = Card(
+        id: "export", title: "table", repo: "sample", branch: "export", question: "Which format do I export?", picker: true, canAsk: false,
+        steps: [
+            Ask(question: "Which format do I export?", options: [.init(label: "CSV"), .init(label: "Excel")]),
+            Ask(question: "Which columns go in?", options: [.init(label: "Date"), .init(label: "Customer"), .init(label: "Total")], several: true),
+            Ask(question: "Where does the button go?", options: [.init(label: "At the top"), .init(label: "In the menu")]),
+        ])
+    /// Options that do not fit.
+    static let crowd = Card(
+        id: "crowd", title: "Rewrite the payments importer so that it survives partial files", repo: "sample", branch: "import", question: "Which banks?", picker: true, canAsk: false,
+        steps: [
+            Ask(question: "Which of these banks does the importer have to go on reading after the change, even if some of their files arrive late?", options: (1...7).map {
+                .init(label: "Bank number \($0), which sends its files every night between two and four in the morning and closes the connection early")
+            }, several: true),
+            Ask(question: "Delete the old files?", options: [.init(label: "Delete them", risky: true), .init(label: "Keep them")], fixed: true),
+        ])
     /// The worst that fits in a card, for the pictures.
     static let long = Card(
         id: "merge", title: "Rewrite the payments importer so that it survives partial files", repo: "a-very-long-organisation-name", branch: "feature/importer-that-survives-partial-files-and-retries",

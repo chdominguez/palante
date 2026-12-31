@@ -28,7 +28,7 @@ struct DeckView: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.origin = $0.origin; spots.size = $0.size }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect)
-            .gesture(CardPan(sideways: model.shown.map { spots.scrolling.contains($0.id) } ?? spots.scrolling.contains("end"), touched: { spots.touched = $0 }, handle: pan))
+            .gesture(CardPan(scrolls: { spots.scrolls(model.shown.map(model.place), at: $0) }, touched: { spots.touched = $0 }, handle: pan))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { model.size = $0 }
             .ignoresSafeArea()
         }
@@ -59,8 +59,11 @@ struct DeckView: View {
 
     private var asking: String { model.confirming.map { "\(label($0))?" } ?? "" }
     private func label(_ lane: LaneID) -> String {
-        guard case .option(let i) = lane, let card = model.shown, card.options.indices.contains(i) else { return "" }
-        return card.options[i].label
+        switch lane {
+        case .option(let i): model.option(i)?.label ?? ""
+        case .next: model.shown.flatMap(model.half).map(model.goOn) ?? ""
+        case .other: ""
+        }
     }
 
     @ViewBuilder private func ending(_ insets: EdgeInsets) -> some View {
@@ -75,7 +78,7 @@ struct DeckView: View {
     private func pan(_ phase: CardPan.Phase) {
         switch phase {
         case .began(let vertical, let at):
-            let lane = spots.lane(of: model.shown?.id, at: at)
+            let lane = spots.lane(of: model.shown.map(model.place), at: at)
             width = lane?.1 ?? 0
             model.began(vertical: vertical, lane: lane?.0)
         case .moved(let by): model.moved(by, width: width)
@@ -114,7 +117,7 @@ private struct Sheet: ViewModifier {
     /// What letting go would do, in the room the card leaves.
     @ViewBuilder private var hint: some View {
         let y = model.offset.height
-        if y != 0, model.offset.width == 0, y < 0 || model.canGoBack {
+        if y != 0, model.offset.width == 0, y < 0 || model.hasBefore {
             Label(y < 0 ? "Not now" : "Back", systemImage: y < 0 ? "clock" : "arrow.uturn.backward")
                 .font(.body).strong()
                 .foregroundStyle(model.ready ? .ink : .text)
@@ -150,6 +153,7 @@ private struct TopBar: View {
                         }
                     }
                     .foregroundStyle(.text)
+                    .fixedSize() // the glass squeezes it and cuts the last number
                     .pill()
                     .animation(.snappy, value: deck.cards.count)
                     .accessibilityElement(children: .ignore)

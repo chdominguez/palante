@@ -8,7 +8,7 @@ import playwright, { type Browser, type BrowserContext, type Page } from 'playwr
 import { createApp } from '../src/server.ts'
 import { SignIn } from '../src/signin.ts'
 import type { Pull } from '../src/pull.ts'
-import { creates, setup } from '../test/helpers.ts'
+import { answersOnScreen, creates, EXPORT, setup } from '../test/helpers.ts'
 
 const name = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit'
 const SHOTS = process.env.SHOTS
@@ -188,6 +188,81 @@ test('your own words, typed', async () => {
   assert.equal(await sent(1), 'Answer to "Red or blue?": Green, like the logo')
   await page.waitForTimeout(3300)
   await shot('end')
+})
+
+test('several questions: one at a time, back keeps what was chosen, and they go together', async () => {
+  const { ask, got } = answersOnScreen(world.host)
+  ask('export', 'The table can be exported now.', EXPORT)
+  await world.engine.tick()
+  await open()
+  await title('Which format do I export?')
+  await shot('steps-1')
+  await drag('.lane', 330, 0)
+
+  await title('Which columns go in?')
+  const go = page.locator('.next .lane')
+  assert.ok(await go.isDisabled(), 'nothing is chosen yet')
+  await shot('steps-2-empty')
+  await page.getByRole('checkbox', { name: 'Total' }).click()
+  await page.getByRole('checkbox', { name: 'Date' }).click()
+  await page.getByRole('checkbox', { name: 'Customer' }).click()
+  await page.getByRole('checkbox', { name: 'Customer' }).click()
+  await page.locator('.lane[data-other]').click()
+  await page.getByRole('textbox').fill('And the VAT')
+  await drag('.composer .lane', 330, 0)
+  await page.getByText('Go on with 3').waitFor()
+  await shot('steps-2')
+
+  // Back and forth, and the page closed half way: everything is where it was.
+  await page.getByRole('button', { name: 'Previous' }).click()
+  await title('Which format do I export?')
+  assert.equal(await page.locator('.lane.chosen').textContent(), 'CSV')
+  await shot('steps-back')
+  await drag('.lane:has-text("Excel")', 330, 0)
+  await title('Which columns go in?')
+  await page.reload()
+  await title('Which columns go in?')
+  assert.deepEqual(await page.locator('.lane.chosen').allTextContents(), ['Date', 'Total'])
+  await page.getByText('And the VAT').waitFor()
+  await drag('.next .lane', 330, 0)
+
+  await title('Where does the button go?')
+  await page.locator('.lane[data-other]').click()
+  await page.getByRole('textbox').fill('Next to the title')
+  await shot('steps-3-other')
+  assert.equal(got.length, 0)
+  await drag('.composer .lane', 330, 0)
+  await title('All clear')
+  await page.getByText('Excel · Date, Total, And the VAT · Next to the title').first().waitFor()
+  await shot('steps-sent')
+
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await title('Where does the button go?')
+  await page.getByText('Next to the title').waitFor()
+  await page.waitForTimeout(3300)
+  assert.equal(got.length, 0, 'undone in time')
+  await drag('.lane', 330, 0)
+  await title('All clear')
+  for (let i = 0; i < 50 && !got.length; i++) await page.waitForTimeout(100)
+  assert.deepEqual(got, [[{ options: [1] }, { options: [0, 2], text: 'And the VAT' }, { options: [0] }]])
+})
+
+test('options that do not fit scroll, and none is cut', async () => {
+  const long = (n: number) => `Option ${n}: move every invoice of that customer to the new folder, keep the old links working and tell nobody until it is checked`
+  answersOnScreen(world.host).ask('folders', 'There are many ways.', [{ question: 'What do I do with the invoices that have no customer and no date?', options: [1, 2, 3, 4, 5, 6].map(long), several: true }])
+  await world.engine.tick()
+  await open()
+  await title('What do I do')
+  const last = page.getByRole('checkbox', { name: 'Option 6' })
+  assert.ok(await page.locator('.choices').evaluate(el => el.scrollHeight > el.clientHeight + 50))
+  await shot('steps-long')
+  await last.scrollIntoViewIfNeeded()
+  await last.click()
+  assert.ok(await last.isChecked() && await page.locator('.choices').evaluate(el => el.scrollTop > 100), 'marking one leaves the list where it was')
+  assert.ok(await last.evaluate(el => { const label = el.querySelector<HTMLElement>('.label')!; return label.scrollWidth <= label.clientWidth && label.scrollHeight <= el.clientHeight }))
+  await shot('steps-long-end')
+  const next = (await page.locator('.next .lane').boundingBox())!, size = page.viewportSize()!
+  assert.ok(next.y + next.height <= size.height, 'the way on is always on screen')
 })
 
 test('tapping opens the code and never answers', async () => {

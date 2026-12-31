@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { configPath, databasePath, inboxToken, loadConfig, type Config } from './config.ts'
@@ -9,6 +9,7 @@ import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
 import { NAME } from './name.ts'
 import { Orca } from './orca.ts'
+import { loadPairing, readLink, savePairing } from './orca-phone.ts'
 import { path, print, qr } from './qr.ts'
 import { createApp } from './server.ts'
 import { configure, panel, publish } from './setup.ts'
@@ -23,10 +24,24 @@ palante status [--json]   whether it is running, and the phones that are connect
 palante pair [--json]     a QR code and an address that connect one phone
 palante devices           the phones that are connected
 palante remove <id>       ends one
+palante answer-orca       reads a link of orca pair --mobile and answers from the deck what agents ask on screen
+palante answer-orca --off forgets it
 palante ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
              [--why <text>] [--blocks <text>] [--title <text>] [--text <text>] [--pr <n>] [--no-wait]`
 
 const settings = () => loadConfig(undefined, false)
+
+const orcaPairing = (config: Config) => join(config.stateDir, 'orca-phone.json')
+/** The link comes on stdin: as an argument, any program on the machine could read it. */
+function answerOrca(off: boolean) {
+  const path = orcaPairing(settings())
+  if (off) {
+    rmSync(path, { force: true })
+    return console.log(`Off once ${NAME} starts again. In Orca, end it with: orca pair devices, orca pair revoke <id>`)
+  }
+  savePairing(path, readLink(readFileSync(0, 'utf8')))
+  console.log(`On once ${NAME} starts again`)
+}
 
 function serve() {
   const config = loadConfig()
@@ -34,7 +49,7 @@ function serve() {
   const store = new Store(databasePath(config.stateDir))
   const engine = new Engine(
     store,
-    config.orca ? { orca: new Orca(config.orca.command, config.orca.agent) } : {},
+    config.orca ? { orca: new Orca(config.orca.command, config.orca.agent, existsSync(orcaPairing(config)) ? loadPairing(orcaPairing(config)) : undefined) } : {},
     config.extractor ? commandExtractor(config.extractor, config.owner) : plainExtractor,
     { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes },
   )
@@ -158,6 +173,7 @@ try {
   else if (command === 'status') await status(args.includes('--json'))
   else if (command === 'pair') pair(args.includes('--json'))
   else if (command === 'devices') list()
+  else if (command === 'answer-orca') answerOrca(args.includes('--off'))
   else if (command === 'remove') remove(args[0])
   else {
     console.log(HELP)

@@ -20,5 +20,5 @@ nonisolated enum Reach {
     }
 }
 
-nonisolated enum LaneID: Hashable, Sendable { case option(Int), other }
+nonisolated enum LaneID: Hashable, Sendable { case option(Int), other, next }
 nonisolated enum Way: Equatable, Sendable { case right, left, up }

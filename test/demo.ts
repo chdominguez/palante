@@ -6,7 +6,7 @@ import { Devices } from '../src/devices.ts'
 import { createApp } from '../src/server.ts'
 import { SignIn, type Provider } from '../src/signin.ts'
 import { httpTranscriber } from '../src/voice.ts'
-import { creates, setup } from './helpers.ts'
+import { answersOnScreen, creates, EXPORT, setup } from './helpers.ts'
 
 /**
  * A deck with made-up agents, to try a client without touching a real one: npm run demo
@@ -65,5 +65,6 @@ app.listen(port, '127.0.0.1', () => console.log(`demo deck on 127.0.0.1:${port},
 host.say('parser', 'PR 42 is ready and the tests pass.\nQ: Merge the parser? | *!Merge #42 | Wait')
 host.say('palette', 'The button works in both themes.\n\n- `Button.tsx` changed\n- Contrast is **5.2:1**\n\nQ: Red or blue? | *Red | Blue | Keep both')
 host.say('docs', 'The first draft has no title yet.\n\nQ: What is the guide called?')
+answersOnScreen(host).ask('export', 'The table can be exported now. Three things are missing to finish it.', EXPORT)
 engine.tick()
 setInterval(() => engine.tick(), 1000)

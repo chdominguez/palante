@@ -32,7 +32,7 @@ import SwiftUI
         if failed == nil { keep() }
     }
 
-    var place: String? { model.repos?.repos.first { $0.id == repo }?.name ?? (repo == failed?.repo ? failed?.where : nil) }
+    var place: String? { model.repos?.all.first { $0.id == repo }?.name ?? (repo == failed?.repo ? failed?.where : nil) }
     /// The same task to the same place, which goes on where it was cut.
     var again: Bool { failed.map { $0.canRetry && repo == $0.repo && words == $0.task } ?? false }
     var reason: String? {
@@ -54,7 +54,7 @@ import SwiftUI
     }
     func load() async {
         guard await model.loadRepos() else { return trouble = String(localized: "Offline") }
-        if !(model.repos?.repos.contains { $0.id == repo } ?? false) { repo = model.repos?.recent.first }
+        if !(model.repos?.all.contains { $0.id == repo } ?? false) { repo = model.repos?.recent.first }
     }
     /// A repo named aloud is only proposed, and never over one chosen by hand.
     func hear(_ said: Dictated) {
@@ -148,7 +148,7 @@ struct NewAgentView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 TextField("Task", text: Binding { box.text } set: { box.write($0) }, axis: .vertical)
-                    .font(.title2).strong().foregroundStyle(.text).tint(.goText).lineLimit(size.isAccessibilitySize ? 2...4 : 3...7)
+                    .font(.title2).strong().foregroundStyle(.text).tint(.goText).lineLimit(size.isAccessibilitySize ? 2...3 : 3...7)
                     .focused($writing)
                     .accessibilityIdentifier("task")
                 let live = model.voice.said(in: box)
@@ -214,7 +214,7 @@ private struct RepoPicker: View {
                 if let repos = model.repos {
                     let recent = repos.recent.compactMap { id in repos.repos.first { $0.id == id } }
                     if search.isEmpty, !recent.isEmpty { Section("Recent") { ForEach(recent) { row($0, "recent") } } }
-                    Section { ForEach(repos.repos.filter { matches($0.name) }) { row($0, "all") } } header: { if search.isEmpty, !recent.isEmpty { Text("All") } }
+                    Section { ForEach((plain(search).isEmpty ? repos.repos : repos.all).filter { matches($0.name) }) { row($0, "all") } } header: { if search.isEmpty, !recent.isEmpty { Text("All") } }
                 } else if box.reason == nil { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
             }
             .listStyle(.plain)
@@ -231,8 +231,11 @@ private struct RepoPicker: View {
     }
 
     private func matches(_ name: String) -> Bool {
-        let plain = { (text: String) in text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber } }
-        return search.isEmpty || plain(name).contains(plain(search))
+        plain(search).isEmpty || plain(name).contains(plain(search))
+    }
+
+    private func plain(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber }
     }
 
     private func row(_ repo: Repo, _ list: String) -> some View {
