@@ -34,7 +34,12 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex').s
 const sourceOf = (card: Card) => card.source ?? 'orca'
 const lastIndex = (entries: Entry[], role: string) => entries.findLastIndex(e => e.kind === 'message' && e.role === role && e.text)
 /** A message is told by what it answers too: two that say "Go on?" are not the same question. */
-const turn = (entries: Entry[], at: number) => hash(`${entries.slice(0, Math.max(0, at)).findLast(e => e.role === 'user' && e.text)?.text ?? ''}\n${entries[at]?.text ?? ''}`)
+const turn = (entries: Entry[], at: number) => {
+  const prompt = entries.slice(0, Math.max(0, at)).findLast(e => e.role === 'user' && e.text)?.text
+  return hash(entries[at]?.text ?? '') + (prompt ? `:${hash(prompt)}` : '')
+}
+/** A long turn pushes what it answers out of what can be read: then the message alone has to do. A new prompt is always a new turn. */
+const sameTurn = (now: string, before = '') => now === before || (!now.includes(':') && now === before.split(':')[0])
 const pendingQuestion = (entries: Entry[]) => entries.findLast(e => e.kind === 'question' && e.pending && e.text)
 
 export class Engine {
@@ -142,8 +147,10 @@ export class Engine {
     }
   }
 
-  async #readChat(source: string, agent: Agent, place: Place | undefined, card: Card | undefined, seenHash: string | undefined) {
+  async #readChat(source: string, agent: Agent, place: Place | undefined, listed: Card | undefined, seenHash: string | undefined) {
     const entries = await this.#sources[source]!.read(agent.id)
+    const card = listed && this.#store.get(listed.id)
+    if (card?.state !== listed?.state) return
     const at = lastIndex(entries, 'assistant')
     const picker = pendingQuestion(entries)
     const message = entries[at]?.text ?? ''
@@ -161,7 +168,7 @@ export class Engine {
         if (Date.now() - card.updatedAt > 600_000) this.#store.save({ ...card, state: 'open', error: 'failed', thread: card.thread.slice(0, -1) })
         return
       }
-    } else if (key === seenHash) {
+    } else if (sameTurn(key, seenHash)) {
       this.#store.write(`seen:${agent.id}`, { at: agent.updatedAt, hash: key })
       if (card?.busy) this.#store.save({ ...card, busy: false })
       return
@@ -176,11 +183,10 @@ export class Engine {
         since: card && entries.slice(Math.max(0, entries.findLastIndex(e => e.kind === 'message' && hash(e.text ?? '') === (card.origin ?? card.hash))), at).filter(e => e.kind === 'message' && e.text).map(e => `${e.role}: ${e.text!.slice(-4000)}`),
         // A question that left the screen was answered there.
         open: card && !card.picker && !card.pending ? { question: card.question, options: card.options.map(o => o.label) } : undefined,
-      }).catch((error): Extraction => {
-        // The reply is there to read, with or without a model.
-        if (asked) return { decision: null, reply: '' }
-        // There is something newer, and nobody to read it: better the old question, which still cannot approve it, than none.
-        if (card?.state === 'open' && this.#store.get(card.id)?.state === 'open') this.#store.save({ ...this.#store.get(card.id)!, busy: false, error: 'changed' })
+      }).catch(error => {
+        // There is something newer, and nobody to read it: better the old question, which still cannot approve it, than none. A reply is there to read as it came.
+        const now = card && this.#store.get(card.id)
+        if (now && now.state === card.state) this.#store.save({ ...now, state: 'open', busy: false, error: 'changed', ...(asked && { laterUntil: 0, thread: now.thread.with(-1, { q: asked, a: message.slice(0, 220) }) }) })
         throw error
       })
 
@@ -305,7 +311,7 @@ export class Engine {
         const entries = await source.read(card.session)
         const question = pendingQuestion(entries)
         const same = card.pending ? question?.id === card.pending
-          : !question && turn(entries, lastIndex(entries, 'assistant')) === card.hash
+          : !question && sameTurn(turn(entries, lastIndex(entries, 'assistant')), card.hash)
         if (!same) {
           // The agent has said something else since: an old yes must not approve a new question.
           this.#store.forget(`seen:${card.session}`)
@@ -317,6 +323,8 @@ export class Engine {
         // The card shortens long options, and the source wants its own words back.
         if (card.pending) await source.answer!(card.session, card.pending, question?.options?.filter(toLabel)[card.choice ?? -1] ?? card.answer)
         else await source.send(card.session, SAY[this.#options.language].answer(card.question, card.answer))
+        // So that the same message does not ask again while the agent takes its time to start.
+        if (!card.pending) this.#store.write(`seen:${card.session}`, { at: 0, hash: card.hash })
       } catch (error) {
         this.#store.save({ ...card, state: 'open', error: 'failed' })
         throw error

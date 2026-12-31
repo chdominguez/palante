@@ -408,6 +408,10 @@ test('a reply shows without a model, and also when it is a question on screen', 
   await engine.tick()
   const card = (session: string) => engine.view().cards.find(c => c.session === session)!
   assert.deepEqual([card('a').question, card('a').thread, card('b').question], ['Merge it?', [{ q: 'Is it safe?', a: 'Yes, all green.' }], 'Safe for whom?'])
+  // Nobody has read what the reply changes, so the old question approves nothing.
+  engine.answer(card('a').id, { option: 0 })
+  await wait(80)
+  assert.deepEqual([host.sent.length, card('a').error], [2, 'changed'])
 })
 
 test('a model that failed on one message is asked again for the next one', async () => {
@@ -430,4 +434,37 @@ test('back works on a card that was written again while it was put off', async (
   await engine.tick()
   engine.back(id)
   assert.deepEqual([engine.view().cards.length, engine.view().later.length], [1, 0])
+})
+
+test('an answered question does not come back when a long turn pushes the answer out of what is read', async () => {
+  const { host, engine } = setup()
+  host.say('a', 'Q: Merge it? | !Merge')
+  const chat = host.chats.get('a')!
+  chat.entries.unshift({ kind: 'message', role: 'user', text: 'Fix the parser' })
+  await engine.tick()
+  engine.answer(engine.view().cards[0]!.id, { option: 0 })
+  await wait(80)
+  // It has not started yet, then it stops without a word and its first message is out of reach.
+  host.state('a', 'done')
+  await engine.tick()
+  assert.equal(engine.view().cards.length, 0)
+  chat.entries.shift()
+  chat.agent.updatedAt++
+  await engine.tick()
+  assert.deepEqual([host.sent.length, engine.view().cards.length], [1, 0])
+})
+
+test('a push while its agent is being read counts, and goes out', async () => {
+  const { store, host, engine } = setup()
+  host.say('a', 'Q: Red or blue? | Red')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!, read = host.read.bind(host)
+  host.state('a', 'working')
+  await engine.tick()
+  host.state('a', 'done')
+  let first = true
+  host.read = async session => { if (first) { first = false; engine.answer(id, { option: 0 }) } return read(session) }
+  await engine.tick()
+  await wait(80)
+  assert.deepEqual([host.sent.length, store.get(id)!.state], [1, 'answered'])
 })
