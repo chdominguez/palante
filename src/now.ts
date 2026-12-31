@@ -79,7 +79,7 @@ export class Now {
       const agent = agents.get(job.session)
       return {
         id: `${job.state}:${job.session}:${job.name}:${job.started}`, agent: agent?.id ?? '', name: agent?.title || job.name, machine: this.#machine(job.machine), said: lastSentence(agent?.said ?? ''),
-        state: job.state, since: job.started * 1000, until: job.started && job.min ? (job.started + job.min * 60) * 1000 : 0,
+        state: job.state, since: Math.round(job.started * 1000), until: job.started && job.min ? Math.round((job.started + job.min * 60) * 1000) : 0,
       }
     }
     const running = this.#jobs.filter(j => j.state === 'running').map(row)

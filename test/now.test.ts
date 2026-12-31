@@ -28,7 +28,7 @@ test('who ends first is on top, and the queue is last', async () => {
     ['alone', 'working', 'Server'], ['queued', 'working', 'Server'], ['queued', 'waiting', ''],
   ])
   assert.deepEqual([away, failed], [['Laptop'], false])
-  assert.equal(rows[0]!.until, Math.round((start + 300) * 1000 * 1000) / 1000)
+  assert.equal(rows[0]!.until, Math.round((start + 300) * 1000))
   assert.equal(rows[0]!.said, 'Going on.')
   assert.equal(rows[2]!.agent, '', 'nobody to open')
   assert.equal(await engine.said('alone'), 'I am alone. Going on.')
