@@ -337,6 +337,13 @@ import XCTest
             XCTAssert(clear(), name)
             shot("steps-\(name)-end")
         }
+        for (name, more) in [("light", []), ("largest", largest)] {
+            open(["-fresh", "-taught", "YES", "-camera", "YES"] + more)
+            app.buttons["T3 Code"].tap()
+            XCTAssert(any("command").label.hasSuffix("setup.js t3"))
+            XCTAssertFalse(any("panel").exists)
+            shot("steps-t3-\(name)")
+        }
         open(["-fresh", "-taught", "YES", "-camera", "YES"])
         XCTAssert(app.buttons["copy"].waitForExistence(timeout: 8))
         app.buttons["copy"].tap()
