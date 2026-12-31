@@ -226,7 +226,7 @@ export class Engine {
     }
 
     const { decision: asks, same, reply, left, outcome }: Extraction = picker
-      ? { decision: toDecision({ question: picker.text, options: picker.options?.map(label => ({ label })) }), reply: '' }
+      ? { decision: toDecision({ question: picker.text, options: picker.options?.map(label => ({ label, risky: picker.risky?.includes(label) })) }), reply: '' }
       : await this.#extract({
         message, asked,
         prompt: entries.slice(0, at).findLast(e => e.role === 'user' && e.text)?.text,

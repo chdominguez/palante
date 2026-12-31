@@ -15,6 +15,7 @@ import { createApp } from './server.ts'
 import { configure, panel, publish } from './setup.ts'
 import { SignIn } from './signin.ts'
 import { Store } from './store.ts'
+import { T3 } from './t3.ts'
 import { httpTranscriber } from './voice.ts'
 
 const HELP = `palante setup             from a new clone to a phone: settings, server, address and the panel in Orca
@@ -49,7 +50,10 @@ function serve() {
   const store = new Store(databasePath(config.stateDir))
   const engine = new Engine(
     store,
-    config.orca ? { orca: new Orca(config.orca.command, config.orca.agent, existsSync(orcaPairing(config)) ? loadPairing(orcaPairing(config)) : undefined) } : {},
+    {
+      ...(config.orca && { orca: new Orca(config.orca.command, config.orca.agent, existsSync(orcaPairing(config)) ? loadPairing(orcaPairing(config)) : undefined) }),
+      ...(config.t3 && { t3: new T3({ ...config.t3, language: config.language }) }),
+    },
     config.extractor ? commandExtractor(config.extractor, config.owner) : plainExtractor,
     { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes },
   )
