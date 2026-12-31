@@ -196,7 +196,7 @@ private struct RepoPicker: View {
                 if let repos = model.repos {
                     let recent = repos.recent.compactMap { id in repos.repos.first { $0.id == id } }
                     if search.isEmpty, !recent.isEmpty { Section("Recent") { ForEach(recent) { row($0, "recent") } } }
-                    Section(search.isEmpty && !recent.isEmpty ? "All" : "") { ForEach(repos.repos.filter { matches($0.name) }) { row($0, "all") } }
+                    Section { ForEach(repos.repos.filter { matches($0.name) }) { row($0, "all") } } header: { if search.isEmpty, !recent.isEmpty { Text("All") } }
                 } else if box.reason == nil { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
             }
             .listStyle(.plain)

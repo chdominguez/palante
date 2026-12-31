@@ -182,6 +182,7 @@ import Testing
 
     @Test func undoneItGivesTheWordsBackAndNothingStarts() async throws {
         await fill("Add a compact mode", "web").submit()
+        await model.refresh()
         #expect(model.creating == nil && NewAgent.draft.isEmpty && model.deck?.waiting == 1)
         await model.back(model.toast?.step)
         #expect(model.creating?.text == "Add a compact mode" && model.creating?.repo == "web")
@@ -191,7 +192,7 @@ import Testing
     @Test func itSaysThatItRunsOnceAndTheRepoIsTheNextOne() async throws {
         await fill("Add a compact mode", "web").submit()
         try await Task.sleep(for: .milliseconds(500))
-        model.toast.map { _ in model.say("") }
+        model.say("")
         await model.refresh()
         #expect(model.toast?.running == "compact-mode" && service.log == ["web < Add a compact mode"])
         model.say("")
