@@ -17,7 +17,7 @@ export interface Config {
   language: 'en' | 'es'
   undoSeconds: number
   laterMinutes: number
-  orca?: { command: string[]; exclude: string[]; maxAgeDays: number }
+  orca?: { command: string[]; agent: string; exclude: string[]; maxAgeDays: number }
   /** Command that turns a message into a decision. {prompt} and {schema} are replaced; the message goes to stdin. */
   extractor?: string[]
   /** Address of a speech server with the OpenAI transcription endpoint. Without it there is no auto voice. */
@@ -64,7 +64,7 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     language: raw.language === 'es' ? 'es' : 'en',
     undoSeconds: raw.undoSeconds ?? 5,
     laterMinutes: raw.laterMinutes ?? 60,
-    orca: raw.orca && { command: ['orca'], exclude: [], maxAgeDays: 7, ...raw.orca },
+    orca: raw.orca && { command: ['orca'], agent: 'claude', exclude: [], maxAgeDays: 7, ...raw.orca },
     extractor: raw.extractor,
     transcriber: raw.transcriber && new URL(raw.transcriber).href,
     stateDir: raw.stateDir ?? dirname(home('XDG_STATE_HOME', '.local/state', name => `${name}.db`)),

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { byUrgency, toDecision, toLabel, type Card } from './cards.ts'
 import type { Extraction, Extractor } from './extract.ts'
+import { Conflict, Launches } from './launch.ts'
 import type { Agent, Entry, Place, Source } from './source.ts'
 import type { Store } from './store.ts'
 
@@ -14,8 +15,7 @@ export interface EngineOptions {
   settleMs?: number
 }
 
-/** The request does not fit the state of the card. */
-export class Conflict extends Error {}
+export { Conflict }
 
 const SAY = {
   en: {
@@ -37,6 +37,7 @@ const pendingQuestion = (entries: Entry[]) => entries.findLast(e => e.kind === '
 
 export class Engine {
   error = ''
+  launches: Launches
   #store: Store
   #sources: Record<string, Source>
   #extract: Extractor
@@ -51,6 +52,7 @@ export class Engine {
     this.#sources = sources
     this.#extract = extract
     this.#options = options
+    this.launches = new Launches(store, sources, options.undoSeconds)
     for (const card of store.live()) {
       if (card.state === 'held') this.#releaseLater(card)
       // The process died mid-send. The next tick reads the chat and finds out whether it arrived.
@@ -58,7 +60,10 @@ export class Engine {
     }
   }
 
-  stop() { for (const timer of this.#timers) clearTimeout(timer) }
+  stop() {
+    this.launches.stop()
+    for (const timer of this.#timers) clearTimeout(timer)
+  }
 
   view() {
     const now = Date.now()
@@ -90,6 +95,7 @@ export class Engine {
 
   async #visit(source: string) {
     const [agents, places] = await Promise.all([this.#sources[source]!.agents(), this.#sources[source]!.places()])
+    this.launches.seen(source, agents, places)
     const live = new Map(this.#store.live().filter(c => c.session && sourceOf(c) === source).map(c => [c.session, c]))
     const recent = Date.now() - this.#options.maxAgeDays * 86_400_000
     const queue = agents.filter(a => live.has(a.id) || (a.updatedAt > recent && !this.#excluded(a)))

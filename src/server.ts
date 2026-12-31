@@ -6,6 +6,7 @@ import type { Card } from './cards.ts'
 import type { Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { Conflict, type Engine } from './engine.ts'
+import type { Launch } from './launch.ts'
 import { NAME } from './name.ts'
 import { readPull, type Pull } from './pull.ts'
 import { path as draw, qr } from './qr.ts'
@@ -66,6 +67,9 @@ const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(
 
 /** What the browser needs. The message goes with the details, and paths and hashes stay here. */
 const publicCard = ({ hash, path, text, session, source, pending, choice, ...card }: Card) => ({ ...card, canAsk: !!session && !card.picker && !pending })
+
+const publicLaunch = ({ id, where, task, state, releaseAt, branch, error, unsure, resume, source, repo }: Launch) =>
+  ({ id, where, task, state, releaseAt, branch, error, repo: `${source}:${repo}`, canRetry: state === 'failed' && (!unsure || !!resume) })
 
 export interface Deps {
   config: Config; store: Store; engine: Engine; token: string; web: string
@@ -150,6 +154,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       return {
         ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
         done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
+        launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible,
         undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn || who === 'device',
       }
     }
@@ -166,6 +171,14 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       if (req.url!.endsWith('?partial')) return { text: await transcribe(sound) }
       return hear(sound, transcribe, config.language, card?.options, card?.recommended)
     }
+
+    if (route === 'GET repos') return engine.launches.repos()
+    if (route === 'POST launches') {
+      const { repo, task } = await readBody(req)
+      return publicLaunch(await engine.launches.add(repo, task))
+    }
+    if (route === 'POST launches/:id/undo') return publicLaunch(engine.launches.undo(id))
+    if (route === 'POST launches/:id/retry') return publicLaunch(engine.launches.retry(id))
 
     if (route === 'POST signout') {
       if (device) devices.remove(device)
