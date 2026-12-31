@@ -7,6 +7,8 @@
 #   MAC_HOST    SSH name of the Mac
 #   MAC_DIR     work folder there (default Builds/deck-ios)
 #   MAC_LOCK    folder that marks the Mac as busy, if others build on it too (default Builds/.deck-lock)
+#   MAC_TURN    command that waits for a turn on the Mac and then runs the one it is given, if a queue shares it out (default none).
+#               The turn has to use another lock than MAC_LOCK, or this waits for itself
 #   MAC_SIM     simulator to test in (default iPhone-17), like iPad-Pro-11-inch-M5-12GB
 #   REPO_URL    what the steps to connect tell people to clone (default: origin)
 #   XCODEGEN    path of XcodeGen there (default xcodegen)
@@ -29,6 +31,9 @@ if [ "$what" = ipa ]; then
   # iOS takes three numbers and a build number that only goes up: 2026.1.5 and 2026010502 for 2026.01.05.2.
   short="$y.$((10#$m)).$((10#$d))" build=$(printf '%s%s%s%02d' "$y" "$m" "$d" "$n")
 fi
+
+# exec: a signal has to reach the command that waits, so it gives up the turn.
+if [ -n "${MAC_TURN:-}" ] && [ -z "${MAC_TURN_TAKEN:-}" ]; then export MAC_TURN_TAKEN=1; exec $MAC_TURN "$PWD/scripts/mac.sh" "$what" "$@"; fi
 
 # A lock untouched for an hour was left behind.
 until ssh -n -o ConnectTimeout=10 "$MAC_HOST" "mkdir -p Builds; find $LOCK -maxdepth 0 -mmin +60 -exec rmdir {} \; 2>/dev/null; mkdir $LOCK" 2>/dev/null; do

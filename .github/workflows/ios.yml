@@ -15,8 +15,8 @@ jobs:
     # Runners of your own are for a private repository: in a public one, anybody's pull request runs on your machine.
     if: vars.RUNNER
     runs-on: ${{ vars.MAC_RUNNER || vars.RUNNER }}
-    # Most of it is that wait.
-    timeout-minutes: 240
+    # Most of it is that wait. MAC_TURN can put its own limit on the build.
+    timeout-minutes: 1440
     steps:
       - uses: actions/checkout@v6
       # exec: a cancelled job signals only this shell, and the script has to clean the Mac.
