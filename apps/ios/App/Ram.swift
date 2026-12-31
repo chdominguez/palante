@@ -152,10 +152,10 @@ enum RamScene: CaseIterable {
             let neck = body.turned(7 * daze * wave(s / 1.5) + 9 * shake, at: CGPoint(x: 420, y: 560))
             throat(body, CGPoint(x: 603, y: 600), neck, CGPoint(x: 603, y: 520), 100, g)
             head(t < 4.7 ? .dizzy(turn: 360 * s / 1.1) : .open(shut: blinks(t, 4.82)), g, neck.moved(207, 40).scaled(0.646))
-            if daze > 0.3 {
+            if daze > 0 {
                 for i in 0..<3 {
                     let a = s / 1.7 + Double(i) / 3, near = wave(a)
-                    stroke(Self.spiral, 9, near > 0 ? .ramHorn : .ramFar, g, body.moved(480 + 250 * wave(a + 0.25), 40 + 40 * near).turned(-360 * s / 1.7).scaled(1.15 + 0.25 * near))
+                    stroke(Self.spiral, 9, near > 0 ? .ramHorn : .ramFar, g, body.moved(480 + 250 * wave(a + 0.25), 40 + 40 * near).turned(-360 * s / 1.7).scaled((1.15 + 0.25 * near) * daze))
                 }
             }
             return
