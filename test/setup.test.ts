@@ -24,13 +24,13 @@ esac`, { mode: 0o755 })
 test('a new install gets its address, its owner and free ports', async () => {
   tailscale('me@example.com')
   const path = join(root, 'new/config.json')
-  await configure(path)
+  await configure(path, 'orca')
   const config = loadConfig(path)
   assert.equal(config.origin, 'https://box.example.ts.net:8491', '8490 is in use')
   assert.deepEqual(config.logins, ['me@example.com'])
   await publish(config)
   assert.equal(readFileSync(join(root, 'calls'), 'utf8').trim(), `serve --bg --https 8491 http://127.0.0.1:${config.port}`)
-  await assert.rejects(configure(path), /EEXIST/, 'settings that are there stay')
+  await assert.rejects(configure(path, 'orca'), /EEXIST/, 'settings that are there stay')
 })
 
 test('what is served already, or needs no Tailscale, is left alone', async () => {
@@ -44,8 +44,8 @@ test('what is served already, or needs no Tailscale, is left alone', async () =>
 test('nothing is written when Tailscale is off or does not say who you are', async () => {
   const path = join(root, 'none/config.json')
   tailscale('me@example.com', 'Stopped')
-  await assert.rejects(configure(path), /Tailscale is not on/)
+  await assert.rejects(configure(path, 'orca'), /Tailscale is not on/)
   tailscale('tagged-devices')
-  await assert.rejects(configure(path), /does not say who you are/)
+  await assert.rejects(configure(path, 'orca'), /does not say who you are/)
   assert.equal(existsSync(path), false)
 })

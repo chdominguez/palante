@@ -12,13 +12,13 @@ import { Orca } from './orca.ts'
 import { loadPairing, readLink, savePairing } from './orca-phone.ts'
 import { path, print, qr } from './qr.ts'
 import { createApp } from './server.ts'
-import { configure, panel, publish } from './setup.ts'
+import { add, configure, HOSTS, panel, publish, type Host } from './setup.ts'
 import { SignIn } from './signin.ts'
 import { Store } from './store.ts'
 import { T3 } from './t3.ts'
 import { httpTranscriber } from './voice.ts'
 
-const HELP = `palante setup             from a new clone to a phone: settings, server, address and the panel in Orca
+const HELP = `palante setup [t3]        from a new clone to a phone: settings, server, address and the panel in Orca, or T3 Code
 palante serve
 palante start             the same, in the background
 palante status [--json]   whether it is running, and the phones that are connected
@@ -102,12 +102,14 @@ async function start() {
 }
 
 /** Run again, it only does what is missing. */
-async function setup() {
-  if (!existsSync(configPath())) await configure(configPath())
+async function setup(source: Host = 'orca') {
+  if (!HOSTS.includes(source)) throw new Error(HELP)
+  if (!existsSync(configPath())) await configure(configPath(), source)
+  else if (add(configPath(), source) && await running(settings())) console.log('Restart the server to add it')
   await start()
   await publish(loadConfig(undefined, false))
-  if (await panel()) return console.log('\nIn Orca, press "Connect a phone"')
-  console.log('Scan this with the app instead\n')
+  if (source === 'orca' && await panel()) return console.log('\nIn Orca, press "Connect a phone"')
+  console.log('Scan this with the app\n')
   pair(false)
 }
 
@@ -170,7 +172,7 @@ async function ask(args: string[]) {
 
 const [command, ...args] = process.argv.slice(2)
 try {
-  if (command === 'setup') await setup()
+  if (command === 'setup') await setup(args[0] as Host | undefined)
   else if (command === 'serve') serve()
   else if (command === 'ask') await ask(args)
   else if (command === 'start') await start()
