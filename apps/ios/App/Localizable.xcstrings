@@ -86,6 +86,17 @@
         }
       }
     },
+    "Agents in": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agentes en"
+          }
+        }
+      }
+    },
     "Alerts for new cards": {
       "extractionState": "manual",
       "localizations": {
@@ -249,12 +260,45 @@
         }
       }
     },
+    "Connect a phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar un móvil"
+          }
+        }
+      }
+    },
     "Connect again": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Conectar de nuevo"
+          }
+        }
+      }
+    },
+    "Connect your computer": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecta tu ordenador"
+          }
+        }
+      }
+    },
+    "Connected": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado"
           }
         }
       }
@@ -266,6 +310,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Continuar con %@"
+          }
+        }
+      }
+    },
+    "Copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiado"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar"
           }
         }
       }
@@ -320,6 +386,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Difícil de deshacer"
+          }
+        }
+      }
+    },
+    "In Orca, press the phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En Orca, pulsa el teléfono"
           }
         }
       }
@@ -411,6 +488,17 @@
         }
       }
     },
+    "Not allowed. Scan a QR code": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin permiso. Lee un código QR"
+          }
+        }
+      }
+    },
     "Not an address": {
       "extractionState": "manual",
       "localizations": {
@@ -455,12 +543,13 @@
         }
       }
     },
-    "On your computer, open the deck and press %@": {
+    "Offline. Turn on Wi-Fi or mobile data": {
+      "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En tu ordenador, abre la baraja y pulsa %@"
+            "value": "Sin conexión. Enciende el wifi o los datos"
           }
         }
       }
@@ -483,6 +572,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Correcta"
+          }
+        }
+      }
+    },
+    "Paste this in a terminal of Orca": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pega esto en una terminal de Orca"
           }
         }
       }
@@ -564,6 +664,17 @@
         }
       }
     },
+    "See the steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver los pasos"
+          }
+        }
+      }
+    },
     "Send": {
       "extractionState": "manual",
       "localizations": {
@@ -597,17 +708,6 @@
         }
       }
     },
-    "Server not answering. Is Tailscale on?": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El servidor no contesta. ¿Está Tailscale encendido?"
-          }
-        }
-      }
-    },
     "Settings": {
       "extractionState": "manual",
       "localizations": {
@@ -615,6 +715,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ajustes"
+          }
+        }
+      }
+    },
+    "Share": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartir"
           }
         }
       }
@@ -707,6 +818,39 @@
         }
       }
     },
+    "The easy way: Tailscale on both": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo fácil: Tailscale en los dos"
+          }
+        }
+      }
+    },
+    "The phone in the right sidebar, and then Connect a phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El teléfono de la barra derecha, y luego Conectar un móvil"
+          }
+        }
+      }
+    },
+    "This phone has to reach your computer": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El móvil tiene que llegar al ordenador"
+          }
+        }
+      }
+    },
     "Try again": {
       "extractionState": "manual",
       "localizations": {
@@ -725,6 +869,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tutorial"
+          }
+        }
+      }
+    },
+    "Type the address": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribir la dirección"
           }
         }
       }
@@ -783,13 +938,24 @@
         }
       }
     },
-    "Your server": {
+    "Your computer is not answering. Start %@ in Orca, and check that this phone is on its network": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu servidor"
+            "value": "El ordenador no contesta. Inicia %@ en Orca y comprueba que el móvil está en su red"
+          }
+        }
+      }
+    },
+    "Your computer is not answering. Turn on Tailscale here, and %@ in Orca": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El ordenador no contesta. Enciende Tailscale aquí y %@ en Orca"
           }
         }
       }

@@ -220,7 +220,7 @@ import XCTest
         XCTAssert(lane("Merge #42").waitForExistence(timeout: 8))
         shot("lesson-risky")
         drag(lane("Merge #42"), 320, 0)
-        XCTAssert(any("address").waitForExistence(timeout: 8))
+        XCTAssert(any("command").waitForExistence(timeout: 8))
         shot("connect")
     }
 
@@ -240,32 +240,60 @@ import XCTest
         XCTAssert(app.buttons["tutorial"].waitForExistence(timeout: 5))
     }
 
+    private func typeAddress() {
+        XCTAssert(app.buttons["other"].waitForExistence(timeout: 8))
+        app.buttons["other"].tap()
+        XCTAssert(any("address").waitForExistence(timeout: 5))
+    }
+    private func nobodyAnswers(line: UInt = #line) {
+        let trouble = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Your computer is not answering'")).firstMatch
+        XCTAssert(trouble.waitForExistence(timeout: 15), line: line)
+    }
+
     func testAnAddressWithNobodyBehind() {
         open(["-fresh", "-taught", "YES"])
-        XCTAssert(any("address").waitForExistence(timeout: 8))
+        typeAddress()
         any("address").typeText("nope\n")
         XCTAssert(any("trouble").waitForExistence(timeout: 5))
         any("address").tap()
         any("address").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30) + "http://localhost:9\n")
-        XCTAssert(app.staticTexts["Server not answering"].waitForExistence(timeout: 15))
+        nobodyAnswers()
         shot("nobody")
+        app.buttons["other"].tap()
+        XCTAssert(any("command").waitForExistence(timeout: 5))
+    }
+
+    func testTheStepsToConnect() {
+        let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        for (name, language, more) in [("light", "en", []), ("dark", "es", ["-look", "dark"]), ("largest", "es", largest)] {
+            open(["-fresh", "-taught", "YES", "-camera", "YES"] + more, in: language)
+            let scan = app.buttons["scan"], panel = any("panel")
+            XCTAssert(scan.waitForExistence(timeout: 8) && scan.isHittable, name)
+            shot("steps-\(name)")
+            // The button never covers the last step for good.
+            for _ in 0..<6 where !panel.exists || panel.frame.maxY > scan.frame.minY { app.swipeUp() }
+            XCTAssertLessThanOrEqual(panel.frame.maxY, scan.frame.minY, name)
+            shot("steps-\(name)-end")
+        }
         open(["-fresh", "-taught", "YES", "-camera", "YES"])
-        XCTAssert(app.buttons["scan"].waitForExistence(timeout: 8))
-        shot("scan")
-        open(["-fresh", "-taught", "YES", "-camera", "YES", "-look", "dark"], in: "es")
-        XCTAssert(app.buttons["scan"].waitForExistence(timeout: 8))
-        shot("dark-scan")
+        XCTAssert(app.buttons["copy"].waitForExistence(timeout: 8))
+        app.buttons["copy"].tap()
+        XCTAssert(app.buttons["Copied"].waitForExistence(timeout: 2))
+        shot("copied")
+        app.buttons["share"].tap()
+        XCTAssert(app.otherElements["ActivityListView"].waitForExistence(timeout: 8))
     }
 
     func testAPastedAddressConnects() {
         UIPasteboard.general.string = "http://localhost:9"
         for look in ["dark", "light"] {
             open(["-fresh", "-taught", "YES", "-camera", "YES", "-look", look])
+            typeAddress()
             XCTAssert(app.buttons["Paste"].waitForExistence(timeout: 8))
             shot("paste-\(look)")
         }
         app.buttons["Paste"].tap()
-        XCTAssert(app.staticTexts["Server not answering"].waitForExistence(timeout: 15))
+        nobodyAnswers()
     }
 
     func testTheLargestTextStillReachesEverything() {
