@@ -54,6 +54,13 @@ test('a risky lane has to be named', () => {
   assert.equal(says('Merge', ['Merge #42', 'Wait']), 'Merge #42')
 })
 
+test('a number may be how many, and not which one', () => {
+  const close = (...labels: string[]) => labels.map(label => ({ label, risky: true }))
+  assert.equal(understand('Cerrar los dos', close('Cerrar parser', 'Cerrar palette', 'Cerrar los 2')).do, 'draft')
+  assert.deepEqual(understand('Cerrar los 2', close('Cerrar parser', 'Cerrar palette', 'Cerrar los 2')), { do: 'answer', option: 2 })
+  assert.deepEqual(understand('Cerrar palette', close('Cerrar parser', 'Cerrar palette', 'Cerrar los 2')), { do: 'answer', option: 1 })
+})
+
 test('everyday phrases to other people stay a draft', () => {
   for (const text of ['Dile que ya voy', 'Tell him I am coming', 'Pregunta por la cena mañana']) assert.equal(says(text, ['Rojo', 'Azul']), 'draft', text)
 })

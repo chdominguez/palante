@@ -73,7 +73,7 @@ app.listen(port, '127.0.0.1', () => console.log(`demo deck on 127.0.0.1:${port},
 host.say('parser', 'PR 42 is ready and the tests pass.\nQ: Merge the parser? | *!Merge #42 | Wait')
 host.say('palette', 'The button works in both themes.\n\n- `Button.tsx` changed\n- Contrast is **5.2:1**\n\nQ: Red or blue? | *Red | Blue | Keep both')
 host.say('docs', 'The first draft has no title yet.\n\nQ: What is the guide called?')
-answersOnScreen(host).ask('export', 'The table can be exported now. Three things are missing to finish it.', EXPORT)
+if (process.env.WORK !== 'none') answersOnScreen(host).ask('export', 'The table can be exported now. Three things are missing to finish it.', EXPORT)
 if (process.env.WORK !== 'none') for (const [id, said] of [['mail', 'The tests pass. Now I build the package for both systems.'], ['filters', 'Rendering the last scene.'], ['questions', 'Waiting for a machine.'], ['links', 'Two links were broken. I look for the rest.']] as const) host.say(id, said, 'working')
 host.say('search', 'The date filter works and the tests pass.\n\nI have not tried it on a tablet, and the guide still shows the old screen.\n\nLEFT: Try the date filter on a tablet | Update the guide with the new screen')
 // Finished workspaces, and one that would lose work.

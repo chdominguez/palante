@@ -5,7 +5,7 @@ Your coding agents stop and wait for you. Palante reads what each one needs, tur
 - **Push a lane right**: answer. The last lane is your own words.
 - **Pull a lane left**: ask the agent about it. The card leaves and comes back with the reply.
 - **Unfinished**: an agent that ends without a question but leaves something undone or unchecked, or offers a next step, gets a card too, after the questions. One lane tells it to go on, the other leaves it. An agent that only waits for a machine, another agent or its turn gets none. `npm run measure` runs your extractor on made-up messages and counts how often it tells them apart.
-- **Finished**: the last card has a lane for each workspace whose agents are done and whose branch is merged or has no changes, and one to close them all. Each one is checked again right before closing, and it is never forced. A workspace with unsaved changes, commits that are not merged, files that git ignores and only it has, or other workspaces inside is listed with its reason and stays. Closing one stops its terminals; its branch stays.
+- **Finished**: the last card has a lane for each workspace whose agents are done and whose branch is merged or has no changes, and one to close them all. Each one is checked again right before closing, and it is never forced. A workspace with unsaved changes, commits that are not merged, files that git ignores and only it has, an open terminal of its own or other workspaces inside is listed with its reason and stays. Closing one stops its terminals; its branch stays.
 - **Swipe up**: not now. **Swipe down**: back.
 - **Tap**: the full message, checks and diff.
 - **Auto voice**: say it instead. It listens and writes down what you say while the deck is on screen.

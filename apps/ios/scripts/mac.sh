@@ -53,8 +53,8 @@ if [ "$what" = demo ]; then
   keys=$(mktemp -d)
   openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=localhost -addext subjectAltName=DNS:localhost -addext extendedKeyUsage=serverAuth \
     -keyout "$keys/key.pem" -out "$keys/cert.pem" 2>/dev/null
-  PORT=4190 node ../../test/demo.ts > build/out/demo.log & demos=$!
-  PORT=4191 SIGN_IN=1 ORIGIN=https://localhost:4443 TLS="$keys" node ../../test/demo.ts > build/out/demo-sign-in.log & demos="$demos $!"
+  WORK=none PORT=4190 node ../../test/demo.ts > build/out/demo.log & demos=$!
+  WORK=none PORT=4191 SIGN_IN=1 ORIGIN=https://localhost:4443 TLS="$keys" node ../../test/demo.ts > build/out/demo-sign-in.log & demos="$demos $!"
   ssh -n "$MAC_HOST" "mkdir -p $DIR/apps/ios/build"
   rsync -a "$keys/cert.pem" "$MAC_HOST:$DIR/apps/ios/build/demo.pem"
   tunnel=(-o ExitOnForwardFailure=yes -R 4190:127.0.0.1:4190 -R 4443:127.0.0.1:4443)

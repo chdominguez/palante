@@ -8,7 +8,7 @@ import type { Agent, Place, Source } from './source.ts'
 import type { Store } from './store.ts'
 
 /** Why a workspace can go, or what would be lost with it. */
-export type Verdict = { gone: 'merged' | 'unchanged' } | { kept: 'dirty' | 'ignored' | 'unpushed' | 'unmerged' | 'children' | 'unknown'; count: number }
+export type Verdict = { gone: 'merged' | 'unchanged' } | { kept: 'dirty' | 'ignored' | 'unpushed' | 'unmerged' | 'children' | 'terminals' | 'unknown'; count: number }
 export type Inspect = (path: string, branch: string) => Promise<Verdict>
 
 const SAY = {
@@ -16,13 +16,13 @@ const SAY = {
     finished: (n: number) => `${n} finished`, close: (name: string) => `Close ${name}`, all: (n: number) => `Close all ${n}`, not: 'Not closed',
     merged: 'Branch merged', unchanged: 'No changes', failed: (why: string) => `Not closed: ${why}`, unknown: () => 'Could not be checked',
     dirty: (n: number) => (n === 1 ? '1 unsaved change' : `${n} unsaved changes`), ignored: (n: number) => (n === 1 ? '1 file git ignores' : `${n} files git ignores`), unpushed: (n: number) => (n === 1 ? '1 commit not pushed' : `${n} commits not pushed`),
-    unmerged: (n: number) => (n === 1 ? '1 commit not merged' : `${n} commits not merged`), children: (n: number) => (n === 1 ? '1 workspace inside' : `${n} workspaces inside`),
+    unmerged: (n: number) => (n === 1 ? '1 commit not merged' : `${n} commits not merged`), children: (n: number) => (n === 1 ? '1 workspace inside' : `${n} workspaces inside`), terminals: (n: number) => (n === 1 ? '1 terminal open' : `${n} terminals open`),
   },
   es: {
     finished: (n: number) => (n === 1 ? '1 terminado' : `${n} terminados`), close: (name: string) => `Cerrar ${name}`, all: (n: number) => `Cerrar los ${n}`, not: 'Sin cerrar',
     merged: 'Rama fusionada', unchanged: 'Sin cambios', failed: (why: string) => `No se ha cerrado: ${why}`, unknown: () => 'No se ha podido comprobar',
     dirty: (n: number) => (n === 1 ? '1 cambio sin guardar' : `${n} cambios sin guardar`), ignored: (n: number) => (n === 1 ? '1 archivo que git ignora' : `${n} archivos que git ignora`), unpushed: (n: number) => (n === 1 ? '1 commit sin subir' : `${n} commits sin subir`),
-    unmerged: (n: number) => (n === 1 ? '1 commit sin fusionar' : `${n} commits sin fusionar`), children: (n: number) => (n === 1 ? '1 workspace dentro' : `${n} workspaces dentro`),
+    unmerged: (n: number) => (n === 1 ? '1 commit sin fusionar' : `${n} commits sin fusionar`), children: (n: number) => (n === 1 ? '1 workspace dentro' : `${n} workspaces dentro`), terminals: (n: number) => (n === 1 ? '1 terminal abierta' : `${n} terminales abiertas`),
   },
 }
 
@@ -38,7 +38,7 @@ async function wasMerged(path: string, branch: string, head: string) {
 }
 
 /** What tools write again by themselves. */
-const REMADE = ['node_modules', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.next', '.turbo', '.cache', '.wrangler', '.expo', 'dist', 'build', 'target', 'DerivedData', 'coverage',
+const REMADE = ['node_modules', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.next', '.turbo', '.cache', '.expo', 'dist', 'build', 'target', 'DerivedData', 'coverage',
   '*.tsbuildinfo', '*.pyc', 'next-env.d.ts', '.DS_Store']
 
 /** How many ignored files would go with the workspace: the ones that no tool makes again and that the main one does not have too. */
@@ -60,9 +60,15 @@ async function onlyHere(path: string, git: (...args: string[]) => Promise<string
 /** What git knows about a workspace. It only reads, and what it cannot find out counts against closing. */
 export const inspect: Inspect = async (path, branch) => {
   const git = async (...args: string[]) => (await run(['git', '--no-optional-locks', '-C', path, ...args])).trim()
+  // Git would answer for the folder this runs in.
+  if (!path) return { kept: 'unknown', count: 0 }
   try {
     const changes = await git('status', '--porcelain', '--untracked-files=all')
     if (changes) return { kept: 'dirty', count: changes.split('\n').length }
+    // Changes that git was told not to look at.
+    const unseen = (await git('ls-files', '-v')).split('\n').filter(line => /^[a-zS] /.test(line)).map(line => lstat(join(path, line.slice(2))).then(() => 1, () => 0))
+    const hidden = (await Promise.all(unseen)).filter(Boolean).length
+    if (hidden) return { kept: 'dirty', count: hidden }
     const head = await git('rev-parse', 'HEAD')
     let base = ''
     for (const name of ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']) {
@@ -82,7 +88,7 @@ export const inspect: Inspect = async (path, branch) => {
   } catch { return { kept: 'unknown', count: 0 } }
 }
 
-interface Finished { id: string; source: string; worktree: string; place: Place; verdict: Verdict }
+interface Finished { id: string; source: string; worktree: string; place: Place; at: number; verdict: Verdict }
 /** held: can be undone. closing: its source is on it. */
 interface Closing { id: string; source: string; worktree: string; name: string; card: string; state: 'held' | 'closing'; releaseAt: number }
 
@@ -146,13 +152,14 @@ export class Closings {
       return a.state === 'done' && !live.has(a.id) && seen?.at === a.updatedAt && seen.outcome === 'finished'
     })
     if (!done) return
-    const id = `${source}:${worktree}`, key = here.map(a => a.updatedAt).join()
-    if (place.children) return { id, source, worktree, place, verdict: { kept: 'children', count: place.children } }
+    const id = `${source}:${worktree}`, key = here.map(a => a.updatedAt).join(), at = Math.max(...here.map(a => a.updatedAt))
+    if (place.children) return { id, source, worktree, place, at, verdict: { kept: 'children', count: place.children } }
+    if (place.terminals) return { id, source, worktree, place, at, verdict: { kept: 'terminals', count: place.terminals } }
     const known = this.#checked.get(id)
-    if (!again && known?.key === key && Date.now() - known.at < FRESH) return { id, source, worktree, place, verdict: known.verdict }
+    if (!again && known?.key === key && Date.now() - known.at < FRESH) return { id, source, worktree, place, at, verdict: known.verdict }
     const verdict = await (this.#options.inspect ?? inspect)(place.path, place.branch)
     this.#checked.set(id, { at: Date.now(), key, verdict })
-    return { id, source, worktree, place, verdict }
+    return { id, source, worktree, place, at, verdict }
   }
 
   #split() {
@@ -171,7 +178,7 @@ export class Closings {
     if (ready.length > 1) options.push({ label: say.all(ready.length), risky: true, sub: '' })
     const id = createHash('sha256').update(ready.map(f => f.id).join('\n')).digest('hex').slice(0, 16)
     return {
-      ...this.#blank(), id: `${CARD}-${id}`, question: say.finished(ready.length), options, finished: ready.length, kept: kept.length, text: this.text(),
+      ...this.#blank(), id: `${CARD}-${id}`, question: say.finished(ready.length), options, since: Math.max(...ready.map(f => f.at)), finished: ready.length, kept: kept.length, text: this.text(),
       laterUntil: this.#store.read<number>(LATER) ?? 0,
     }
   }
@@ -245,7 +252,10 @@ export class Closings {
         const [agents, places] = await Promise.all([source.agents(), source.places()])
         const place = places.get(closing.worktree)
         const now = place && await this.#check(closing.source, closing.worktree, agents, place, true)
-        if (now && 'gone' in now.verdict) {
+        // Git takes a while, and somebody may have started an agent there meanwhile.
+        const still = now && 'gone' in now.verdict && (await source.agents()).filter(a => a.worktree === closing.worktree)
+        if (still && (still.length !== place!.agents || still.some(a => a.state !== 'done' || a.updatedAt > now.at))) this.#found.delete(closing.id)
+        else if (now && 'gone' in now.verdict) {
           await source.close(closing.worktree)
           this.#found.delete(closing.id)
           this.#store.save({ ...this.#blank(), title: closing.name, state: 'answered', answer: SAY[this.#options.language].close(closing.name) })
