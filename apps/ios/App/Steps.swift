@@ -25,7 +25,7 @@ struct StepsView: View {
             }
             step(1, "This phone has to reach your computer") {
                 Link(destination: URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!) {
-                    Text("The easy way: Tailscale on both").strong().foregroundStyle(.goText).frame(minHeight: 44).contentShape(.rect)
+                    Text("The easy way: Tailscale on both").strong().foregroundStyle(.goText).multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(.rect)
                 }
             }
             step(2, "Paste this in a terminal of Orca") { terminal.padding(.top, 10) }
