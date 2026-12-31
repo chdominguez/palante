@@ -5,7 +5,7 @@ struct DeckView: View {
     /// Inside the tutorial, without the way to the settings.
     var lesson: Lesson?
     var openSettings: () -> Void = {}
-    @State private var spots = Spots()
+    @State var spots = Spots()
     @Namespace private var zoom
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.scenePhase) private var phase
@@ -18,22 +18,23 @@ struct DeckView: View {
                 if model.shown == nil { ending(room.safeAreaInsets) }
                 ForEach([model.next, model.shown].compactMap(\.self)) { card in
                     let top = card.id == model.shown?.id
-                    CardView(card: card, model: model, spots: spots, top: top, head: 72, zoom: zoom)
+                    CardView(card: card, model: model, spots: spots, top: top, head: Spots.head, zoom: zoom)
                         .safeAreaPadding(room.safeAreaInsets)
                         .coordinateSpace(.named("card"))
                         .modifier(Sheet(model: model, top: top))
                 }
-                if let lesson { Ghost(hint: lesson.hint, model: model, spots: spots) }
             }
             .frame(maxWidth: 560)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.origin = $0.origin; spots.size = $0.size }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect)
-            .gesture(CardPan(sideways: model.shown.map { spots.scrolling.contains($0.id) } ?? spots.scrolling.contains("end"), handle: pan))
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.size = $0.size; spots.origin = $0.origin }
+            .gesture(CardPan(sideways: model.shown.map { spots.scrolling.contains($0.id) } ?? spots.scrolling.contains("end"), touched: { spots.touched = $0 }, handle: pan))
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { model.size = $0 }
             .ignoresSafeArea()
         }
         .overlay(alignment: .top) { TopBar(model: model, spots: spots, openSettings: lesson == nil ? openSettings : nil).frame(maxWidth: 560) }
         .overlay(alignment: .top) { ToastView(model: model, spots: spots).frame(maxWidth: 560) }
+        .overlay { GuideLayer(model: model, lesson: lesson, spots: spots).frame(maxWidth: 560).ignoresSafeArea() }
         .background(.ink)
         .sheet(item: $model.composer, onDismiss: model.closeComposer) { ComposerView(model: model, last: $0) }
         .sheet(item: $model.creating, onDismiss: { Task { await model.refresh() } }) { NewAgentView(box: $0, model: model) }
@@ -104,6 +105,7 @@ private struct Sheet: ViewModifier {
             .rotationEffect(.degrees(offset.width / 40), anchor: .bottom)
             .offset(offset)
             .opacity(top ? model.fade : 1)
+            .onChange(of: top ? offset : nil, initial: true) { _, now in if let now { model.drawn = now } }
             .zIndex(top ? 1 : 0)
             .allowsHitTesting(top)
             .accessibilityHidden(!top)

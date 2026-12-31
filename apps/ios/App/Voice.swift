@@ -197,7 +197,7 @@ import SwiftUI
 
     /// The tutorial says the phrase for you.
     private func play(_ script: String) {
-        guard !listening, let card = model.shown else { return }
+        guard !listening, let card = model.shown, model.allowed(.voice) else { return }
         listening = true
         liveCard = card.id
         liveBox = nil

@@ -141,6 +141,17 @@
         }
       }
     },
+    "Answers by voice": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contestas hablando"
+          }
+        }
+      }
+    },
     "Ask": {
       "extractionState": "manual",
       "localizations": {
@@ -148,6 +159,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preguntar"
+          }
+        }
+      }
+    },
+    "Asks the agent before you decide": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preguntas al agente antes de decidir"
           }
         }
       }
@@ -181,6 +203,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bloquea %@"
+          }
+        }
+      }
+    },
+    "Brings back the one you left": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperas la que dejaste"
           }
         }
       }
@@ -245,6 +278,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Código caducado. Saca otro"
+          }
+        }
+      }
+    },
+    "Confirms what is hard to undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Así confirmas lo difícil de deshacer"
           }
         }
       }
@@ -357,13 +401,24 @@
         }
       }
     },
-    "Down: back": {
+    "Done": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abajo: volver"
+            "value": "Hecho"
+          }
+        }
+      }
+    },
+    "Double-tap %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca dos veces %@"
           }
         }
       }
@@ -422,13 +477,13 @@
         }
       }
     },
-    "Marked: all the way": {
+    "Leaves it for later": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Con marca: hasta el final"
+            "value": "La dejas para luego"
           }
         }
       }
@@ -554,13 +609,13 @@
         }
       }
     },
-    "Or say it": {
+    "Opens the whole message": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "O dilo"
+            "value": "Se abre el mensaje entero"
           }
         }
       }
@@ -594,28 +649,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pendiente"
-          }
-        }
-      }
-    },
-    "Pull to ask": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tira para preguntar"
-          }
-        }
-      }
-    },
-    "Push to answer": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Empuja para contestar"
           }
         }
       }
@@ -747,7 +780,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saltar"
+            "value": "Omitir"
           }
         }
       }
@@ -774,24 +807,90 @@
         }
       }
     },
-    "Take it back": {
+    "Swipe %@ all the way": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deshazlo"
+            "value": "Desliza %@ hasta el final"
           }
         }
       }
     },
-    "Tap to see it all": {
+    "Swipe %@ to the left": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para verlo todo"
+            "value": "Desliza %@ a la izquierda"
+          }
+        }
+      }
+    },
+    "Swipe %@ to the right": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desliza %@ a la derecha"
+          }
+        }
+      }
+    },
+    "Swipe the card down": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desliza la tarjeta hacia abajo"
+          }
+        }
+      }
+    },
+    "Swipe the card up": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desliza la tarjeta hacia arriba"
+          }
+        }
+      }
+    },
+    "Tap %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca %@"
+          }
+        }
+      }
+    },
+    "Tap %@ and say “%@”": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca %1$@ y di «%2$@»"
+          }
+        }
+      }
+    },
+    "Tap the card": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca la tarjeta"
           }
         }
       }
@@ -803,6 +902,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ya está"
+          }
+        }
+      }
+    },
+    "That's your answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Así contestas"
+          }
+        }
+      }
+    },
+    "The agent is answering": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El agente está contestando"
           }
         }
       }
@@ -895,23 +1016,23 @@
         }
       }
     },
-    "Up: not now": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arriba: ahora no"
-          }
-        }
-      }
-    },
     "Update the server": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Actualiza el servidor"
+          }
+        }
+      }
+    },
+    "Use the action %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa la acción %@"
           }
         }
       }

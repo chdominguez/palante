@@ -19,8 +19,8 @@ import XCTest
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func lane(_ name: String) -> XCUIElement { any("lane-\(name)") }
     private func drag(_ element: XCUIElement, _ dx: CGFloat, _ dy: CGFloat, from: CGVector = .init(dx: 0.1, dy: 0.5)) {
-        // The distances are those of a phone. A lane of an iPad is longer, and so is its push.
-        let dx = dx * max(1, element.frame.width / 362)
+        // The distances are those of a phone. A longer lane, like the ones of an iPad, needs a longer push.
+        let dx = dx * element.frame.width / 362
         let start = element.coordinate(withNormalizedOffset: from)
         start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: dy)), withVelocity: 700, thenHoldForDuration: 0.05)
     }
@@ -193,30 +193,30 @@ import XCTest
         XCTAssert(any("start").waitForExistence(timeout: 8))
         shot("welcome")
         drag(any("start"), 260, 0)
-        lesson("Push to answer")
+        lesson("Swipe Green to the right")
         shot("lesson-push")
         // Only the gesture of the step does something.
         drag(lane("other"), 0, -260, from: .init(dx: 0.5, dy: 0.5))
-        lesson("Push to answer")
+        lesson("Swipe Green to the right")
         drag(lane("Green"), 250, 0)
-        lesson("Take it back")
+        lesson("Tap Undo")
         app.buttons["undo"].tap()
-        lesson("Up: not now")
+        lesson("Swipe the card up")
         drag(lane("other"), 0, -260, from: .init(dx: 0.5, dy: 0.5))
-        lesson("Down: back")
+        lesson("Swipe the card down")
         drag(any("media"), 0, 260, from: .init(dx: 0.5, dy: 0.5))
-        lesson("Or say it")
+        lesson("Tap Auto voice and say “the second one”")
         any("voice").tap()
-        lesson("Tap to see it all")
+        lesson("Tap the card")
         any("media").tap()
         XCTAssert(app.buttons["close"].waitForExistence(timeout: 5))
         app.buttons["close"].tap()
-        lesson("Pull to ask")
+        lesson("Swipe Merge #42 to the left")
         drag(lane("Merge #42"), -170, 0, from: .init(dx: 0.7, dy: 0.5))
         XCTAssert(any("send").waitForExistence(timeout: 5))
         shot("lesson-ask")
         drag(any("send"), 260, 0)
-        lesson("Marked: all the way")
+        lesson("Swipe Merge #42 all the way")
         XCTAssert(lane("Merge #42").waitForExistence(timeout: 8))
         shot("lesson-risky")
         drag(lane("Merge #42"), 320, 0)
@@ -224,18 +224,75 @@ import XCTest
         shot("connect")
     }
 
+    // A picture of each lesson as somebody meets it: what to do, and which way, has to be on screen.
+    func testEveryLessonShowsItsGesture() { lessons("light") }
+    func testEveryLessonShowsItsGestureInTheDark() { lessons("dark", "-look", "dark") }
+    func testEveryLessonShowsItsGestureInTheLargestText() { lessons("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    private func lessons(_ name: String, _ more: String...) {
+        open(["-fresh"] + more, in: "es")
+        XCTAssert(any("start").waitForExistence(timeout: 8))
+        drag(any("start"), 260, 0)
+        let folded = name == "largest"
+        for step in 1...8 {
+            let bar = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Tutorial' AND value == %@", "\(step)/8")).firstMatch
+            XCTAssert(bar.waitForExistence(timeout: 12), "\(name) \(step)")
+            if !folded { question([1, 3, 5].contains(step) ? "¿De qué color el botón?" : "¿Fusiono la #42 ya?") }
+            for part in 1...2 {
+                Thread.sleep(forTimeInterval: part == 1 ? 1.6 : 0.8)
+                shot("\(name)-\(step)-\(part)")
+            }
+            switch step {
+            case 1: drag(near(lane("Verde")), 250, 0)
+            case 2: app.buttons["undo"].tap()
+            case 3: if folded { near(app.buttons["Ahora no"].firstMatch).tap() } else { drag(lane("other"), 0, -260, from: .init(dx: 0.5, dy: 0.5)) }
+            case 4: if folded { near(app.buttons["Volver"].firstMatch).tap() } else { drag(any("media"), 0, 260, from: .init(dx: 0.5, dy: 0.5)) }
+            case 5: any("voice").tap()
+            case 6:
+                folded ? near(app.buttons["Detalles"].firstMatch).tap() : any("media").tap()
+                XCTAssert(app.buttons["close"].waitForExistence(timeout: 5))
+                Thread.sleep(forTimeInterval: 2.5)
+                shot("\(name)-6-close")
+                app.buttons["close"].tap()
+            case 7:
+                drag(near(lane("Fusionar #42")), -170, 0, from: .init(dx: 0.7, dy: 0.5))
+                XCTAssert(any("send").waitForExistence(timeout: 5))
+                Thread.sleep(forTimeInterval: 1.5)
+                shot("\(name)-7-send")
+                drag(any("send"), 260, 0)
+            default: drag(near(lane("Fusionar #42")), 320, 0)
+            }
+        }
+        XCTAssert(any("command").waitForExistence(timeout: 8))
+    }
+    /// Scrolls to it, with text so large that the card does not fit.
+    private func near(_ element: XCUIElement) -> XCUIElement {
+        XCTAssert(element.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        return element
+    }
+
     func testTheTutorialCanBeSkippedAndRepeated() {
         open(["-fresh", "-server", "sample"])
         XCTAssert(any("start").waitForExistence(timeout: 8))
         drag(any("start"), 260, 0)
-        lesson("Push to answer")
+        lesson("Swipe Green to the right")
         app.buttons["skip"].tap()
+        question("Which colour for the button?")
+        // What was left out is shown on the deck, one gesture for each card.
+        Thread.sleep(forTimeInterval: 1)
+        shot("skipped-push")
+        drag(lane("Green"), 260, 0)
+        question("Merge #42 now?")
+        Thread.sleep(forTimeInterval: 1)
+        shot("skipped-undo")
+        app.buttons["undo"].tap()
         question("Which colour for the button?")
         app.buttons["settings"].tap()
         XCTAssert(app.buttons["tutorial"].waitForExistence(timeout: 5))
         shot("settings")
         app.buttons["tutorial"].tap()
-        lesson("Push to answer")
+        lesson("Swipe Green to the right")
         app.buttons["skip"].tap()
         XCTAssert(app.buttons["tutorial"].waitForExistence(timeout: 5))
     }

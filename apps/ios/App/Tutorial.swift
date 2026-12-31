@@ -2,105 +2,147 @@ import SwiftUI
 
 /// The gestures, learnt by doing them on sample cards. Each step lets through only its own.
 @Observable final class Lesson {
-    enum Step: Int, CaseIterable { case push, undo, later, back, voice, details, ask, risky }
-    enum Hint: Hashable { case push(LaneID, far: Bool), pull(LaneID), media, tap(Spot), up, down, none }
+    nonisolated enum Step: Int, CaseIterable {
+        case push, undo, later, back, voice, details, ask, risky
+        var move: Move {
+            switch self {
+            case .push: .answer
+            case .undo: .undo
+            case .later: .later
+            case .back: .back
+            case .voice: .voice
+            case .details: .details
+            case .ask: .ask
+            case .risky: .risky
+            }
+        }
+    }
 
     private(set) var step: Step? = .push
+    /// The step before this one has just been done.
+    private(set) var praising = false
+    /// Gestures that were not the one of the step, or fell short.
+    private(set) var misses = 0
     let model: DeckModel
+    let spots = Spots()
     @ObservationIgnored var finished: () -> Void = {}
+    @ObservationIgnored private var praise: Task<Void, Never>?
 
     init() {
         // The undo waits for you here.
         model = DeckModel(SampleDeck(undoSeconds: 600))
-        model.voice.script = String(localized: "The second one", table: "Sample")
+        model.voice.script = Self.phrase
         model.prompt = String(localized: "Why did e2e fail before?", table: "Sample")
         model.gate = { [weak self] in self?.lets($0) ?? true }
         model.did = { [weak self] in self?.did($0) }
-    }
-
-    private var expected: Move? {
-        switch step {
-        case .push: .answer
-        case .undo: .undo
-        case .later: .later
-        case .back: .back
-        case .voice: .voice
-        case .details: .details
-        case .ask: .ask
-        case .risky: .risky
-        case nil: nil
+        model.missed = { [weak self] in
+            Haptics.nudge()
+            self?.misses += 1
         }
     }
+    private static let phrase = String(localized: "The second one", table: "Sample")
 
-    private func lets(_ move: Move) -> Bool { move == expected || (step == .voice && move == .answer && model.voice.listening) }
+    private func lets(_ move: Move) -> Bool { move == step?.move || (step == .voice && move == .answer && model.voice.listening) }
 
     private func did(_ move: Move) {
-        guard let step, move == expected else { return }
-        withAnimation(.smooth) { self.step = Step(rawValue: step.rawValue + 1) }
-        guard self.step == nil else { return }
-        Task {
-            try? await Task.sleep(for: .seconds(1.4))
-            finished()
+        guard let step, move == step.move else { return }
+        // The others already felt it when their card left.
+        if [.undo, .back, .details].contains(move) { Haptics.done() }
+        if move == .voice { model.forget() }
+        self.step = Step(rawValue: step.rawValue + 1)
+        praising = true
+        praise?.cancel()
+        praise = Task {
+            try? await Task.sleep(for: .seconds(self.step == nil ? 1.4 : 0.9))
+            if Task.isCancelled { return }
+            if self.step == nil { return finished() }
+            praising = false
+            while model.shown == nil, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(300))
+                await model.refresh()
+            }
         }
     }
 
-    var title: LocalizedStringKey {
-        switch step {
-        case .push: "Push to answer"
-        case .undo: "Take it back"
-        case .later: "Up: not now"
-        case .back: "Down: back"
-        case .voice: "Or say it"
-        case .details: "Tap to see it all"
-        case .ask: "Pull to ask"
-        case .risky: "Marked: all the way"
-        case nil: "That's it"
+    nonisolated struct Heading: Hashable { var title: String; var gain: String?; var spoken: String?; var done = false }
+    /// How far it has got, and what to do now.
+    nonisolated struct Page: Equatable { var step: Step?; var heading: Heading }
+    var page: Page { .init(step: step, heading: heading) }
+
+    private var heading: Heading {
+        guard let step else { return .init(title: String(localized: "That's it"), done: true) }
+        if praising { return .init(title: String(localized: "Done"), done: true) }
+        if model.composer != nil {
+            let send = String(localized: "Send")
+            return .init(title: String(localized: "Swipe \(send) to the right"), spoken: String(localized: "Double-tap \(send)"))
         }
+        if step == .risky, model.shown == nil { return .init(title: String(localized: "The agent is answering")) }
+        return heading(step, folded: model.shown.map { spots.scrolling.contains($0.id) } ?? false)
     }
 
-    var hint: Hint {
+    /// What to do, what for, and how with VoiceOver.
+    func heading(_ step: Step, folded: Bool = false) -> Heading {
+        let green = SampleDeck.colour.options[0].label, merge = SampleDeck.merge.options[0].label
+        let (later, back, details) = (String(localized: "Not now"), String(localized: "Back"), String(localized: "Details"))
         switch step {
-        case .push: .push(.option(0), far: false)
-        case .undo: .tap(.undo)
-        case .later: .up
-        case .back: .down
-        case .voice: .tap(.voice)
-        case .details: .media
-        case .ask: .pull(.option(0))
-        case .risky: .push(.option(0), far: true)
-        case nil: .none
+        case .push: return .init(title: String(localized: "Swipe \(green) to the right"), gain: String(localized: "That's your answer"), spoken: String(localized: "Double-tap \(green)"))
+        case .undo: return .init(title: tap(String(localized: "Undo")))
+        case .later: return .init(title: folded ? tap(later) : String(localized: "Swipe the card up"), gain: String(localized: "Leaves it for later"), spoken: action(later))
+        case .back: return .init(title: folded ? tap(back) : String(localized: "Swipe the card down"), gain: String(localized: "Brings back the one you left"), spoken: action(back))
+        case .voice: return .init(title: String(localized: "Tap \(String(localized: "Auto voice")) and say “\(Self.phrase.lowercased())”"), gain: String(localized: "Answers by voice"))
+        case .details: return .init(title: folded ? tap(details) : String(localized: "Tap the card"), gain: String(localized: "Opens the whole message"))
+        case .ask: return .init(title: String(localized: "Swipe \(merge) to the left"), gain: String(localized: "Asks the agent before you decide"), spoken: action(String(localized: "Ask")))
+        case .risky: return .init(title: String(localized: "Swipe \(merge) all the way"), gain: String(localized: "Confirms what is hard to undo"), spoken: String(localized: "Double-tap \(merge)"))
         }
     }
+    private func tap(_ button: String) -> String { String(localized: "Tap \(button)") }
+    private func action(_ name: String) -> String { String(localized: "Use the action \(name)") }
 }
 
 struct TutorialView: View {
     let end: () -> Void
-    @State private var lesson = Lesson()
+    @State private var lesson: Lesson
+    /// The lesson as it was after its last change. See Scene.
+    @State private var page: Lesson.Page
+    @AppStorage("taught") private var taught = false
+
+    init(end: @escaping () -> Void) {
+        self.end = end
+        let lesson = Lesson()
+        _lesson = State(initialValue: lesson)
+        _page = State(initialValue: lesson.page)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 HStack(spacing: 5) {
                     ForEach(Lesson.Step.allCases, id: \.self) { step in
-                        Capsule().fill(step.rawValue < (lesson.step?.rawValue ?? 99) ? Color.go : step == lesson.step ? .text : .knob).frame(height: 5)
+                        Capsule().fill(step.rawValue < (page.step?.rawValue ?? 99) ? Color.go : step == page.step ? .text : .knob).frame(height: 5)
                     }
                 }
                 .accessibilityElement()
                 .accessibilityLabel("Tutorial")
-                .accessibilityValue(Text(verbatim: "\(min(8, (lesson.step?.rawValue ?? 7) + 1))/8"))
-                Button("Skip", action: end).strong().foregroundStyle(.muted).frame(minHeight: 44).accessibilityIdentifier("skip")
+                .accessibilityValue(Text(verbatim: "\(min(8, (page.step?.rawValue ?? 7) + 1))/8"))
+                Button("Skip", action: leave).strong().foregroundStyle(.muted).frame(minHeight: 44).accessibilityIdentifier("skip")
             }
             .padding(.horizontal, 24)
-            Text(lesson.title)
-                .font(.largeTitle).fontWeight(.semibold).tracking(-0.8).foregroundStyle(.text)
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .id(lesson.step)
-                .transition(.push(from: .trailing))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 16)
-                .accessibilityAddTraits([.isHeader, .updatesFrequently])
-                .accessibilityIdentifier("lesson")
-            DeckView(model: lesson.model, lesson: lesson)
+            ZStack(alignment: .topLeading) {
+                // Room for the longest one, so that the deck stays put from step to step.
+                ForEach(Lesson.Step.allCases, id: \.self) { words(lesson.heading($0)).hidden() }
+                words(page.heading)
+                    .id(page.heading)
+                    .transition(.push(from: .trailing))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(page.heading.title)
+                    .accessibilityValue([page.heading.gain, page.heading.spoken].compactMap(\.self).joined(separator: ". "))
+                    .accessibilityAddTraits([.isHeader, .updatesFrequently, .isStaticText])
+                    .accessibilityIdentifier("lesson")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 14)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            DeckView(model: lesson.model, lesson: lesson, spots: lesson.spots)
                 .clipShape(.rect(cornerRadius: 38))
                 .overlay { RoundedRectangle(cornerRadius: 38).strokeBorder(.line) }
                 .padding(.horizontal, 10).padding(.bottom, 6)
@@ -108,63 +150,27 @@ struct TutorialView: View {
         .frame(maxWidth: 600)
         .frame(maxWidth: .infinity)
         .background(.card)
-        .onAppear { lesson.finished = end }
-        .onChange(of: lesson.step) { AccessibilityNotification.ScreenChanged().post() }
+        .onAppear { lesson.finished = leave }
+        .task { for await now in Observations({ lesson.page }) where now != page { withAnimation(.smooth) { page = now } } }
+        .onChange(of: page.heading.done) {
+            if page.heading.done { AccessibilityNotification.Announcement(page.heading.title).post() } else { AccessibilityNotification.ScreenChanged().post() }
+        }
     }
-}
 
-/// A finger that shows the gesture until yours takes over.
-struct Ghost: View {
-    let hint: Lesson.Hint
-    let model: DeckModel
-    let spots: Spots
-    @Environment(\.accessibilityReduceMotion) private var calm
-
-    private enum Phase: CaseIterable { case away, touch, move, lift }
-
-    var body: some View {
-        if let path, !model.holding, !model.busy, model.composer == nil, model.details == nil, !model.voice.listening {
-            if calm {
-                finger.position(path.start).overlay { if path.move != .zero { arrow(path.move).position(x: path.start.x + path.move.width * 0.5, y: path.start.y + path.move.height * 0.5) } }
-            } else {
-                PhaseAnimator(Phase.allCases) { phase in
-                    let gone = phase == .move || phase == .lift
-                    finger
-                        .scaleEffect(phase == .away || phase == .lift ? 1.35 : 1)
-                        .opacity(phase == .away || phase == .lift ? 0 : 1)
-                        .position(x: path.start.x + (gone ? path.move.width : 0), y: path.start.y + (gone ? path.move.height : 0))
-                } animation: { phase in
-                    switch phase {
-                    case .away: .linear(duration: 0.5)
-                    case .touch: .easeOut(duration: 0.3)
-                    case .move: path.move == .zero ? .linear(duration: 0.35) : .smooth(duration: 0.85)
-                    case .lift: .easeIn(duration: 0.25)
-                    }
-                }
-                .id(hint)
+    private func words(_ heading: Lesson.Heading) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                if heading.done { Image(systemName: "checkmark.circle.fill") }
+                Text(heading.title).tracking(-0.5).lineLimit(2).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
             }
+            .font(.title).fontWeight(.semibold).foregroundStyle(heading.done ? .goText : .text)
+            if let gain = heading.gain { Text(gain).font(.body).foregroundStyle(.muted) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var finger: some View {
-        Circle().fill(.text.opacity(0.28)).overlay { Circle().strokeBorder(.text, lineWidth: 3) }.frame(width: 50, height: 50)
-            .shadow(color: .black.opacity(0.3), radius: 8).allowsHitTesting(false).accessibilityHidden(true)
-    }
-    private func arrow(_ by: CGSize) -> some View {
-        Image(systemName: by.width > 0 ? "arrow.right" : by.width < 0 ? "arrow.left" : by.height < 0 ? "arrow.up" : "arrow.down")
-            .font(.title).fontWeight(.semibold).foregroundStyle(.text).allowsHitTesting(false).accessibilityHidden(true)
-    }
-
-    private var path: (start: CGPoint, move: CGSize)? {
-        let card = model.shown?.id ?? ""
-        return switch hint {
-        case .media: spots.frames[.media(card: card)].map { (CGPoint(x: $0.midX, y: $0.midY), .zero) }
-        case .push(let lane, let far): spots.frames[.lane(lane, card: card)].map { (CGPoint(x: $0.minX + 29, y: $0.midY), CGSize(width: ($0.width - Reach.knob) * (far ? 1 : 0.75), height: 0)) }
-        case .pull(let lane): spots.frames[.lane(lane, card: card)].map { (CGPoint(x: $0.maxX - 60, y: $0.midY), CGSize(width: -150, height: 0)) }
-        case .tap(let spot): spots.frames[spot].map { (CGPoint(x: $0.midX, y: $0.midY), .zero) }
-        case .up: (CGPoint(x: model.size.width / 2, y: model.size.height * 0.62), CGSize(width: 0, height: -190))
-        case .down: (CGPoint(x: model.size.width / 2, y: model.size.height * 0.3), CGSize(width: 0, height: 190))
-        case .none: nil
-        }
+    private func leave() {
+        Skipped.leave(at: lesson.step, first: !taught)
+        end()
     }
 }

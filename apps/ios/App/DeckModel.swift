@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the finger or the voice wants to do. The tutorial lets through one at a time.
-enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voice }
+nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voice }
 
 @Observable final class DeckModel {
     struct Step: Equatable { let id: String; let action: Action; let until: Date; let way: Way; var launch = false }
@@ -49,6 +49,8 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
     private(set) var holding = false
     var offset = CGSize.zero
     var fade = 1.0
+    /// The offset the card on screen was last drawn with. Nothing without a view.
+    @ObservationIgnored var drawn: CGSize?
     @ObservationIgnored private var notch = 0
     @ObservationIgnored private var vertical = false
 
@@ -59,6 +61,9 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
     // The tutorial
     @ObservationIgnored var gate: ((Move) -> Bool)?
     @ObservationIgnored var did: ((Move) -> Void)?
+    /// A gesture that was not let through, or fell short.
+    @ObservationIgnored var missed: (() -> Void)?
+    var teaching: Bool { gate != nil }
 
     var draft: Draft?
     @ObservationIgnored private(set) lazy var voice = Voice(model: self)
@@ -116,7 +121,11 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
 
     // Actions
 
-    private func allowed(_ move: Move) -> Bool { gate?(move) ?? true }
+    func allowed(_ move: Move) -> Bool {
+        guard gate?(move) == false else { return true }
+        missed?()
+        return false
+    }
 
     /// Does it, takes the card away and brings the next one.
     @discardableResult private func perform(_ id: String, _ action: Action, leaving way: Way? = nil) async -> Bool {
@@ -179,7 +188,7 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
         case .option(let i):
             guard card.options.indices.contains(i) else { return }
             let move: Move = card.options[i].risky ? .risky : .answer
-            guard allowed(move) else { return nudge(lane) }
+            guard gate?(move) ?? true else { return nudge(lane) }
             sent = lane
             await answer(card, .answer(option: i), card.options[i].label, move)
         }
@@ -207,7 +216,7 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
     func back(_ step: Step? = nil) async {
         guard !busy else { return }
         taken.removeAll { $0.until <= .now }
-        guard let step = step ?? taken.last, taken.contains(step) else { return rest() }
+        guard let step = step ?? taken.last, taken.contains(step) else { missed?(); return rest() }
         let move: Move = step.action == .undo ? .undo : .back
         guard allowed(move) else { return rest() }
         taken.removeAll { $0 == step }
@@ -233,10 +242,22 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
         if calm { shown = card; return }
         beneath = before?.id == id ? nil : before
         shown = card
-        offset = far(way)
         // It has to be drawn out there once: a card that is put in and moved in the same update stays outside.
-        try? await Task.sleep(for: .milliseconds(30))
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { offset = .zero } completion: { [weak self] in self?.beneath = nil }
+        // A busy phone can take long to draw, or miss the way in: then it comes in again.
+        for _ in 0..<3 {
+            offset = far(way)
+            _ = await seen(offset)
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { offset = .zero } completion: { [weak self] in self?.beneath = nil }
+            if await seen(.zero) { return }
+        }
+    }
+    /// Waits until the card is drawn there. A finger that moves it meanwhile is as good.
+    private func seen(_ place: CGSize) async -> Bool {
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(15))
+            if drawn == nil || drawn == place || offset != place { return true }
+        }
+        return false
     }
 
     func openDetails() {
@@ -246,7 +267,7 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
     func closedDetails() { did?(.details) }
 
     func nudge(_ lane: LaneID) {
-        Haptics.nudge()
+        if let missed { missed() } else { Haptics.nudge() }
         nudged[lane, default: 0] += 1
     }
 
@@ -254,6 +275,8 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
 
     func compose(_ mode: Composer.Mode, option: Int? = nil) {
         guard let card = shown, composer == nil, !busy else { return }
+        // The tutorial has no step for your own words.
+        guard mode == .ask || !teaching else { missed?(); return }
         guard allowed(mode == .ask ? .ask : .answer) else { return }
         composer = Composer(mode: mode, card: card, option: option, text: mode == .answer ? words : prompt)
     }
@@ -322,6 +345,12 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
         }
     }
 
+    /// Leaves nothing to take back.
+    func forget() {
+        taken = []
+        withAnimation(calm ? nil : .snappy) { toast = nil }
+    }
+
     // The finger
 
     /// The first points decide: along a lane, or the whole card.
@@ -362,7 +391,10 @@ enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voic
         let (go, lane, push, height) = (ready && !cancelled, lane, push, offset.height)
         holding = false
         ready = false
-        guard go else { return rest() }
+        guard go else {
+            if !cancelled { missed?() }
+            return rest()
+        }
         if vertical { Task { height < 0 ? await later() : await back() } }
         else if let lane {
             rest()
