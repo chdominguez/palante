@@ -69,11 +69,6 @@ struct StepsView: View {
         }
         .background(.card, in: .rect(cornerRadius: 18))
         .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.line) }
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(2))
-            copied = false
-        }
     }
 
     private struct Half: ViewModifier {

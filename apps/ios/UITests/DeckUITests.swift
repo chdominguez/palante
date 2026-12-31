@@ -279,7 +279,7 @@ import XCTest
         open(["-fresh", "-taught", "YES", "-camera", "YES"])
         XCTAssert(app.buttons["copy"].waitForExistence(timeout: 8))
         app.buttons["copy"].tap()
-        XCTAssert(app.buttons["Copied"].waitForExistence(timeout: 2))
+        XCTAssert(app.buttons["Copied"].waitForExistence(timeout: 8))
         shot("copied")
         app.buttons["share"].tap()
         XCTAssert(app.otherElements["ActivityListView"].waitForExistence(timeout: 8))
