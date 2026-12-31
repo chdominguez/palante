@@ -3,6 +3,7 @@ import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Car
 import { Closings, isFinished, type Inspect } from './closing.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
+import { kindOf, recover, toAct, type By } from './record.ts'
 import type { Agent, Entry, Place, Reply, Source } from './source.ts'
 import type { Store } from './store.ts'
 
@@ -82,6 +83,11 @@ export class Engine {
     this.#options = options
     this.launches = new Launches(store, sources, options.undoSeconds, options.projects)
     this.closings = new Closings(store, sources, options)
+    // Once: what was answered before there was a record.
+    if (!store.read('recovered')) store.together(() => {
+      for (const act of recover(store.cards(), options.laterMinutes)) store.record(act)
+      store.write('recovered', Date.now())
+    })
     for (const card of store.live()) {
       if (card.state === 'held') this.#releaseLater(card)
       // The process died mid-send. The next tick reads the chat and finds out whether it arrived.
@@ -269,7 +275,7 @@ export class Engine {
         ...(kept ? {} : { thread: [], laterUntil: 0, error: current?.error === 'changed' ? 'changed' as const : '' as const, since: agent.updatedAt }),
         ...(current && asked ? { thread: current.thread.with(-1, { q: asked, a: reply || (at > entries.findLastIndex(e => e.role === 'user' && e.text?.includes(asked)) ? message.slice(0, 220) : undefined) }), laterUntil: 0, error: '' as const } : {}),
         source, session: agent.id, hash: key, text: message || picker?.text || '', busy: false,
-        picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined, steps: answerable ? stepsOf(picker!) : undefined, replies: undefined,
+        picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined, steps: answerable ? stepsOf(picker!) : undefined, replies: undefined, permission: picker?.permission, by: undefined,
         title: place?.name || agent.title, repo: place?.repo || agent.repo, branch: place?.branch ?? '', path: place?.path ?? '',
       })
     }
@@ -320,9 +326,9 @@ export class Engine {
   }
 
   /** Answers with a lane or with free text. It goes out when the undo window closes. */
-  answer(id: string, choice: { option?: unknown; text?: unknown; replies?: unknown }): Card {
-    if (isFinished(id)) return this.closings.answer(id, choice.option)
-    const card = this.#open(id)
+  answer(id: string, choice: { option?: unknown; text?: unknown; replies?: unknown }, by?: By): Card {
+    if (isFinished(id)) return this.closings.answer(id, choice.option, by)
+    const card = { ...this.#open(id), by }
     if (card.picker) throw new Conflict('This question can only be answered on screen')
     if (card.steps) {
       const replies = toReplies(card.steps, choice.replies)
@@ -349,11 +355,18 @@ export class Engine {
     return this.#store.save({ ...card, state: 'open', answer: '', releaseAt: 0 })
   }
 
-  later(id: string): Card {
+  later(id: string, by?: By): Card {
     const until = Date.now() + this.#options.laterMinutes * 60_000
-    return isFinished(id) ? this.closings.later(id, until) : this.#store.save({ ...this.#open(id), laterUntil: until })
+    const card = isFinished(id) ? this.closings.later(id, until) : this.#store.save({ ...this.#open(id), laterUntil: until })
+    this.#store.record(toAct({ ...card, answer: '', choice: -1 }, 'later', Date.now(), by))
+    return card
   }
-  back(id: string): Card {
+  back(id: string, by?: By): Card {
+    const card = this.#back(id)
+    this.#store.record(toAct({ ...card, answer: '', choice: -1 }, 'back', Date.now(), by))
+    return card
+  }
+  #back(id: string): Card {
     if (isFinished(id)) return this.closings.later(id, 0)
     const card = this.#store.get(id)
     // Written again while it was put off.
@@ -361,8 +374,8 @@ export class Engine {
     return this.#store.save({ ...this.#open(now ?? id), laterUntil: 0 })
   }
 
-  async ask(id: string, question: unknown, option: unknown): Promise<Card> {
-    const card = this.#open(id)
+  async ask(id: string, question: unknown, option: unknown, by?: By): Promise<Card> {
+    const card = this.#open(id), at = Date.now()
     const text = typeof question === 'string' ? question.trim().slice(0, 4000) : ''
     if (!text) throw new Conflict('Empty question')
     const source = this.#sources[sourceOf(card)]
@@ -375,7 +388,12 @@ export class Engine {
       this.#store.save({ ...card, state: 'open', error: 'failed' })
       throw error
     }
-    return this.#store.save({ ...card, state: 'asked', error: '', thread: [...card.thread, { q: text }] })
+    const asked: Card = { ...card, state: 'asked', error: '', thread: [...card.thread, { q: text }] }
+    this.#store.together(() => {
+      this.#store.save(asked)
+      this.#store.record(toAct({ ...card, answer: text, choice: -1 }, 'ask', at, by))
+    })
+    return asked
   }
 
   /** The card leaves out options without words, and the source counts them all. */
@@ -428,7 +446,10 @@ export class Engine {
     // The owner wants nothing else from it, so its workspace may be offered for closing.
     const seen = card.left?.length && card.choice === LEAVE && this.#store.read<object>(`seen:${card.session}`)
     if (seen) this.#store.write(`seen:${card.session}`, { ...seen, outcome: 'finished' })
-    this.#store.save({ ...card, state: 'answered', releaseAt: 0 })
+    this.#store.together(() => {
+      this.#store.save({ ...card, state: 'answered', releaseAt: 0 })
+      this.#store.record(toAct(card, kindOf(card), card.releaseAt - this.#options.undoSeconds * 1000, card.by))
+    })
   }
 }
 

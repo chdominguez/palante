@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Card } from './cards.ts'
+import type { Act } from './record.ts'
 
-/** Cards as JSON documents in SQLite, plus a small key-value table. */
+/** Cards as JSON documents in SQLite, a small key-value table, and the record of what the owner decided, which only grows. */
 export class Store {
   #db: DatabaseSync
   constructor(path: string) {
@@ -9,7 +10,9 @@ export class Store {
     this.#db.exec(`PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, live INTEGER NOT NULL, updated INTEGER NOT NULL, doc TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS cards_live ON cards (live, updated);
-      CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, doc TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);`)
   }
   get(id: string): Card | undefined {
     const row = this.#db.prepare('SELECT doc FROM cards WHERE id = ?').get(id)
@@ -20,6 +23,22 @@ export class Store {
     const live = card.state === 'answered' || card.state === 'gone' ? 0 : 1
     this.#db.prepare('INSERT OR REPLACE INTO cards VALUES (?, ?, ?, ?)').run(card.id, live, card.updatedAt, JSON.stringify(card))
     return card
+  }
+  cards(): Card[] { return this.#db.prepare('SELECT doc FROM cards').all().map(r => JSON.parse(r.doc as string)) }
+  /** All of it or nothing. */
+  together(work: () => void) {
+    this.#db.exec('BEGIN IMMEDIATE')
+    try {
+      work()
+      this.#db.exec('COMMIT')
+    } catch (error) {
+      this.#db.exec('ROLLBACK')
+      throw error
+    }
+  }
+  record(act: Act) { this.#db.prepare('INSERT INTO decisions (at, kind, doc) VALUES (?, ?, ?)').run(act.at, act.kind, JSON.stringify(act)) }
+  acts(from: number, to: number): Act[] {
+    return this.#db.prepare('SELECT doc FROM decisions WHERE at >= ? AND at < ? ORDER BY at').all(from, to).map(r => JSON.parse(r.doc as string))
   }
   live(): Card[] {
     return this.#db.prepare('SELECT doc FROM cards WHERE live = 1').all().map(r => JSON.parse(r.doc as string))

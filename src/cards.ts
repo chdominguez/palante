@@ -1,3 +1,4 @@
+import type { By } from './record.ts'
 import type { Asked, Reply } from './source.ts'
 
 export interface Option { label: string; risky: boolean; sub?: string }
@@ -44,6 +45,8 @@ export interface Card extends Decision {
   picker: boolean
   /** Id of the on-screen question the answer goes to, when its source can answer it. */
   pending?: string
+  /** It asks to be let do something, so words instead of a yes are a no. */
+  permission?: boolean
   /** The questions on screen, when a lane is not enough to answer them. */
   steps?: Step[]
   replies?: Reply[]
@@ -54,6 +57,8 @@ export interface Card extends Decision {
   answer: string
   /** Which of the options that was, or -1 for the owner's own words. */
   choice?: number
+  /** Where a held answer came from. */
+  by?: By
   /** When a held answer goes out. */
   releaseAt: number
   error: '' | 'failed' | 'changed'

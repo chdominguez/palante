@@ -114,7 +114,7 @@ export class T3 implements Source {
         case 'approval_request': {
           const what = item.prompt ?? item.reason ?? '', [allow, deny] = ALLOW[this.#options.language] as [string, string]
           return [{
-            kind: 'question', pending, text: `${allow}? ${what || item.requestKind}`, options: [allow, deny], risky: [allow],
+            kind: 'question', pending, text: `${allow}? ${what || item.requestKind}`, options: [allow, deny], risky: [allow], permission: true,
             id: what && what.length <= VISIBLE && !what.includes('\n') ? item.requestId : undefined,
           }]
         }

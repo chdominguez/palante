@@ -10,7 +10,8 @@ import { setup } from './helpers.ts'
 const origin = 'https://deck.example.com:8490'
 const { store, host, engine } = setup()
 const config = { origin, logins: ['Me@example.com'], undoSeconds: 0.05, language: 'en', port: 0, owner: '', laterMinutes: 1, stateDir: '' } as const
-const app = createApp({ config: { ...config, logins: [...config.logins] }, store, engine, token: 'abc123', web: join(import.meta.dirname, '../web') })
+let heard = ''
+const app = createApp({ config: { ...config, logins: [...config.logins] }, store, engine, token: 'abc123', web: join(import.meta.dirname, '../web'), transcribe: async () => heard })
 await new Promise<void>(resolve => app.listen(0, '127.0.0.1', resolve))
 after(() => { engine.stop(); app.close() })
 
@@ -74,4 +75,29 @@ test('the owner starts agents, a program does not', async () => {
   assert.deepEqual((await call('GET', '/api/deck', owner)).json.launches.map((l: any) => l.id), [json.id])
   assert.equal((await call('POST', `/api/launches/${json.id}/undo`, owner, {})).json.task, 'Hi')
   assert.deepEqual((await call('GET', '/api/deck', owner)).json.launches, [])
+})
+
+test('the record knows the device and what was said, and only the owner reads it', async () => {
+  const answer = async (question: string, body: object, headers = {}, said = '') => {
+    const { id } = engine.post({ question, options: [{ label: 'Tabs' }, { label: 'Spaces' }] })
+    heard = said
+    if (said) assert.equal((await call('POST', `/api/hear/${id}`, { ...owner, 'content-type': 'audio/l16' }, 'sound')).status, 200)
+    await call('POST', `/api/cards/${id}/answer`, { ...owner, ...headers }, body)
+    await new Promise(resolve => setTimeout(resolve, 90))
+    const { client, device, how, source } = store.acts(0, Infinity).find(a => a.card === id)!
+    return [client, device, how, source]
+  }
+  assert.deepEqual(await answer('A?', { option: 0 }, { 'user-agent': 'Mozilla/5.0 (Linux; Android 16)' }), ['web', 'Android', 'lane', 'program'])
+  assert.deepEqual(await answer('B?', { option: 1 }, {}, 'spaces'), ['web', undefined, 'voice', 'program'])
+  assert.deepEqual(await answer('C?', { option: 0 }, {}, 'spaces'), ['web', undefined, 'lane', 'program'], 'another lane than the one that was said')
+  assert.deepEqual(await answer('D?', { text: 'Neither of them works here' }), ['web', undefined, 'text', 'program'])
+  assert.deepEqual(await answer('E?', { text: 'So neither of them works here' }, {}, 'neither of them works here'), ['web', undefined, 'voice', 'program'])
+
+  const recap = (query: string, headers: Record<string, string> = owner) => call('GET', `/api/recap${query}`, headers)
+  const year = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format().slice(0, 4)
+  const { json } = await recap('?zone=Asia/Tokyo')
+  assert.deepEqual([json.period, json.zone, json.replied], [year, 'Asia/Tokyo', 2])
+  assert.equal((await recap('?period=2001-02')).json.decisions, 0)
+  for (const bad of ['?period=2026-13', '?period=soon', '?zone=Nowhere']) assert.equal((await recap(bad)).status, 400, bad)
+  assert.equal((await recap('', { authorization: 'Bearer abc123' })).status, 403)
 })

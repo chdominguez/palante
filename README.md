@@ -105,6 +105,20 @@ Tap the count for the agents that are at work and for how long. With a queue of 
 { "machines": { "box1": {}, "box2": null }, "jobs": [{ "name": "build", "session": "...", "state": "running", "machine": "box1", "started": 1767225600, "min": 25 }, { "name": "tests", "state": "waiting" }] }
 ```
 
+## Record
+
+Every decision is kept for good in the database of the server, with its question, when it came and when you answered, the project, the agent, the device, and whether you pushed, typed or said it. What you undo is not a decision. It never leaves your server.
+
+`GET /api/recap?period=2026-12&zone=Europe/Madrid` counts a month or a year. Without them it is this year, in the time zone of the server.
+
+| Count | It is |
+|---|---|
+| `accepted` | A lane that goes ahead as proposed: a yes, the recommended one, or the only one that does not stop |
+| `denied` | A lane that stops: "No", "Wait", "Leave it as it is" |
+| `chosen` | Another of several lanes that go ahead, or several questions at once |
+| `replied` | Your own words |
+| `asked` | A question back, which decides nothing |
+
 ## Auto voice
 
 | Say | It does |

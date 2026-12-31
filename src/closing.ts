@@ -3,6 +3,7 @@ import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { clean, type Card } from './cards.ts'
 import { Conflict } from './launch.ts'
+import { toAct, type Act, type By } from './record.ts'
 import { run } from './run.ts'
 import type { Agent, Place, Source } from './source.ts'
 import type { Store } from './store.ts'
@@ -90,7 +91,7 @@ export const inspect: Inspect = async (path, branch) => {
 
 interface Finished { id: string; source: string; worktree: string; place: Place; at: number; verdict: Verdict }
 /** held: can be undone. closing: its source is on it. */
-interface Closing { id: string; source: string; worktree: string; name: string; card: string; state: 'held' | 'closing'; releaseAt: number }
+interface Closing { id: string; source: string; worktree: string; name: string; card: string; state: 'held' | 'closing'; releaseAt: number; /** The push that asked for it, which may be for several. */ act?: Act }
 
 const KEY = 'closing:', LATER = 'finished:later'
 /** The card of finished work. Its id changes with its lanes, so a push never lands on another workspace. */
@@ -178,7 +179,7 @@ export class Closings {
     if (ready.length > 1) options.push({ label: say.all(ready.length), risky: true, sub: '' })
     const id = createHash('sha256').update(ready.map(f => f.id).join('\n')).digest('hex').slice(0, 16)
     return {
-      ...this.#blank(), id: `${CARD}-${id}`, question: say.finished(ready.length), options, since: Math.max(...ready.map(f => f.at)), finished: ready.length, kept: kept.length, text: this.text(),
+      ...this.#blank(), id: `${CARD}-${id}`, source: ready[0]!.source, question: say.finished(ready.length), options, since: Math.max(...ready.map(f => f.at)), finished: ready.length, kept: kept.length, text: this.text(),
       laterUntil: this.#store.read<number>(LATER) ?? 0,
     }
   }
@@ -204,16 +205,17 @@ export class Closings {
     }
   }
 
-  answer(id: string, option: unknown): Card {
+  answer(id: string, option: unknown, by?: By): Card {
     const card = this.card(), { ready } = this.#split()
     if (card?.id !== id) throw new Conflict('Other workspaces are finished now')
     const label = Number.isInteger(option) ? card.options[option as number]?.label : undefined
     if (!label) throw new Conflict('No such workspace')
     const all = ready.length > 1 && option === card.options.length - 1
     const releaseAt = Date.now() + this.#options.undoSeconds * 1000
+    const act = toAct({ ...card, answer: label, choice: option as number }, 'accept', Date.now(), by)
     for (const f of all ? ready : [ready[option as number]!]) {
       this.#failed.delete(f.id)
-      this.#store.write(KEY + f.id, { id: f.id, source: f.source, worktree: f.worktree, name: f.place.name, card: id, state: 'held', releaseAt } satisfies Closing)
+      this.#store.write(KEY + f.id, { id: f.id, source: f.source, worktree: f.worktree, name: f.place.name, card: id, state: 'held', releaseAt, act } satisfies Closing)
     }
     this.#releaseLater(id, releaseAt)
     return { ...card, state: 'held', answer: label, releaseAt }
@@ -244,6 +246,7 @@ export class Closings {
   async #release(card: string) {
     const held = this.#all().filter(c => c.card === card && c.state === 'held' && c.releaseAt <= Date.now() + 5)
     for (const closing of held) this.#store.write(KEY + closing.id, { ...closing, state: 'closing' })
+    let act = held[0]?.act
     for (const closing of held) {
       try {
         const source = this.#sources[closing.source]
@@ -258,7 +261,12 @@ export class Closings {
         else if (now && 'gone' in now.verdict) {
           await source.close(closing.worktree)
           this.#found.delete(closing.id)
-          this.#store.save({ ...this.#blank(), title: closing.name, state: 'answered', answer: SAY[this.#options.language].close(closing.name) })
+          this.#store.together(() => {
+            this.#store.save({ ...this.#blank(), title: closing.name, state: 'answered', answer: SAY[this.#options.language].close(closing.name) })
+            if (act) this.#store.record(act)
+          })
+          // One push, however many it closes.
+          act = undefined
         } else if (now) this.#found.set(closing.id, now)
         else this.#found.delete(closing.id)
       } catch (error) {

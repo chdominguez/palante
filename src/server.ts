@@ -11,9 +11,10 @@ import { NAME } from './name.ts'
 import { Now } from './now.ts'
 import { readPull, type Pull } from './pull.ts'
 import { path as draw, qr } from './qr.ts'
+import { totals, type By } from './record.ts'
 import type { SignIn } from './signin.ts'
 import type { Store } from './store.ts'
-import { hear, repoIn, type Transcriber } from './voice.ts'
+import { hear, repoIn, type Heard, type Transcriber } from './voice.ts'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -67,7 +68,7 @@ async function readBody(req: IncomingMessage): Promise<any> {
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 /** What the browser needs. The message goes with the details, and paths and hashes stay here. */
-const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, ...card }: Card) => ({
+const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, by, permission, ...card }: Card) => ({
   ...card, canAsk: !!session && !card.picker && !pending,
   // An app from before there were steps takes it for one that is answered elsewhere.
   picker: card.picker || !!card.steps,
@@ -102,6 +103,16 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     return request
   }
 
+  /** What was heard over each card. Clients send the words or the lane and not that they were said, so it is told here, also for old ones. */
+  const said = new Map<string, (Heard & { text: string; at: number })[]>()
+  function how(id: string, action: string, body: any): By['how'] {
+    const typed = [body.text, ...(Array.isArray(body.replies) ? body.replies.map((r: any) => r?.text) : [])].filter(t => typeof t === 'string' && t)
+    const voice = said.get(id)?.some(h => Date.now() - h.at < 600_000 && h.text && typed.some(t => t.includes(h.text))
+      || Date.now() - h.at < 15_000 && (h.do === 'answer' ? action === 'answer' && h.option === body.option : h.do === action))
+    said.delete(id)
+    return voice ? 'voice' : typed.length ? 'text' : 'lane'
+  }
+
   /** A page that points its own name at this address would carry its own host. */
   function checkHost(req: IncomingMessage) {
     if (req.headers.host !== host) throw new HttpError(421, 'Wrong host')
@@ -111,7 +122,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
    * Programs hold a token and can only post questions. People sign in, or come through Tailscale, which sets the login header.
    * A phone with the app holds a token of its own, and is judged by it alone: once removed, no header lets it in.
    */
-  function identify(req: IncomingMessage): { who: 'program' | 'owner' | 'device'; login?: string; device?: string } {
+  function identify(req: IncomingMessage): { who: 'program' | 'owner' | 'device'; login?: string; device?: string; name?: string } {
     const bearer = req.headers.authorization?.match(/^Bearer (\w+)$/)?.[1]
     if (bearer) {
       if (same(bearer, token)) return { who: 'program' }
@@ -129,7 +140,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       if (!logins.has(login)) throw new HttpError(403, 'Not allowed')
     }
     if (req.method !== 'GET' && req.headers.origin !== config.origin) throw new HttpError(403, 'Wrong origin')
-    return device ? { who: 'device', device: device.id } : { who: 'owner', login }
+    return device ? { who: 'device', device: device.id, name: device.name } : { who: 'owner', login }
   }
 
   const find = (id: string) => engine.find(id) ?? (() => { throw new HttpError(404, 'No such card') })()
@@ -145,7 +156,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       if (!token) throw new HttpError(410, 'Code expired')
       return { token }
     }
-    const { who, login, device } = identify(req)
+    const { who, login, device, name } = identify(req)
 
     if (route === 'POST questions') return { id: engine.post(await readBody(req)).id }
     if (route === 'GET questions/:id') {
@@ -191,7 +202,12 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
         const text = await transcribe(sound)
         return { text, repo: repoIn(text, await engine.launches.repos().then(r => [...r.repos, ...r.hidden], () => [])) }
       }
-      return hear(sound, transcribe, config.language, card?.options, card?.recommended)
+      const heard = await hear(sound, transcribe, config.language, card?.options, card?.recommended)
+      if (card) {
+        if (said.size > 50) said.clear()
+        said.set(id, [...said.get(id) ?? [], { ...heard, text: heard.text.trim(), at: Date.now() }])
+      }
+      return heard
     }
 
     if (route === 'GET repos') return { ...await engine.launches.repos(), folders: await engine.launches.folders() }
@@ -204,6 +220,17 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     }
     if (route === 'POST launches/:id/undo') return publicLaunch(engine.launches.undo(id))
     if (route === 'POST launches/:id/retry') return publicLaunch(engine.launches.retry(id))
+
+    if (route === 'GET recap') {
+      const query = new URL(req.url!, config.origin).searchParams
+      const zone = query.get('zone') || Intl.DateTimeFormat().resolvedOptions().timeZone
+      let today
+      try { today = new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format() } catch { throw new HttpError(400, 'No such zone') }
+      const period = query.get('period') || today.slice(0, 4), start = /^\d{4}(-\d{2})?$/.test(period) ? Date.parse(period) : NaN
+      if (Number.isNaN(start)) throw new HttpError(400, 'A period is a year or a month, like 2026 or 2026-12')
+      // A day more at each end: no clock is further from this one.
+      return totals(store.acts(start - 86_400_000, start + (period.length > 4 ? 32 : 367) * 86_400_000), period, zone)
+    }
 
     if (route === 'POST signout') {
       if (device) devices.remove(device)
@@ -225,12 +252,16 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
 
     if (req.method !== 'POST' || group !== 'cards' || !id) throw new HttpError(404, 'Not found')
     const body = await readBody(req)
+    const by: By = {
+      client: device ? 'app' : 'web', how: how(id, action, body),
+      device: name ?? ['iPhone', 'iPad', 'Android', 'Macintosh', 'Windows', 'Linux'].find(x => req.headers['user-agent']?.includes(x)),
+    }
     switch (action) {
-      case 'answer': return publicCard(engine.answer(id, { option: body.option, text: body.text, replies: body.replies }))
-      case 'ask': return publicCard(await engine.ask(id, body.text, body.option))
+      case 'answer': return publicCard(engine.answer(id, { option: body.option, text: body.text, replies: body.replies }, by))
+      case 'ask': return publicCard(await engine.ask(id, body.text, body.option, by))
       case 'undo': return publicCard(engine.undo(id))
-      case 'later': return publicCard(engine.later(id))
-      case 'back': return publicCard(engine.back(id))
+      case 'later': return publicCard(engine.later(id, by))
+      case 'back': return publicCard(engine.back(id, by))
     }
     throw new HttpError(404, 'Not found')
   }
