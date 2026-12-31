@@ -64,15 +64,16 @@ export class Launches {
   get possible() { return Object.values(this.#sources).some(s => s.create && s.repos) }
 
   /** Every repo with the last used ones named first. The id carries its source. */
-  async repos(): Promise<{ repos: Repo[]; recent: string[] }> {
-    const repos = await this.#list()
-    return { repos, recent: (this.#store.read<string[]>(RECENT) ?? []).filter(id => repos.some(r => r.id === id)) }
+  async repos(): Promise<{ repos: Repo[]; hidden: Repo[]; recent: string[] }> {
+    const all = await this.#list()
+    const [repos, hidden] = [false, true].map(put => all.filter(r => !!r.hidden === put).map(({ id, name }) => ({ id, name }))) as [Repo[], Repo[]]
+    return { repos, hidden, recent: (this.#store.read<string[]>(RECENT) ?? []).filter(id => repos.some(r => r.id === id)) }
   }
 
   async #list() {
     if (this.#known && Date.now() - this.#known.at < 60_000) return this.#known.repos
     const names = Object.keys(this.#sources).filter(name => this.#sources[name]!.create && this.#sources[name]!.repos)
-    const lists = await Promise.allSettled(names.map(async name => (await this.#sources[name]!.repos!()).map(r => ({ id: `${name}:${r.id}`, name: r.name }))))
+    const lists = await Promise.allSettled(names.map(async name => (await this.#sources[name]!.repos!()).map(r => ({ ...r, id: `${name}:${r.id}` }))))
     const failed = lists.find(l => l.status === 'rejected')
     if (failed) console.error('repos:', failed.reason.message)
     if (failed && lists.every(l => l.status === 'rejected')) throw failed.reason
@@ -86,8 +87,8 @@ export class Launches {
     const text = typeof task === 'string' ? task.trim() : ''
     if (!text) throw new Conflict('Empty task')
     if (text.length > 20_000) throw new Conflict('The task is too long')
-    const { repos, recent } = await this.repos()
-    const found = repos.find(r => r.id === repo)
+    const { repos, hidden, recent } = await this.repos()
+    const found = [...repos, ...hidden].find(r => r.id === repo)
     if (!found) throw new Conflict('No such repo')
     this.#store.write(RECENT, [found.id, ...recent.filter(id => id !== found.id)].slice(0, 5))
     const cut = found.id.indexOf(':')

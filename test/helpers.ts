@@ -36,11 +36,11 @@ export class FakeHost implements Source {
   }
 }
 
-/** Lets a source start agents, except the ones `refuse` has a reason for. */
+/** Lets a source start agents, in repos that are hidden when the name starts with a dot, except the ones `refuse` has a reason for. */
 export function creates(host: FakeHost, repos: string[], refuse: (task: string) => Error | undefined = () => undefined, ms = 0) {
   const started: string[][] = []
   Object.assign(host, {
-    repos: async () => repos.map(name => ({ id: name, name })),
+    repos: async () => repos.map(name => ({ id: name, name, hidden: name.startsWith('.') })),
     create: async (...args: string[]) => {
       started.push(args)
       await wait(ms)
