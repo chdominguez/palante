@@ -16,6 +16,8 @@ test('a lane accepts, denies or chooses', () => {
     [['Merge #12', 'Wait and read it first', 'Do not merge'], 1, -1, 'deny'],
     [['Mergear el lunes', 'Mergear hoy', 'Esperar, la reviso yo'], 2, 0, 'deny'],
     [['Seguir', 'Déjalo así'], 1, 0, 'deny'],
+    [['Dejarlo así', 'Volver a lo de antes', 'Esperar, aún no elijo'], 0, -1, 'choose'],
+    [['Merge #12', 'Wait until Monday'], 1, 1, 'deny'],
     [['Red', 'Blue'], 1, -1, 'choose'],
     [['Red', 'Blue'], 1, 0, 'choose'],
     [['Red', 'Blue'], 0, 0, 'accept'],
@@ -33,7 +35,10 @@ test('own words answer or ask, and to a permission they are a no', () => {
   assert.equal(words('Do it on Monday'), 'reply')
   assert.equal(words('Cuando acabe, súbelo'), 'reply')
   assert.equal(words('Does it break the old app?'), 'ask')
-  assert.equal(words('Por que falló'), 'ask')
+  for (const text of ['Por que falló', 'Que significa eso', 'Pero como llego a cambiarlo', 'No funciona?']) assert.equal(words(text), 'ask', text)
+  for (const text of ['Que lo haga otro', 'Como quieras', 'Cuanto antes', 'No esperes, súbelo ya', 'Nada de eso sirve']) assert.equal(words(text), 'reply', text)
+  for (const text of ['Sí', 'sí, hazlo', 'ok adelante', 'Yes, go']) assert.equal(words(text), 'accept', text)
+  for (const text of ['No', 'no, espera', 'Wait']) assert.equal(words(text), 'deny', text)
   assert.equal(words('Why do you need it?', { permission: true }), 'deny')
 })
 
