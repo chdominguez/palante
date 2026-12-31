@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { run } from './run.ts'
-import type { Agent, Entry, Place, Source } from './source.ts'
+import type { Agent, Asked, Entry, Place, Reply, Source } from './source.ts'
 
 /** The only version of its interface this was tried against. The server refuses any other. */
 const PROTOCOL = '2'
@@ -98,12 +98,17 @@ export class T3 implements Source {
         case 'user_message': return [{ kind: 'message', role: 'user', text: item.text }]
         case 'assistant_message': return [{ kind: 'message', role: 'assistant', text: item.text }]
         case 'user_input_request': {
-          const [question, ...more] = item.questions
-          // Several go together, and a secret or a link is not for a card.
-          const simple = !more.length && !question.multiSelect && !item.userOnly
+          const steps: Asked[] = item.questions.map((q: any) => ({
+            question: q.question, options: q.options.map((o: any) => o.label), several: !!q.multiSelect, fixed: q.allowCustomAnswer === false,
+          }))
+          // A secret or a link is not for a card, and a card does not count how many options are picked.
+          if (item.userOnly || item.questions.some((q: any) => q.minSelections > 1 || q.maxSelections)) {
+            return [{ kind: 'question', pending, text: steps.map(s => s.question).join('\n'), options: [] }]
+          }
+          const [first, ...more] = steps as [Asked, ...Asked[]]
           return [{
-            kind: 'question', pending, text: item.questions.map((q: any) => q.question).join('\n'),
-            options: simple ? question.options.map((o: any) => o.label) : [], id: simple ? item.requestId : undefined,
+            kind: 'question', pending, text: first.question, options: first.options, id: item.requestId,
+            ...((more.length || first.several || first.fixed) && { steps }),
           }]
         }
         case 'approval_request': {
@@ -125,16 +130,24 @@ export class T3 implements Source {
     })
   }
 
-  async answer(id: string, request: string, answer: string) {
+  async answer(id: string, request: string, replies: Reply[]) {
     const item = (await this.#items(id)).find(i => i.requestId === request)
     if (!item) throw new Error('T3 Code has no such question')
-    const [allow, deny] = ALLOW[this.#options.language]
+    const [{ options: [choice], text }] = replies as [Reply]
     await this.#dispatch({
       type: 'runtime-request.respond', threadId: id, requestId: request,
-      ...(item.type === 'user_input_request' ? { answers: { [item.questions[0].id]: answer } }
-        : answer === allow ? { decision: 'accept' }
+      ...(item.type === 'user_input_request' ? { answers: Object.fromEntries(item.questions.map((q: any, i: number) => [q.id, toAnswer(q, replies[i]!)])) }
+        : choice === 0 ? { decision: 'accept' }
         // Words instead of a yes are a no with its reason.
-        : { decision: 'decline', ...(answer === deny ? {} : { feedback: answer }) }),
+        : { decision: 'decline', ...(text && { feedback: text }) }),
     })
   }
+}
+
+/** An option may stand for a value that is not what it says. Own words go as one text, with what was picked next to them. */
+function toAnswer(question: any, { options, text }: Reply) {
+  const picked = options.map(o => question.options[o])
+  if (text) return [...picked.map(o => o.label), text].join(', ')
+  const values = picked.map(o => o.value ?? o.label)
+  return question.multiSelect ? values : values[0]
 }
