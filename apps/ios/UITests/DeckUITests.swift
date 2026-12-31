@@ -400,6 +400,21 @@ import XCTest
         shot("dark-lesson")
     }
 
+    func testLooseEnds() {
+        open(["-taught", "YES", "-server", "loose"])
+        question("2 things left")
+        XCTAssert(any("unfinished").exists)
+        XCTAssert(app.staticTexts["Try the date filter on a tablet"].exists)
+        shot("loose")
+        drag(lane("Go on with it"), 260, 0)
+        XCTAssert(app.staticTexts["all-clear"].waitForExistence(timeout: 5))
+        for (more, name) in [(["-look", "dark"], "loose-dark"), (["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], "loose-largest")] {
+            open(["-taught", "YES", "-server", "loose"] + more, in: "es")
+            XCTAssert(any("unfinished").waitForExistence(timeout: 12))
+            shot(name)
+        }
+    }
+
     func testTheLongestCard() {
         open(["-taught", "YES", "-server", "long"])
         XCTAssert(lane("Wait").waitForExistence(timeout: 8))

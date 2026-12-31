@@ -11,6 +11,8 @@ export interface Decision {
   options: Option[]
   recommended: number
   blocks: string
+  /** What the agent left undone, when it asked nothing. */
+  left?: string[]
   /** Pull request the decision is about, 0 for none. */
   pr: number
 }
@@ -105,7 +107,7 @@ export function toReplies(steps: Step[], raw: unknown): Reply[] | null {
   return replies.includes(null) ? null : replies as Reply[]
 }
 
-const clean = (value: unknown, max: number) =>
+export const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''
 
 /** An option as the card shows it. */
@@ -132,8 +134,9 @@ export function toDecision(raw: any): Decision | null {
   return { question, why: clean(raw.why, 120), options, recommended, blocks: clean(raw.blocks, 40), pr }
 }
 
-/** Order of the queue: replies first, then what blocks work, then the oldest. */
+/** Order of the queue: questions before loose ends; then replies first, then what blocks work, then the oldest. */
 export const byUrgency = (a: Card, b: Card) =>
+  Number(!!a.left?.length) - Number(!!b.left?.length) ||
   Number(b.thread.length > 0) - Number(a.thread.length > 0) ||
   Number(!!b.blocks) - Number(!!a.blocks) ||
   a.since - b.since

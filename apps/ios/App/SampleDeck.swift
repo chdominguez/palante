@@ -167,6 +167,10 @@ extension Card {
             }, several: true),
             Ask(question: "Delete the old files?", options: [.init(label: "Delete them", risky: true), .init(label: "Keep them")], fixed: true),
         ])
+    /// An agent that ended with loose ends, for the pictures.
+    static let loose = Card(
+        id: "filters", title: "date-filter", repo: "sample", branch: "date-filter", question: "2 things left", options: [.init(label: "Go on with it"), .init(label: "Leave it")], recommended: 0,
+        left: ["Try the date filter on a tablet", "Update the guide with the new screen, also in Spanish"])
     /// The worst that fits in a card, for the pictures.
     static let long = Card(
         id: "merge", title: "Rewrite the payments importer so that it survives partial files", repo: "a-very-long-organisation-name", branch: "feature/importer-that-survives-partial-files-and-retries",

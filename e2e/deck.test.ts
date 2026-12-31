@@ -401,6 +401,21 @@ test('auto voice starts again on the next visit and stops when it is switched of
   assert.equal(world.engine.view().cards.length, 1)
 })
 
+test('what an agent left undone is a card of its own kind, after the questions', async () => {
+  await open(['filters', 'The filter works.\n\nLEFT: Try the date filter on a tablet | Update the guide with the new screen, also in Spanish'], COLOUR)
+  await title('Red or blue?')
+  await drag('.lane', 330, 0)
+  await title('2 things left')
+  await page.getByText('Unfinished').waitFor()
+  assert.equal(await page.locator('.left li').count(), 2)
+  await page.waitForTimeout(3300)
+  await shot('loose')
+  await drag('.lane', 330, 0)
+  await title('All clear')
+  await sent(2)
+  assert.match(world.host.sent[1]!.text, /^Go on with what you left:\n- Try the date filter on a tablet\n- Update/)
+})
+
 // New agents
 
 const plus = () => page.getByRole('button', { name: 'New agent' })

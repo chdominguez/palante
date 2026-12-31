@@ -12,6 +12,7 @@
     "typecheck": "tsc",
     "test": "node --test test/*.test.ts",
     "demo": "node test/demo.ts",
+    "measure": "node test/measure.ts",
     "e2e": "node --test e2e/*.test.ts"
   },
   "devDependencies": {

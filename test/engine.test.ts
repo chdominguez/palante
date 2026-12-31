@@ -504,3 +504,61 @@ test('a push while its agent is being read counts, and goes out', async () => {
   await wait(80)
   assert.deepEqual([host.sent.length, store.get(id)!.state], [1, 'answered'])
 })
+
+test('loose ends become a card after the questions, with a way on and a way out', async () => {
+  const { host, engine } = setup()
+  host.say('a', 'Merged. LEFT: Try it on a tablet | Update the guide')
+  await engine.tick()
+  host.say('b', 'Q: Red or blue? | Red | Blue')
+  await engine.tick()
+  const [question, loose] = engine.view().cards
+  assert.equal(question!.question, 'Red or blue?')
+  assert.deepEqual([loose!.question, loose!.left, loose!.options.map(o => o.label), loose!.recommended],
+    ['2 things left', ['Try it on a tablet', 'Update the guide'], ['Go on with it', 'Leave it'], 0])
+  engine.answer(loose!.id, { option: 0 })
+  await wait(90)
+  assert.deepEqual(host.sent, [{ id: 'a', text: 'Go on with what you left:\n- Try it on a tablet\n- Update the guide' }])
+  host.say('a', 'Now everything is done.')
+  await engine.tick()
+  assert.equal(engine.view().cards.length, 1, 'finished work leaves no card')
+})
+
+test('leaving loose ends as they are says nothing to the agent, and they do not come back', async () => {
+  const { host, engine } = setup()
+  host.say('a', 'Merged. LEFT: Update the guide')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!
+  engine.answer(id, { option: 1 })
+  engine.undo(id)
+  assert.equal(engine.view().cards[0]!.question, '1 thing left')
+  engine.answer(id, { option: 1 })
+  await wait(90)
+  await engine.tick()
+  assert.deepEqual([host.sent, engine.view().cards, engine.view().done[0]!.answer], [[], [], 'Leave it'])
+})
+
+test('own words about loose ends name them, and a question about them keeps them', async () => {
+  const { host, engine } = setup({ language: 'es' })
+  host.say('a', 'LEFT: Update the guide')
+  await engine.tick()
+  const { id } = engine.view().cards[0]!
+  await engine.ask(id, 'why?', undefined)
+  host.say('a', 'It needs new pictures.')
+  await engine.tick()
+  assert.match(host.sent[0]!.text, /^Sobre «Update the guide»: why\?/)
+  const [card] = engine.view().cards
+  assert.deepEqual([card!.left, card!.options.length, card!.thread.length], [['Update the guide'], 2, 1])
+  engine.answer(card!.id, { text: 'solo el texto' })
+  await wait(90)
+  assert.equal(host.sent.at(-1)!.text, 'Sobre lo que has dejado:\n- Update the guide\n\nsolo el texto')
+})
+
+test('a question that follows loose ends takes their place', async () => {
+  const { host, engine } = setup()
+  host.say('a', 'LEFT: Update the guide')
+  await engine.tick()
+  host.say('a', 'Q: Red or blue? | Red | Blue')
+  await engine.tick()
+  const { cards } = engine.view()
+  assert.deepEqual([cards.length, cards[0]!.question, cards[0]!.left], [1, 'Red or blue?', undefined])
+})

@@ -1399,6 +1399,17 @@
           }
         }
       }
+    },
+    "Unfinished": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A medias"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
