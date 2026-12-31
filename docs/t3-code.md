@@ -37,6 +37,7 @@ t3 auth session issue --scope orchestration:read --scope orchestration:operate -
 
 - Several questions in one request, multiple choice, secrets and links are shown, and answered in T3 Code.
 - A permission for a command that does not fit whole in a card is given in T3 Code too. Words instead of a yes count as a no with its reason.
+- Starting an agent from the deck is for Orca only.
 - Threads that agents start for themselves, and those settled or archived, are left out.
 - The server accepts only the exact protocol version. When it changes, the source stops until it is updated.
 
