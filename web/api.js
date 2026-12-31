@@ -16,6 +16,9 @@ export const getDevices = () => call('devices')
 export const offerDevice = () => call('devices', {})
 export const removeDevice = id => call(`devices/${id}/remove`, {})
 export const getDeck = () => call('deck')
+export const getNow = () => call('now')
+/** The last message of an agent. */
+export const getSaid = id => call(`now/${id}`)
 export const getDetail = id => call(`cards/${id}/detail`)
 /** Sends a phrase and gets back its words and what they ask of the card, or the repo they name when it is a `task`. */
 export async function transcribe(pcm, card = '', as = '') {

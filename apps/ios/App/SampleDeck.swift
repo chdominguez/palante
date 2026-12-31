@@ -11,6 +11,7 @@ final class SampleDeck: DeckService {
     private(set) var log: [String] = []
     private var launches: [Launch] = []
     private var used: [String] = []
+    var work = Now()
     /// Fails like a server that went away.
     var broken: Trouble?
 
@@ -35,7 +36,7 @@ final class SampleDeck: DeckService {
         let open = all.filter { card in asked[card.id] == nil && !held.contains { $0.card.id == card.id } }
         return Deck(
             cards: open.filter { !put.contains($0.id) }, later: open.filter { put.contains($0.id) }, asked: asked.count,
-            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true)
+            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true, working: work.rows.count)
     }
 
     func detail(_ id: String) async throws -> Detail {
@@ -53,6 +54,12 @@ final class SampleDeck: DeckService {
                 .init(kind: .same, n: 14, text: "}"),
             ])]))
     }
+
+    func now() async throws -> Now {
+        if let broken { throw broken }
+        return work
+    }
+    func said(_ agent: String) async throws -> Detail { Detail(text: work.rows.first { $0.agent == agent }?.said ?? "") }
 
     func act(_ id: String, _ action: Action) async throws {
         if let broken { throw broken }
@@ -131,6 +138,17 @@ final class SampleDeck: DeckService {
 }
 
 #if DEBUG
+extension Now {
+    static func sample(late: Bool) -> Now {
+        let now = Date.now.timeIntervalSince1970 * 1000, minute = 60_000.0
+        return Now(rows: [
+            Row(id: "1", agent: "1", name: "filters", machine: "Desktop", said: "Rendering the last scene.", state: .running, since: now - 20 * minute, until: now + (late ? -8 : 12) * minute),
+            Row(id: "2", agent: "2", name: "a-very-long-name-for-an-agent-that-builds", machine: "Server", said: "The tests pass, and now I build the package for both systems before I ask you anything.", state: .running, since: now - 15 * minute, until: now + 34 * minute),
+            Row(id: "3", agent: "3", name: "links", machine: "Server", said: "Two links were broken.", state: .working, since: now - 20 * minute),
+            Row(id: "4", name: "questions", state: .waiting),
+        ], away: late ? ["Laptop"] : [])
+    }
+}
 extension Card {
     /// Several questions at once.
     static let export = Card(

@@ -38,8 +38,9 @@ struct DeckView: View {
         .background(.ink)
         .sheet(item: $model.composer, onDismiss: model.closeComposer) { ComposerView(model: model, last: $0) }
         .sheet(item: $model.creating, onDismiss: { Task { await model.refresh() } }) { NewAgentView(box: $0, model: model) }
+        .sheet(isPresented: $model.looking, onDismiss: { Task { await model.refresh() } }) { NowView(model: model) }
         .fullScreenCover(item: $model.details, onDismiss: model.closedDetails) { card in
-            DetailView(card: card, model: model).navigationTransition(.zoom(sourceID: card.id, in: zoom))
+            DetailView(title: card.question, thread: card.thread, teaching: model.teaching) { try await model.detail(card) }.navigationTransition(.zoom(sourceID: card.id, in: zoom))
         }
         .confirmationDialog(asking, isPresented: Binding { model.confirming != nil } set: { if !$0 { model.confirming = nil } }, titleVisibility: .visible) {
             if let lane = model.confirming { Button(label(lane)) { model.confirming = nil; Task { await model.push(lane) } } }
@@ -156,9 +157,13 @@ private struct TopBar: View {
                     .fixedSize() // the glass squeezes it and cuts the last number
                     .pill()
                     .animation(.snappy, value: deck.cards.count)
+                    .contentShape(.capsule)
+                    .onTapGesture { look() }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Cards")
-                    .accessibilityValue(deck.waiting > 0 ? Text("\(deck.cards.count), \(deck.waiting) waiting for agents") : Text(verbatim: "\(deck.cards.count)"))
+                    .accessibilityAddTraits(canLook ? .isButton : [])
+                    .accessibilityAction { look() }
+                    .accessibilityValue(deck.waiting > 0 ? deck.working == nil ? Text("\(deck.cards.count), \(deck.waiting) waiting for agents") : Text("\(deck.cards.count), \(deck.waiting) working") : Text(verbatim: "\(deck.cards.count)"))
                     .accessibilityIdentifier("count")
                 }
                 if let notice {
@@ -175,6 +180,10 @@ private struct TopBar: View {
         .padding(.top, 8)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
+
+    /// Not in the tutorial, nor with a server that has no such list.
+    private var canLook: Bool { openSettings != nil && model.deck?.working != nil }
+    private func look() { if canLook { model.looking = true } }
 
     /// The deck stays readable without the server, so this is only a mark on it.
     private var notice: String? {

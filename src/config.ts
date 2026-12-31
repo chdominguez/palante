@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import type { Work } from './now.ts'
 import { PROVIDERS, type Client } from './signin.ts'
 
 export interface Config {
@@ -22,6 +23,8 @@ export interface Config {
   extractor?: string[]
   /** Address of a speech server with the OpenAI transcription endpoint. Without it there is no auto voice. */
   transcriber?: string
+  /** Where the times of the running work come from, see src/now.ts. */
+  work?: Partial<Work>
   stateDir: string
 }
 
@@ -67,6 +70,7 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     orca: raw.orca && { command: ['orca'], agent: 'claude', exclude: [], maxAgeDays: 7, ...raw.orca },
     extractor: raw.extractor,
     transcriber: raw.transcriber && new URL(raw.transcriber).href,
+    work: raw.work,
     stateDir: raw.stateDir ?? dirname(home('XDG_STATE_HOME', '.local/state', name => `${name}.db`)),
   }
 }

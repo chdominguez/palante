@@ -57,6 +57,8 @@ export class Engine {
   #timers = new Set<NodeJS.Timeout>()
   /** Chats whose last read failed, and when to try again. Keeps a broken extractor from running on every tick. */
   #retryAt = new Map<string, { until: number; updatedAt: number }>()
+  /** The agents of each source, from the last visit. `working` is when that turn was first seen, or 0. */
+  #listed = new Map<string, { id: string; title: string; said: string; working: number }[]>()
 
   constructor(store: Store, sources: Record<string, Source>, extract: Extractor, options: EngineOptions) {
     this.#store = store
@@ -107,6 +109,9 @@ export class Engine {
   async #visit(source: string) {
     const [agents, places] = await Promise.all([this.#sources[source]!.agents(), this.#sources[source]!.places()])
     this.launches.seen(source, agents, places)
+    this.#listed.set(source, agents.filter(a => !this.#excluded(a)).map(a => ({
+      id: a.id, title: places.get(a.worktree)?.name || a.title, said: a.said ?? '', working: this.#turn(a),
+    })))
     const live = new Map(this.#store.live().filter(c => c.session && sourceOf(c) === source).map(c => [c.session, c]))
     const recent = Date.now() - this.#options.maxAgeDays * 86_400_000
     const queue = agents.filter(a => live.has(a.id) || (a.updatedAt > recent && !this.#excluded(a)))
@@ -120,6 +125,27 @@ export class Engine {
       const current = this.#store.get(card.id)!
       if (current.state === 'open' || current.state === 'asked') this.#store.save({ ...current, state: 'gone' })
     }
+  }
+
+  /** How long an agent has been at it is not in the lists, so it is kept here, also between restarts. */
+  #turn({ id, state }: Agent) {
+    const key = `turn:${id}`, began = this.#store.read<number>(key)
+    if (state !== 'working') {
+      if (began) this.#store.forget(key)
+      return 0
+    }
+    if (!began) this.#store.write(key, Date.now())
+    return began ?? Date.now()
+  }
+
+  agents() { return [...this.#listed.values()].flat() }
+
+  /** The last message of an agent that is listed. */
+  async said(id: string) {
+    const source = [...this.#listed].find(([, agents]) => agents.some(a => a.id === id))?.[0]
+    if (!source) throw new Conflict('This agent is gone')
+    const entries = await this.#sources[source]!.read(id)
+    return entries[lastIndex(entries, 'assistant')]?.text ?? ''
   }
 
   #excluded(agent: Agent) {

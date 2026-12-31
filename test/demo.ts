@@ -26,9 +26,17 @@ host.send = async (id, text) => {
   if (text.startsWith('About')) setTimeout(() => host.say(id, 'A flaky link test. It passes now.'), 2000)
 }
 
+const WORK = `const now = Date.now() / 1000, late = process.argv[1] === 'late'
+console.log(JSON.stringify({ machines: { desk: {}, rack: {}, lap: late ? null : {} }, jobs: process.argv[1] === 'none' ? [] : [
+  { name: 'build', session: 'mail', state: 'running', machine: 'rack', started: now - 900, min: 49 },
+  { name: 'film', session: 'filters', state: 'running', machine: 'desk', started: now - 1200, min: late ? 12 : 32 },
+  { name: 'tests', session: 'questions', state: 'waiting' }] }))`
 const provider: Provider = { authorize: `${origin}/demo/authorize`, token: `http://127.0.0.1:${port}/demo/token`, user: `http://127.0.0.1:${port}/demo/user`, scope: '', names: () => ['demo'] }
 const app = createApp({
-  config: { origin, port, logins: ['me@example.com', 'github:demo'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: '' },
+  config: {
+    // Made-up machines: WORK=late goes over its time, and one of them does not answer.
+    work: { command: ['node', '-e', WORK, process.env.WORK ?? ''], machines: { desk: 'Desktop', rack: 'Server', lap: 'Laptop' }, here: 'rack' },
+    origin, port, logins: ['me@example.com', 'github:demo'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: '' },
   store, engine, token: 'demo', web: join(import.meta.dirname, '../web'),
   transcribe: process.env.TRANSCRIBER ? httpTranscriber(process.env.TRANSCRIBER, 'en') : undefined,
   signIn: process.env.SIGN_IN ? new SignIn(store, origin, ['github:demo'], { github: { id: 'demo', secret: 'demo' } }, { github: provider }) : undefined,
@@ -66,5 +74,6 @@ host.say('parser', 'PR 42 is ready and the tests pass.\nQ: Merge the parser? | *
 host.say('palette', 'The button works in both themes.\n\n- `Button.tsx` changed\n- Contrast is **5.2:1**\n\nQ: Red or blue? | *Red | Blue | Keep both')
 host.say('docs', 'The first draft has no title yet.\n\nQ: What is the guide called?')
 answersOnScreen(host).ask('export', 'The table can be exported now. Three things are missing to finish it.', EXPORT)
+if (process.env.WORK !== 'none') for (const [id, said] of [['mail', 'The tests pass. Now I build the package for both systems.'], ['filters', 'Rendering the last scene.'], ['questions', 'Waiting for a machine.'], ['links', 'Two links were broken. I look for the rest.']] as const) host.say(id, said, 'working')
 engine.tick()
 setInterval(() => engine.tick(), 1000)

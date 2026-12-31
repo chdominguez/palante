@@ -80,8 +80,40 @@ nonisolated struct Deck: Codable, Equatable, Sendable {
     // Not in the servers from before new agents.
     var launches: [Launch]?
     var canCreate: Bool?
+    /// Nil in the servers from before the list of what runs now.
+    var working: Int?
 
-    var waiting: Int { asked + (launches ?? []).filter { $0.state != .on && $0.state != .failed }.count }
+    var waiting: Int {
+        guard let working else { return asked + (launches ?? []).filter { $0.state != .on && $0.state != .failed }.count }
+        return working + (launches ?? []).filter { $0.state == .held || $0.state == .starting }.count
+    }
+}
+
+/// What runs now, and what waits for a machine.
+nonisolated struct Now: Codable, Equatable, Sendable {
+    struct Row: Codable, Equatable, Identifiable, Sendable {
+        enum State: String, Codable, Sendable { case running, working, waiting }
+        var id: String
+        /// Empty when there is none to open.
+        var agent = ""
+        var name: String
+        var machine = ""
+        var said = ""
+        var state: State
+        var since = 0.0
+        var until = 0.0
+
+        func gone(at now: Date) -> Double? {
+            guard state == .running, until > since else { return nil }
+            return min(1, max(0, (now.timeIntervalSince1970 * 1000 - since) / (until - since)))
+        }
+        /// Negative when it goes over.
+        func left(at now: Date) -> Duration { .milliseconds(until - now.timeIntervalSince1970 * 1000) }
+        func taken(at now: Date) -> Duration { .milliseconds(max(60_000, now.timeIntervalSince1970 * 1000 - since)) }
+    }
+    var rows: [Row] = []
+    var away: [String] = []
+    var failed = false
 }
 
 /// An agent that was asked for.

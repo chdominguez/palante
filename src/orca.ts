@@ -53,6 +53,7 @@ export class Orca implements Source {
       worktree: a.worktreeId,
       state: a.state,
       updatedAt: a.updatedAt,
+      said: a.lastAssistantMessage ?? '',
     }))
   }
 

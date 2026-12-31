@@ -41,6 +41,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     @ObservationIgnored var away = false
     @ObservationIgnored private var told: Set<String> = []
     var details: Card?
+    /// The list of what runs now is open.
+    var looking = false
     var confirming: LaneID?
     private(set) var nudged: [LaneID: Int] = [:]
 
@@ -98,13 +100,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         } catch let error as Trouble {
             trouble = error
             // Out: what was on screen is not for this phone any more.
-            if error == .signIn { deck = nil; shown = nil; details = nil; composer = nil; creating = nil; repos = nil; read = [:]; halves = [:] }
+            if error == .signIn { deck = nil; shown = nil; details = nil; composer = nil; creating = nil; looking = false; repos = nil; read = [:]; halves = [:] }
         } catch {}
     }
 
     /// Puts the right card on screen, unless somebody is in the middle of something.
     private func settle() {
-        guard let deck, !busy, composer == nil, creating == nil, !holding, confirming == nil else { return }
+        guard let deck, !busy, composer == nil, creating == nil, !looking, !holding, confirming == nil else { return }
         let now = deck.cards.first { $0.id == shown?.id } ?? deck.cards.first
         if now != shown {
             if now?.id != shown?.id, offset == .zero, !calm { withAnimation(.smooth(duration: 0.25)) { shown = now } } else { shown = now }
@@ -398,7 +400,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
     /// Says that a new agent is running, or opens the box again for one that is not.
     private func tell() {
-        guard let launches = deck?.launches, !away, !busy, !holding, creating == nil, composer == nil, details == nil, confirming == nil, toast?.step == nil else { return }
+        guard let launches = deck?.launches, !away, !busy, !holding, creating == nil, composer == nil, details == nil, !looking, confirming == nil, toast?.step == nil else { return }
         if let failed = launches.first(where: { $0.state == .failed && !told.contains("\($0.id)\($0.releaseAt)") }) {
             told.insert("\(failed.id)\(failed.releaseAt)")
             Haptics.failed()

@@ -5,6 +5,8 @@ export interface Agent {
   worktree: string
   state: 'working' | 'blocked' | 'waiting' | 'done'
   updatedAt: number
+  /** The last it said, when the list has it. */
+  said?: string
 }
 export interface Place { path: string; branch: string; repo: string; name: string; pr: number }
 export interface Entry {

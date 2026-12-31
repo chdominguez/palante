@@ -52,7 +52,7 @@ before(async () => { browser = await playwright[name].launch(name === 'chromium'
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${sound}`],
 } : {}) })
 after(async () => { await browser.close(); world.engine.stop(); app.close(); rmSync(folder, { recursive: true }) })
-const start = async (accounts = false) => {
+const start = async (accounts = false, work?: string) => {
   await context?.close()
   world?.engine.stop()
   app?.close()
@@ -62,7 +62,8 @@ const start = async (accounts = false) => {
   origin = `http://localhost:${port}`
   world = setup({ undoSeconds: 3 })
   app = createApp({
-    config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 3, laterMinutes: 60, stateDir: '' },
+    config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 3, laterMinutes: 60, stateDir: '',
+      work: work === undefined ? undefined : { command: ['node', '-e', `console.log(${JSON.stringify(work)})`], machines: { desk: 'Desktop', rack: 'Server', lap: 'Laptop' }, here: 'rack' } },
     store: world.store, engine: world.engine, token: 'x', web: join(import.meta.dirname, '../web'), pull: async () => pull, transcribe: async () => { await new Promise(done => setTimeout(done, hearing)); return saying },
     signIn: accounts ? new SignIn(world.store, origin, ['github:me'], { github: { id: 'x', secret: 'x' }, google: { id: 'x', secret: 'x' } }) : undefined,
   })
@@ -263,6 +264,44 @@ test('options that do not fit scroll, and none is cut', async () => {
   await shot('steps-long-end')
   const next = (await page.locator('.next .lane').boundingBox())!, size = page.viewportSize()!
   assert.ok(next.y + next.height <= size.height, 'the way on is always on screen')
+})
+
+test('the count opens what runs now: who ends first is on top, and a row opens its agent', async () => {
+  const now = Date.now() / 1000
+  await start(false, JSON.stringify({ machines: { desk: {}, rack: {}, lap: null }, jobs: [
+    { name: 'build', session: 'a-very-long-name-for-an-agent-that-builds-packages', state: 'running', machine: 'rack', started: now - 900, min: 49 },
+    { name: 'film', session: 'filters', state: 'running', machine: 'desk', started: now - 1200, min: 12 },
+    { name: 'tests', session: 'questions', state: 'waiting' },
+  ] }))
+  world.host.say('a-very-long-name-for-an-agent-that-builds-packages', 'The tests pass. Now I build the package for both systems, and then I ask you which one goes first.', 'working')
+  world.host.say('filters', 'Rendering the last scene.', 'working')
+  world.host.say('links', 'Two links were broken.', 'working')
+  world.host.say('questions', 'Waiting for a machine.')
+  await world.engine.tick()
+  await open()
+  await page.locator('.count').click()
+  const sheet = page.getByRole('dialog', { name: 'Now' })
+  await sheet.getByText('Laptop not answering').waitFor()
+  assert.deepEqual(await sheet.locator('b').allTextContents(), ['filters', 'a-very-long-name-for-an-agent-that-builds-packages', 'links', 'questions'])
+  assert.deepEqual(await sheet.locator('time').allTextContents(), ['+8 min', '34 min', '1 min working', 'in the queue'])
+  assert.equal(await sheet.locator('li').count(), 5, 'one machine away and four rows')
+  assert.ok(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await shot('now')
+  await sheet.getByRole('button', { name: 'filters' }).click()
+  await page.getByRole('dialog', { name: 'Details' }).getByText('Rendering the last scene.').waitFor()
+  await shot('now-agent')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await sheet.waitFor({ state: 'detached' })
+})
+
+test('with nobody at work it says so', async () => {
+  await start(false, '{"jobs":[]}')
+  await open()
+  await page.locator('.count').click()
+  await page.getByText('Nobody working').waitFor()
+  assert.equal(await page.locator('.now li').count(), 1)
+  await shot('now-nobody')
 })
 
 test('tapping opens the code and never answers', async () => {
