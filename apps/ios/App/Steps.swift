@@ -120,7 +120,7 @@ struct ConnectedView: View {
                 .frame(width: 128, height: 128).background(.go, in: .rect(cornerRadius: 42))
                 .scaleEffect(shown || still ? 1 : 0.6)
                 .accessibilityHidden(true)
-            Text("Connected").font(.largeTitle).fontWeight(.semibold).tracking(-0.8).foregroundStyle(.text).accessibilityIdentifier("connected")
+            Text("Connected").font(.largeTitle).fontWeight(.semibold).tracking(-0.8).foregroundStyle(.text)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ink)
