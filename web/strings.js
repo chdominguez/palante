@@ -6,6 +6,8 @@ const en = {
   cards: 'Cards', waiting: 'Waiting for agents', risky: 'Push all the way', recommended: 'Recommended', details: 'Details',
   signIn: x => `Continue with ${x}`, signOut: 'Sign out', voice: 'Auto voice', noMic: 'No microphone', deaf: 'Can\'t hear you',
   phones: 'Connect a phone', qr: 'QR code', copy: 'Copy', copied: 'Copied', fresh: 'New code', remove: 'Remove', connected: 'Connected',
+  create: 'Create', newAgent: 'New agent', task: 'Task', repo: 'Repo', search: 'Search', recent: 'Recent', all: 'All', dictate: 'Dictate',
+  creating: 'Creating', running: 'is running', notStarted: x => `Didn't start: ${x}`, maybe: 'It may be running already', retry: 'Retry', late: 'Already started',
   minutes: n => `${n} min`, hours: (h, m) => (m ? `${h} h ${m} min` : `${h} h`), days: n => `${n} d`,
 }
 const es = {
@@ -16,6 +18,8 @@ const es = {
   cards: 'Tarjetas', waiting: 'Esperando a los agentes', risky: 'Hasta el final', recommended: 'Recomendada', details: 'Detalles',
   signIn: x => `Continuar con ${x}`, signOut: 'Cerrar sesión', voice: 'Voz auto', noMic: 'Sin micrófono', deaf: 'No te oigo',
   phones: 'Conectar un móvil', qr: 'Código QR', copy: 'Copiar', copied: 'Copiado', fresh: 'Código nuevo', remove: 'Quitar', connected: 'Conectado',
+  create: 'Crear', newAgent: 'Nuevo agente', task: 'Encargo', repo: 'Repo', search: 'Buscar', recent: 'Recientes', all: 'Todos', dictate: 'Dictar',
+  creating: 'Creando', running: 'en marcha', notStarted: x => `No ha arrancado: ${x}`, maybe: 'Puede que ya esté en marcha', retry: 'Reintentar', late: 'Ya ha arrancado',
   minutes: en.minutes, hours: en.hours, days: en.days,
 }
 export const lang = navigator.language.startsWith('es') ? 'es' : 'en'

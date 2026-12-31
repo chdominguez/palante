@@ -115,6 +115,29 @@ function match(said: string, options: Option[], recommended: number): Heard {
   return close < 0 || options[close]!.risky ? draft : { do: 'answer', option: close }
 }
 
+const INTO = set('en para in for on')
+/**
+ * The repo a task says it is for: "in web shop, fix…" or "en el repo web". Only a name right after such a word counts,
+ * the longest one wins, and two different ones leave the choice to the owner.
+ */
+export function repoIn(said: string, repos: { id: string; name: string }[]): string | undefined {
+  const words = plain(said).split(' ')
+  const named = new Set<string>()
+  words.forEach((word, i) => {
+    if (!INTO.has(word)) return
+    const at = i + 1 + (words.slice(i + 1).join(' ').match(/^((el|the) )?(repo|repositorio|proyecto|project) /)?.[0].trim().split(' ').length ?? 0)
+    // Speech splits names its own way: "paper crane" for "papercrane".
+    for (let size = 5; size; size--) {
+      const name = words.slice(at, at + size).join('')
+      const fits = at + size <= words.length ? repos.filter(r => plain(r.name).replaceAll(' ', '') === name) : []
+      if (!fits.length) continue
+      for (const { id } of fits) named.add(id)
+      break
+    }
+  })
+  return named.size === 1 ? [...named][0] : undefined
+}
+
 /** 16 kHz mono PCM as a WAV file. */
 function wav(pcm: Buffer) {
   const head = Buffer.alloc(44)

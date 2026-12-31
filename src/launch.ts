@@ -34,6 +34,7 @@ export class Launches {
   #sources: Record<string, Source>
   #undoSeconds: number
   #timers = new Set<NodeJS.Timeout>()
+  #known?: { at: number; repos: Repo[] }
 
   constructor(store: Store, sources: Record<string, Source>, undoSeconds: number) {
     this.#store = store
@@ -64,13 +65,20 @@ export class Launches {
 
   /** Every repo with the last used ones named first. The id carries its source. */
   async repos(): Promise<{ repos: Repo[]; recent: string[] }> {
+    const repos = await this.#list()
+    return { repos, recent: (this.#store.read<string[]>(RECENT) ?? []).filter(id => repos.some(r => r.id === id)) }
+  }
+
+  async #list() {
+    if (this.#known && Date.now() - this.#known.at < 60_000) return this.#known.repos
     const names = Object.keys(this.#sources).filter(name => this.#sources[name]!.create && this.#sources[name]!.repos)
     const lists = await Promise.allSettled(names.map(async name => (await this.#sources[name]!.repos!()).map(r => ({ id: `${name}:${r.id}`, name: r.name }))))
     const failed = lists.find(l => l.status === 'rejected')
     if (failed) console.error('repos:', failed.reason.message)
     if (failed && lists.every(l => l.status === 'rejected')) throw failed.reason
     const repos = lists.flatMap(l => (l.status === 'fulfilled' ? l.value : [])).sort((a, b) => a.name.localeCompare(b.name))
-    return { repos, recent: (this.#store.read<string[]>(RECENT) ?? []).filter(id => repos.some(r => r.id === id)) }
+    if (!failed) this.#known = { at: Date.now(), repos }
+    return repos
   }
 
   /** It goes out when the undo window closes. */

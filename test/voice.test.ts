@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { toDecision } from '../src/cards.ts'
-import { hear, httpTranscriber, understand } from '../src/voice.ts'
+import { hear, httpTranscriber, understand, repoIn } from '../src/voice.ts'
 import { Phrases } from '../web/ear.js'
 
 const lanes = (...labels: string[]) => toDecision({ question: 'x', options: labels.map(label => ({ label })) })!.options
@@ -128,4 +128,20 @@ test('phrases are cut by loudness against the room', () => {
   assert.deepEqual(run(0.1, 2), [], 'a click')
   assert.deepEqual(run(0.002, 40), [])
   assert.deepEqual(run(0.03, 2000).filter(x => x === 'start').length, 1, 'a fan that starts is not speech for ever')
+})
+
+test('a dictated task names its repo only when it is clear', () => {
+  const repos = [['1', 'web'], ['2', 'web-shop'], ['3', 'papercrane'], ['4', 'catálogo']].map(([id, name]) => ({ id: id!, name: name! }))
+  const cases: [string, string | undefined][] = [
+    ['En web, añade un modo oscuro', '1'],
+    ['Fix the cart in web shop', '2'],
+    ['En el proyecto paper crane cambia el título', '3'],
+    ['Para Catálogo: ordena la lista', '4'],
+    ['En el repo web arregla el pie', '1'],
+    ['Añade un botón en la web', undefined],
+    ['Haz una web nueva', undefined],
+    ['Copia el pie de en web a en papercrane', undefined],
+    ['In', undefined],
+  ]
+  for (const [said, id] of cases) assert.equal(repoIn(said, repos), id, said)
 })

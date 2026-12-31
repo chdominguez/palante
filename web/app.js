@@ -1,4 +1,4 @@
-import { act, ApiError, getDeck, getDetail, getDevices, offerDevice, removeDevice, signOut, transcribe } from './api.js'
+import { act, ApiError, getDeck, getDetail, getDevices, getRepos, launch, offerDevice, removeDevice, retryLaunch, signOut, transcribe, undoLaunch } from './api.js'
 import { h, icon, prose, qr } from './dom.js'
 import { listen } from './ear.js'
 import { swipes } from './gestures.js'
@@ -30,6 +30,7 @@ async function refresh() {
     trouble = error.status === 403 ? t.forbidden : t.offline
   }
   draw()
+  drawLaunches()
 }
 
 const cardNow = () => deck?.cards.find(c => c.id === current)
@@ -48,12 +49,14 @@ function detail(card) {
 // Drawing
 
 function draw() {
+  const waiting = deck ? deck.asked + deck.launches.filter(l => l.state !== 'on' && l.state !== 'failed').length : 0
   top.replaceChildren(
     deck ? h('.pill.count', {}, icon('cards-three', t.cards), String(deck.cards.length),
-      deck.asked > 0 && h('span.asked', {}, icon('hourglass-medium', t.waiting), String(deck.asked))) : '',
+      waiting > 0 && h('span.asked', {}, icon('hourglass-medium', t.waiting), String(waiting))) : '',
     trouble ? h('.pill.trouble', { role: 'status' }, icon('warning'), trouble) : '',
     deck?.voice ? voiceButton : '',
     deck ? phoneButton : '',
+    deck?.canCreate ? newButton : '',
   )
   if (!deck || busy || composer || stage.querySelector('.drag')) return
   if (!cardNow()) current = deck.cards[0]?.id
@@ -232,6 +235,7 @@ async function back(step) {
   step ??= taken.at(-1)
   if (!taken.includes(step)) return
   taken = taken.filter(s => s !== step)
+  if (step.launch) return undoCreate(step.launch)
   const { id, action } = step
   if (action === 'undo') toast()
   if (await perform(() => act(id, action))) show(id)
@@ -294,9 +298,175 @@ function compose(mode, option, text = '') {
   input.focus()
 }
 
+// New agents
+
+const newButton = h('button.pill.new', { onclick: () => { held ? held = false : create() }, 'aria-label': t.newAgent }, icon('plus'))
+let held = false   // the button was held down, which opens the box listening
+{
+  let timer
+  newButton.addEventListener('pointerdown', () => {
+    held = false
+    if (deck.voice) timer = setTimeout(() => { held = true; create({ listening: true }) }, 400)
+  })
+  for (const end of ['pointerup', 'pointercancel', 'pointerleave']) newButton.addEventListener(end, () => clearTimeout(timer))
+  newButton.addEventListener('contextmenu', e => e.preventDefault())
+}
+let repos          // { repos, recent }, from the last time they were asked for
+
+/**
+ * The task and its repo. What is written stays on this device until an agent has it. `failed` is one that did not
+ * start: it is put away when the box closes, and its words stay.
+ */
+function create({ task, repo, failed, listening } = {}) {
+  if (composer) return
+  const kept = task === undefined ? '' : localStorage.task ?? ''
+  const wasOn = !!mic
+  let chosen = repo, byHand = !!repo, sending = false
+  const input = h('textarea', { rows: 3, 'aria-label': t.task, placeholder: t.task, enterkeyhint: 'enter' }, task ?? localStorage.task ?? '')
+  const live = h('p.live', { 'aria-hidden': 'true' })
+  const place = h('button.repo', { type: 'button', onclick: () => pick() })
+  const ear = h('button.ear', { type: 'button', 'aria-label': t.dictate, onclick: () => { input.blur(); mic ? hush() : hark() } }, icon('microphone'))
+  const go = h('button.go', { type: 'button', onclick: () => submit() })
+  const box = h('.box')
+
+  const store = () => {
+    const words = [kept, input.value.trim()].filter(Boolean).join('\n\n')
+    words ? localStorage.task = words : localStorage.removeItem('task')
+  }
+  const again = () => failed?.canRetry && input.value.trim() === failed.task && chosen === failed.repo
+  const name = () => repos?.repos.find(r => r.id === chosen)?.name ?? failed?.where
+  const drawFoot = () => {
+    place.replaceChildren(h('span', {}, name() ?? t.repo), icon('caret-down'))
+    place.setAttribute('aria-label', [t.repo, name()].filter(Boolean).join(': '))
+    go.textContent = again() ? t.retry : t.create
+  }
+  const drawEar = () => {
+    ear.setAttribute('aria-pressed', String(!!mic))
+    ear.replaceChildren(icon(mic ? 'waveform' : 'microphone'))
+    live.textContent = phrase?.box === composer ? phrase.text : ''
+  }
+  const close = () => {
+    if (failed) { store(); undoLaunch(failed.id).catch(() => {}) }
+    leave()
+  }
+  const leave = () => {
+    composer.remove()
+    composer = undefined
+    if (!mic !== !wasOn) wasOn ? hark() : hush()
+    shown = ''
+    draw()
+  }
+  async function submit() {
+    const task = [input.value.trim(), live.textContent].filter(Boolean).join(' ')
+    if (sending) return
+    if (!task) return input.focus()
+    if (!chosen) return pick()
+    sending = go.disabled = true
+    try {
+      const made = again() ? await retryLaunch(failed.id) : await launch(chosen, task)
+      if (failed && made.id !== failed.id) undoLaunch(failed.id).catch(() => {})
+      kept ? localStorage.task = kept : localStorage.removeItem('task')
+      leave()
+      const step = { launch: made.id, until: Date.now() + deck.undoSeconds * 1000 }
+      taken.push(step)
+      toast(t.creating, () => back(step))
+      refresh()
+    } catch (error) {
+      sending = go.disabled = false
+      toast(error instanceof ApiError ? t.failed : t.offline)
+    }
+  }
+  const write = () => {
+    box.replaceChildren(
+      h('.head', {}, icon('plus'), h('span', {}, t.newAgent), h('button.x', { onclick: close, 'aria-label': t.close }, icon('x'))),
+      ...(failed ? [h('.error', { role: 'alert' }, icon('warning'), h('span', {}, failed.unsure ? t.maybe : t.notStarted(failed.error)))] : []),
+      input, live, h('.foot', {}, place, deck.voice ? ear : '', go))
+    drawFoot()
+  }
+  function pick() {
+    const list = h('.repos')
+    const search = h('input', { type: 'search', placeholder: t.search, 'aria-label': t.search, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' })
+    const plain = text => text.normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+    const row = r => h('button', { type: 'button', 'aria-pressed': String(r.id === chosen), onclick: () => { chosen = r.id; byHand = true; write(); place.focus() } },
+      h('span', {}, r.name), r.id === chosen && icon('check'))
+    const fill = () => {
+      if (!repos) return list.replaceChildren(h('p', {}, '…'))
+      const found = repos.repos.filter(r => plain(r.name).includes(plain(search.value)))
+      const recent = search.value ? [] : repos.recent.map(id => repos.repos.find(r => r.id === id))
+      list.replaceChildren(
+        ...(recent.length ? [h('h2', {}, t.recent), ...recent.map(row), h('h2', {}, t.all)] : []),
+        ...found.map(row))
+    }
+    search.addEventListener('input', fill)
+    search.addEventListener('keydown', e => { if (e.key === 'Enter') list.querySelector('button')?.click() })
+    box.replaceChildren(
+      h('.head', {}, h('label.find', {}, icon('magnifying-glass'), search), h('button.x', { onclick: () => { write(); place.focus() }, 'aria-label': t.close }, icon('x'))),
+      list)
+    fill()
+    if (!repos) load().then(() => { if (list.isConnected) fill() })
+    // A finger wants the list, not the keyboard over it.
+    if (!matchMedia('(pointer: coarse)').matches) search.focus()
+  }
+  const load = () => getRepos().then(got => {
+    repos = got
+    if (!got.repos.some(r => r.id === chosen)) chosen = got.recent[0]
+    if (!box.contains(place)) return
+    drawFoot()
+  }, () => toast(t.offline))
+
+  composer = h('.composer', { role: 'dialog', 'aria-modal': 'true', 'aria-label': t.newAgent }, box)
+  composer.addEventListener('keydown', e => {
+    if (e.key === 'Escape') box.contains(input) ? close() : write()
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
+  })
+  input.addEventListener('input', () => { if (!failed) store(); drawFoot() })
+  composer.task = true
+  composer.drawEar = drawEar
+  composer.hear = ({ text, repo: named }) => {
+    input.value = `${input.value} ${text}`.trim()
+    if (!failed) store()
+    if (named && !byHand && named !== chosen) {
+      chosen = named
+      place.animate?.([{ boxShadow: 'inset 0 0 0 2px var(--accent)' }, { boxShadow: 'inset 0 0 0 2px transparent' }], { duration: 1600, easing: 'ease-in' })
+    }
+    drawFoot()
+  }
+  if (!failed && task !== undefined) store()
+  chosen ??= repos?.recent[0]
+  write()
+  drawEar()
+  document.body.append(composer)
+  if (listening) { ear.focus(); hark() } else input.focus()
+  load()
+}
+
+async function undoCreate(id) {
+  toast()
+  try {
+    const { task, repo } = await undoLaunch(id)
+    create({ task, repo })
+  } catch (error) { toast(error instanceof ApiError ? t.late : t.offline) }
+  refresh()
+}
+
+const told = new Set()
+/** Says that a new agent is running, or opens the box again for one that is not. */
+function drawLaunches() {
+  if (!deck || busy || composer || toastBox.querySelector('button') || document.querySelector('dialog')) return
+  const failed = deck.launches.find(l => l.state === 'failed' && !told.has(l.id + l.releaseAt))
+  if (failed) {
+    told.add(failed.id + failed.releaseAt)
+    return create({ task: failed.task, repo: failed.repo, failed })
+  }
+  const on = deck.launches.find(l => l.state === 'on' && !told.has(l.id))
+  if (!on) return
+  told.add(on.id)
+  toast(h('span.running', {}, icon('check'), h('b', {}, on.branch.split('/').pop() || on.where), ` ${t.running}`))
+}
+
 // Auto voice: always listening while the deck is on screen
 
-const voiceButton = h('button.pill.voice', { 'aria-pressed': 'false', onclick: () => { wanted(!mic); mic ? hush() : hark() } }, icon('waveform'), h('span', {}, t.voice))
+const voiceButton = h('button.pill.voice', { 'aria-pressed': 'false', 'aria-label': t.voice, onclick: () => { wanted(!mic); mic ? hush() : hark() } }, icon('waveform'), h('span', {}, t.voice))
 let mic            // closes the microphone; undefined when it is off
 let phrase         // what is being said now: { card, text }
 let turn = Promise.resolve()
@@ -307,6 +477,7 @@ const draftNow = () => (draft?.id === current ? draft.text : '')
 
 function drawSaid() {
   voiceButton.setAttribute('aria-pressed', String(!!mic))
+  composer?.drawEar?.()
   const el = stage.querySelector('.lane[data-other]')
   if (!el) return fitCard()
   const live = phrase?.card?.id === current ? phrase.text : ''
@@ -336,7 +507,7 @@ async function hark() {
 function hush() {
   mic?.()
   mic = phrase = undefined
-  voiceButton.style.removeProperty('--level')
+  document.documentElement.style.removeProperty('--level')
   clearTimeout(unlock)
   lock?.then(l => l?.release())
   lock = undefined
@@ -350,22 +521,22 @@ function stayAwake() {
 }
 
 function onSound(event, phrases) {
-  voiceButton.style.setProperty('--level', Math.min(1, phrases.level * 8).toFixed(2))
+  document.documentElement.style.setProperty('--level', Math.min(1, phrases.level * 8).toFixed(2))
   if (event === 'start') {
-    phrase = { card: cardNow(), text: '', asked: Date.now() }
+    phrase = { card: composer?.task ? undefined : cardNow(), box: composer?.task && composer, text: '', asked: Date.now() }
     stayAwake()
   } else if (event === 'end') {
     const said = phrase
     phrase = undefined
-    const words = transcribe(phrases.pcm, said.card?.id)
+    const words = transcribe(phrases.pcm, said.card?.id, said.box ? 'task' : '')
     words.catch(() => {})
     // One after another: "send it" must not overtake the words it sends.
-    turn = turn.then(() => words).then(heard => obey(heard, said.card), () => toast(t.deaf)).finally(drawSaid)
+    turn = turn.then(() => words).then(heard => (said.box || composer?.task ? said.box === composer && composer.hear(heard) : obey(heard, said.card)), () => toast(t.deaf)).finally(drawSaid)
   } else if (phrase && !phrase.waiting && Date.now() - phrase.asked > 700) {
     // The words so far, to show them while they are said.
     const said = phrase
     said.waiting = true
-    transcribe(phrases.pcm, said.card?.id, true).then(({ text }) => { said.text = text }, () => {}).finally(() => {
+    transcribe(phrases.pcm, said.card?.id, 'partial').then(({ text }) => { said.text = text }, () => {}).finally(() => {
       said.waiting = false
       said.asked = Date.now()
       if (said === phrase) drawSaid()
