@@ -202,6 +202,34 @@ import Testing
         await model.creating?.load()
         #expect(model.creating?.repo == "web" && model.creating?.text == "")
     }
+    @Test func theLastModelIsTheNextOneAndUndoBringsItBack() async throws {
+        let box = fill("Add a compact mode", "web")
+        await box.loadPrograms()
+        #expect(box.brain == Brain(program: "claude"), "the first program, with its own model")
+        let router = try #require(model.programs?.programs.last)
+        box.choose(router, router.models[0])
+        box.push("high")
+        await box.submit()
+        await model.back(model.toast?.step)
+        let brain = Brain(program: "open/router", model: "DeepSeek V4.1 Flash", effort: "high")
+        #expect(model.creating?.brain == brain)
+        model.creating = nil
+        model.create()
+        await model.creating?.loadPrograms()
+        #expect(model.creating?.brain == brain && model.creating?.thinker?.efforts == ["none", "high"])
+        model.creating?.choose(router, router.models[1])
+        #expect(model.creating?.brain?.effort == nil, "an effort goes with its model")
+    }
+    @Test func aNewProjectKeepsItsNameUntilItIsInTheList() async throws {
+        let box = fill("Start the shop", nil), found = try await box.look(for: "Corner shop")
+        box.choose(try #require(found.id), new: Repo(id: found.id!, name: found.name))
+        await box.load()
+        #expect(box.repo == "new:corner-shop" && box.place == "corner-shop")
+        await box.submit()
+        await model.back(model.toast?.step)
+        await model.creating?.load()
+        #expect(model.creating?.place == "corner-shop")
+    }
     @Test func oneThatDidNotStartComesBackWithTheReason() async throws {
         await fill("Please fail", "web").submit()
         try await Task.sleep(for: .milliseconds(500))
