@@ -154,10 +154,12 @@ import XCTest
             XCTAssert(any("new").waitForExistence(timeout: 12))
             any("new").tap()
             XCTAssert(any("task").waitForExistence(timeout: 5))
-            any("task").typeText("Haz un modo compacto para la lista y recuerda lo que se eligió")
+            any("task").typeText("Haz un modo compacto para la lista y recuerda lo que se eligió la última vez, también después de cerrar la app, y añade una prueba para cada cosa que cambies")
             shot(name)
-            XCTAssert(app.buttons["create"].isHittable && app.buttons["repo"].isHittable)
-            app.buttons["repo"].tap()
+            // However long the task is, the way on stays over the keyboard and the way out on screen.
+            XCTAssertLessThanOrEqual(app.buttons["create"].frame.maxY, app.keyboards.firstMatch.frame.minY)
+            XCTAssert(app.buttons["create"].isHittable && app.buttons["repo"].isHittable && app.buttons["close-new"].isHittable)
+            app.buttons["create"].tap()
             XCTAssert(app.buttons["all-api"].waitForExistence(timeout: 5))
             shot("\(name)-repos")
         }

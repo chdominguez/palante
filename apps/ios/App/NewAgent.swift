@@ -104,41 +104,22 @@ struct NewAgentView: View {
     @Bindable var box: NewAgent
     let model: DeckModel
     @FocusState private var writing: Bool
-    @State private var height: CGFloat = 280
+    /// Of the head, the words and the foot. The words scroll when the keyboard leaves no room for all of them.
+    @State private var heights: [CGFloat] = [44, 84, 52]
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: "plus").accessibilityHidden(true)
-                Text("New agent").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(.text).frame(width: 44, height: 44).background(.knob, in: .circle)
-                }
-                .buttonStyle(.plain).accessibilityLabel("Close").accessibilityIdentifier("close-new")
+            head.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[0] = $0 }
+            ScrollView {
+                words.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[1] = $0 }
             }
-            .strong().foregroundStyle(.muted)
-            if let reason = box.reason {
-                Label(reason, systemImage: "exclamationmark.triangle.fill").strong().foregroundStyle(.caution).lineLimit(4).accessibilityIdentifier("reason")
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                TextField("Task", text: Binding { box.text } set: { box.write($0) }, axis: .vertical)
-                    .font(.title2).strong().foregroundStyle(.text).tint(.goText).lineLimit(3...7)
-                    .focused($writing)
-                    .accessibilityIdentifier("task")
-                let live = model.voice.said(in: box)
-                if !live.isEmpty { Text(live).font(.title2).strong().foregroundStyle(.muted).lineLimit(3).truncationMode(.head).accessibilityHidden(true) }
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { place; Spacer(minLength: 0); ear; go }
-                VStack(spacing: 10) { HStack(spacing: 10) { place; Spacer(minLength: 0); ear }; go.frame(maxWidth: .infinity, alignment: .trailing) }
-            }
+            .scrollBounceBehavior(.basedOnSize)
+            foot.fixedSize(horizontal: false, vertical: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[2] = $0 }
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(height)])
+        .presentationDetents([.height(heights.reduce(56, +))])
         .presentationBackground(.raised)
         .presentationCornerRadius(34)
         .interactiveDismissDisabled(box.sending)
@@ -146,6 +127,42 @@ struct NewAgentView: View {
         // The keyboard would cover half the screen of somebody who is talking.
         .onAppear { if !model.voice.listening { writing = true } }
         .task { await box.load() }
+    }
+
+    private var head: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "plus").accessibilityHidden(true)
+            Text("New agent").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(.text).frame(width: 44, height: 44).background(.knob, in: .circle)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Close").accessibilityIdentifier("close-new")
+        }
+        .strong().foregroundStyle(.muted)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let reason = box.reason {
+                Label(reason, systemImage: "exclamationmark.triangle.fill").strong().foregroundStyle(.caution).lineLimit(4).accessibilityIdentifier("reason")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Task", text: Binding { box.text } set: { box.write($0) }, axis: .vertical)
+                    .font(.title2).strong().foregroundStyle(.text).tint(.goText).lineLimit(size.isAccessibilitySize ? 2...4 : 3...7)
+                    .focused($writing)
+                    .accessibilityIdentifier("task")
+                let live = model.voice.said(in: box)
+                if !live.isEmpty { Text(live).font(.title2).strong().foregroundStyle(.muted).lineLimit(3).truncationMode(.head).accessibilityHidden(true) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var foot: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { place; Spacer(minLength: 0); ear; go }
+            VStack(spacing: 10) { HStack(spacing: 10) { place; Spacer(minLength: 0); ear }; go.frame(maxWidth: .infinity, alignment: .trailing) }
+        }
     }
 
     private var place: some View {
