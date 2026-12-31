@@ -181,7 +181,7 @@ function drawStep(card) {
   const { at } = progress(card), step = card.steps[at], { options, text } = replyNow(card), count = options.length + (text ? 1 : 0)
   return [
     card.steps.length > 1 && h('.steps', {},
-      h('.bar', { 'aria-hidden': 'true' }, card.steps.map((_, i) => h('i', { class: i < at ? 'done' : i === at ? 'now' : '' }))),
+      h('.bar', { 'aria-hidden': 'true' }, card.steps.map((_, i) => h('i', { class: i < at ? 'done' : i === at ? 'here' : '' }))),
       h('span', {}, t.of(at + 1, card.steps.length)),
       at > 0 && h('button.earlier', {}, icon('arrow-u-up-left'), t.earlier)),
     h('.choices', { 'data-at': at },
