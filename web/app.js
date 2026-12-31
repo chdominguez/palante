@@ -54,9 +54,9 @@ function draw() {
     deck ? h('.pill.count', {}, icon('cards-three', t.cards), String(deck.cards.length),
       waiting > 0 && h('span.asked', {}, icon('hourglass-medium', t.waiting), String(waiting))) : '',
     trouble ? h('.pill.trouble', { role: 'status' }, icon('warning'), trouble) : '',
+    deck?.canCreate ? newButton : '',
     deck?.voice ? voiceButton : '',
     deck ? phoneButton : '',
-    deck?.canCreate ? newButton : '',
   )
   if (!deck || busy || composer || stage.querySelector('.drag')) return
   if (!cardNow()) current = deck.cards[0]?.id
@@ -336,7 +336,7 @@ function create({ task, repo, failed, listening } = {}) {
   const again = () => failed?.canRetry && input.value.trim() === failed.task && chosen === failed.repo
   const name = () => repos?.repos.find(r => r.id === chosen)?.name ?? failed?.where
   const drawFoot = () => {
-    place.replaceChildren(h('span', {}, name() ?? t.repo), icon('caret-down'))
+    place.replaceChildren(icon('git-branch'), h('span', {}, name() ?? t.repo), icon('caret-down'))
     place.setAttribute('aria-label', [t.repo, name()].filter(Boolean).join(': '))
     go.textContent = again() ? t.retry : t.create
   }

@@ -151,6 +151,7 @@ struct NewAgentView: View {
     private var place: some View {
         Button { box.picking = true } label: {
             HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.branch").font(.footnote.weight(.semibold)).foregroundStyle(.muted)
                 Text(box.place ?? String(localized: "Repo")).lineLimit(1).truncationMode(.middle).frame(minWidth: 40).contentTransition(.opacity)
                 Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.muted)
             }
