@@ -139,7 +139,7 @@ import XCTest
         XCTAssert(any("task").waitForExistence(timeout: 5))
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(NSPredicate(format: "label IN {'Allow', 'Permitir', 'OK'}")).firstMatch
         if allow.waitForExistence(timeout: 4) { allow.tap() }
-        XCTAssert(app.buttons["dictate"].waitForExistence(timeout: 5))
+        XCTAssert(any("dictate").waitForExistence(timeout: 5))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         shot("new-listening")
         app.buttons["close-new"].tap()
