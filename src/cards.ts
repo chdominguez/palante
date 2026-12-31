@@ -60,12 +60,18 @@ const ACTIONS = [
 ]
 /** Whether a label does something that the words it comes from never mention. */
 export const oversteps = (label: string, words: string) => !holdsBack(label) && ACTIONS.some(a => a.test(label) && !a.test(words))
-const REFUSES = /^(no|todav[ií]a no|a[uú]n no|ahora no|not|don'?t|do not|never|wait|hold|esp[eé]r\w*|nunca)\b/iu
+/** Whether a label has to do with the words it comes from: the start of a word in common, or nothing to compare. */
+export function related(label: string, words: string) {
+  const starts = (text: string) => (text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map(w => w.slice(0, 4))
+  const known = new Set(starts(words)), own = starts(label)
+  return !own.length || own.some(w => known.has(w))
+}
+const REFUSES = /^((no|not|don['’]?t|do not|never|nunca)\b(?!\s+(wait|hold|stop|hesitate|mind|esper|dud|par(ar|es)\b))|(todav[ií]a no|a[uú]n no|ahora no|wait|hold|esp[eé]r\w*)\b)/iu
 const STAYS = /^(keep|leave|skip|cancel\w*|dej\w*|mant[eé]n\w*)\b/iu
 const AS_IS = /^(keep|leave|dej\w*|mant[eé]n\w*)( it| them)?( as (is|it is|they are)| como est[aá]n?| as[ií])?$/iu
 /** Each part of a label has to hold back by itself: "Skip tests and deploy" does not. */
 const everyPart = (label: string, test: (part: string) => boolean) =>
-  label.split(/[,;:.()/+&]|\s[-–—]\s|\b(?:and|then|but|y|pero|luego|entonces)\b/iu).map(part => part.trim()).filter(Boolean).every(test)
+  label.split(/[^\p{L}\p{N}\s'’#.-]+|\.(?=\s|$)|\s-\s|\b(?:and|then|but|y|pero|luego|entonces)\b/iu).map(part => part.trim()).filter(Boolean).every(test)
 
 /** An option that leaves things as they are: "Wait", "No fusionar", "Keep the old one". */
 export const holdsBack = (label: string) => everyPart(label, part => REFUSES.test(part) || (STAYS.test(part) && (/^cancel/iu.test(part) || !RISKY.test(part))))

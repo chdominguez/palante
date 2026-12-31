@@ -1,4 +1,4 @@
-import { copied, oversteps, saysNo, toDecision, type Decision } from './cards.ts'
+import { copied, oversteps, related, saysNo, toDecision, type Decision } from './cards.ts'
 import { run } from './run.ts'
 
 export interface Context {
@@ -55,8 +55,14 @@ const around = (words: string, said: string) => [words, ...said.split('\n').filt
 function fromWords({ options, recommended }: any, said: string) {
   if (!Array.isArray(options)) return {}
   const kept = options.filter((o: any) => typeof o?.label === 'string' && (saysNo(o.label) || (copied(o.words, said) && !oversteps(o.label, around(o.words, said)))))
+  // It quotes the agent about something else, so it takes the whole push.
+  for (const o of kept) if (!saysNo(o.label) && !related(o.label, around(o.words, said))) o.risky = true
   return { options: kept, recommended: kept.indexOf(options[recommended]) }
 }
+
+/** A lone word settles something only as a whole message, like "Yes". */
+const settles = (words: unknown, later: string[]) =>
+  copied(words, later.join('\n')) && (/\S\s+\S/.test(String(words).trim()) || later.some(x => copied(x.replace(/^(user|assistant): /, ''), String(words))))
 
 export function commandExtractor(command: string[], owner = ''): Extractor {
   const args = command.map(a => a.replace('{prompt}', () => PROMPT).replace('{schema}', () => JSON.stringify(SCHEMA)))
@@ -69,9 +75,9 @@ export function commandExtractor(command: string[], owner = ''): Extractor {
     // A number the message never mentions is made up.
     if (!new RegExp(`(#|/|PR )${raw.pr}\\b`, 'i').test(message)) raw.pr = 0
     const reply = typeof raw.reply === 'string' ? raw.reply.trim() : '', said = [...since, message].join('\n')
-    // Losing a question nobody answered is worse than asking it twice: without the words that settle it, it stays.
-    if (open && !raw.decision && !copied(raw.settled, said)) return { same: true, decision: null, reply }
     const decision = raw.decision ? toDecision({ ...raw, ...fromWords(raw, said) }) : null
+    // Losing a question nobody answered is worse than asking it twice: without the words that settle it, said after it, it stays.
+    if (open && !decision && !settles(raw.settled, [...since.slice(1), message])) return { same: true, decision: null, reply }
     return { same: !!open && !!decision && raw.same === true, decision, reply }
   }
 }
