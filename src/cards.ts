@@ -25,6 +25,8 @@ export interface Card extends Decision {
   source?: string
   /** Hash of the message the card came from. */
   hash: string
+  /** Hash of the message that asked first: the card may be written again from later ones. */
+  origin?: string
   title: string
   repo: string
   branch: string
@@ -50,6 +52,14 @@ export interface Card extends Decision {
 }
 
 const RISKY = /\b(merg\w*|deploy\w*|releas\w*|publish\w*|ship|send|email|pay|buy|purchase|spend|charge|delet\w*|remov\w*|drop|wipe|revoke|sign|force.push|fusion\w*|mergea\w*|despl[ei]\w*|public\w*|lanz\w*|env[ií]\w*|mand\w*|pag\w*|compr\w*|gast\w*|cobr\w*|borr\w*|elimin\w*|quit\w*|firm\w*)\b/iu
+/** The same actions, each in all its words. */
+const ACTIONS = [
+  /\b(merg|fusion)/iu, /\b(deploy|releas|publish|publi[cq]|ship|lanz|despl[ei]|producci|production)/iu, /\b(send|sent|e?mail|env[ií]|m[aá]nd[aeo])/iu,
+  /\b(pay|paid|buy|purchas|spen[dt]|charg|pag(ar|o|ue|ad)|compr(a|e\b|o\b)|gast|cobr)/iu, /\b(delet|remov|drop\b|dropp|wip(e|ing)|borr|elimin|quit)/iu,
+  /\b(sign(\b|ed|ing)|firm(a|e|o))/iu, /\brevo[kc]/iu, /\bforce.push/iu,
+]
+/** Whether a label does something that the words it comes from never mention. */
+export const oversteps = (label: string, words: string) => !holdsBack(label) && ACTIONS.some(a => a.test(label) && !a.test(words))
 const HOLDS_BACK = /^(no|not|don'?t|do not|never|wait|hold|keep|leave|skip|cancel|esper\w*|dej\w*|manten\w*|nunca|cancel\w*)\b/iu
 
 /** An option that leaves things as they are: "Wait", "No fusionar". */
@@ -62,6 +72,13 @@ const clean = (value: unknown, max: number) =>
 
 /** An option as the card shows it. */
 export const toLabel = (value: unknown) => clean(value, 60)
+
+/** Whether the words are really in the text. A model may cut them with an ellipsis, but not make them up. */
+export function copied(words: unknown, text: string) {
+  const bare = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const parts = clean(words, 1000).split(/…|\.{3}|\[|\]/).map(bare).filter(Boolean), all = ` ${bare(text)} `
+  return parts.length > 0 && parts.every(part => all.includes(` ${part} `))
+}
 
 /** Validates a decision that came from a model or over HTTP. Null when there is nothing to decide. */
 export function toDecision(raw: any): Decision | null {

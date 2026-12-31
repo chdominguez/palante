@@ -27,6 +27,27 @@ test('the command extractor feeds stdin and drops a pull request nobody named', 
   assert.equal((await extract({ message: '$& see #9' })).decision!.pr, 9)
 })
 
+/** An extractor whose model says this. */
+const says = (out: object) => commandExtractor([process.execPath, '-e', `process.stdin.resume().on('end',()=>console.log(${JSON.stringify(JSON.stringify(out))}))`])
+
+test('the options are the ones that the agent wrote, not steps that the model adds', async () => {
+  const message = 'The film is done: 11:37. I could not hear it, so **listen to the end** before you say it is fine. Files in /work/sent/ and /work/to-send/film.mp4.'
+  const option = (label: string, words: string) => ({ label, words, risky: false })
+  const { decision } = await says({ decision: true, question: 'Is the film fine?', recommended: 3, options: [
+    option('Approve and send', 'before you say it is fine'), option('Publish it', 'publish it'), option('Wait', ''), option('Hear the end', 'listen to the end'),
+  ] })({ message })
+  assert.deepEqual([decision!.options.map(o => o.label), decision!.recommended], [['Wait', 'Hear the end'], 1])
+  const asked = await says({ decision: true, question: 'Merge #42?', options: [option('Mergear la #42', '¿Fusiono la #42?')] })({ message: 'Todo en verde. ¿Fusiono la #42?' })
+  assert.deepEqual(asked.decision!.options, [{ label: 'Mergear la #42', risky: true }])
+})
+
+test('an open question stays until some words settle it', async () => {
+  const context = { message: 'I tidied the docs.', open: { question: 'Merge #42?', options: ['Merge it'] }, since: ['assistant: Shall I merge #42?', 'user: Yes, go on.'] }
+  assert.equal((await says({ decision: false })(context)).decision!.question, 'Merge #42?')
+  assert.equal((await says({ decision: false, settled: 'Merged it myself' })(context)).decision!.question, 'Merge #42?', 'words nobody said')
+  assert.equal((await says({ decision: false, settled: 'yes, go on' })(context)).decision, null)
+})
+
 test('without a model, a question near the end is a decision', async () => {
   assert.equal((await plainExtractor({ message: 'Done.\n\nShould I merge it now?' })).decision!.question, 'Should I merge it now?')
   assert.equal((await plainExtractor({ message: 'Listo. ¿Lo subo ya?\nNada más.' })).decision!.question, '¿Lo subo ya?')
