@@ -47,6 +47,7 @@ export async function configure(path: string) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
   console.log(`Settings are in ${path}`)
+  if ('extractor' in config) console.log(`Claude picks out the questions of your agents, and that counts against your plan. To turn it off, remove "extractor" there`)
 }
 
 /** In view, because Tailscale may answer with a page to open first. */
