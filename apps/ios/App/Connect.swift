@@ -57,18 +57,30 @@ struct WelcomeView: View {
     }
 }
 
-/// Which server: its QR code, or its address, and who you are if it asks.
+/// Which computer: the steps to its QR code, or its address, and who you are if it asks.
 struct ConnectView: View {
     var close: (() -> Void)?
     let connected: (URL) -> Void
-    @State private var text = UserDefaults.standard.string(forKey: "server") ?? ""
+    @State private var text: String
+    /// The address instead of the steps.
+    @State private var typing: Bool
     @State private var trouble: LocalizedStringKey?
     @State private var busy = false
     @State private var scanning = false
     @State private var blind = false
     @State private var locked: Server?
+    @State private var joined = false
     @FocusState private var writing: Bool
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var size
+
+    init(close: (() -> Void)? = nil, connected: @escaping (URL) -> Void) {
+        self.close = close
+        self.connected = connected
+        let saved = UserDefaults.standard.string(forKey: "server") ?? ""
+        _text = State(initialValue: saved)
+        _typing = State(initialValue: !saved.isEmpty)
+    }
 
     private var camera: Bool {
         #if DEBUG
@@ -81,64 +93,93 @@ struct ConnectView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Your server").font(.largeTitle).fontWeight(.semibold).tracking(-0.8).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
-                Text("On your computer, open the deck and press \(Image(systemName: "iphone"))").font(.title3).foregroundStyle(.muted).padding(.top, 8)
-                if camera, !blind {
-                    Button { Task { await scan() } } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
-                        .buttonStyle(SolidButton()).disabled(busy).padding(.top, 28).accessibilityIdentifier("scan")
-                }
-                if blind {
-                    HStack {
-                        Label("Camera is off", systemImage: "video.slash.fill").strong().foregroundStyle(.muted)
-                        Spacer()
-                        Button("Allow in Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.strong().foregroundStyle(.goText).frame(minHeight: 44)
-                    }
-                    .font(.callout).padding(.top, 28)
-                }
-                Text("Address").font(.subheadline).foregroundStyle(.muted).padding(.top, 28).padding(.bottom, 8).accessibilityHidden(true)
-                HStack(spacing: 8) {
-                    TextField(text: $text, prompt: Text(verbatim: "https://deck.example.com").foregroundStyle(.muted)) { Text("Address") }
-                        .font(.code(.body)).foregroundStyle(.text).tint(.goText)
-                        .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
-                        .focused($writing).onSubmit(connect)
-                        .accessibilityIdentifier("address")
-                    if text.isEmpty {
-                        PasteButton(payloadType: String.self) { found in
-                            guard let first = found.first else { return }
-                            Task { @MainActor in text = first; connect() }
-                        }
-                        .labelStyle(.titleOnly).buttonBorderShape(.capsule)
-                        // Its label is always white.
-                        .tint(Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .knob : .text }))
-                    }
-                }
-                .padding(.leading, 18).padding(.trailing, 10).frame(minHeight: 60)
-                .background(.card, in: .rect(cornerRadius: 22))
-                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(trouble != nil ? .caution : writing ? .text : .line, lineWidth: writing || trouble != nil ? 2 : 1) }
-                if let trouble {
-                    Label(trouble, systemImage: "exclamationmark.triangle.fill").font(.callout).strong().foregroundStyle(.caution).padding(.top, 12).accessibilityIdentifier("trouble")
-                }
-                if let locked { SignIn(server: locked) { connected(locked.origin) }.padding(.top, 24) }
-                else if !text.isEmpty {
-                    Button(action: connect) { if busy { ProgressView().tint(.ink) } else { Text("Connect") } }
-                        .buttonStyle(SolidButton()).disabled(busy).padding(.top, 24).accessibilityIdentifier("connect")
-                }
+                Text("Connect your computer").font(.title).fontWeight(.semibold).tracking(-0.6).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 20)
+                if typing { address } else { StepsView() }
+                // Large text needs the room at the bottom for the steps.
+                if size.isAccessibilitySize { other.padding(.top, 20) }
             }
-            .padding(.horizontal, 20).padding(.top, 72)
+            .padding(.horizontal, 20).padding(.top, close == nil ? 24 : 68).padding(.bottom, 24)
             .frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !writing { foot } }
         .background(.ink)
         .overlay(alignment: .topTrailing) { if let close { RoundButton(icon: "xmark", label: "Close", action: close).padding(14) } }
-        .onAppear { writing = text.isEmpty && !camera }
+        .overlay { if joined { ConnectedView().transition(.opacity) } }
         .onChange(of: text) { trouble = nil; locked = nil }
-        .sheet(isPresented: $scanning) { Scanner { scanning = false; text = $0; connect() }.ignoresSafeArea().presentationDragIndicator(.visible) }
+        .sheet(isPresented: $scanning) {
+            Scanner { scanning = false; text = $0; connect() }.ignoresSafeArea()
+                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        }
+    }
+
+    /// Always at hand: whoever has the code on screen needs no steps.
+    private var foot: some View {
+        VStack(spacing: 4) {
+            if blind {
+                HStack {
+                    Label("Camera is off", systemImage: "video.slash.fill").strong().foregroundStyle(.muted)
+                    Spacer()
+                    Button("Allow in Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.strong().foregroundStyle(.goText).frame(minHeight: 44)
+                }
+                .font(.callout)
+            } else if camera {
+                Button { Task { await scan() } } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
+                    .buttonStyle(SolidButton()).disabled(busy).accessibilityIdentifier("scan")
+            }
+            if !size.isAccessibilitySize { other }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 4)
+        .frame(maxWidth: 560).frame(maxWidth: .infinity)
+        .background(.ink)
+        .overlay(alignment: .top) { Rectangle().fill(.line).frame(height: 1) }
+    }
+
+    private var other: some View {
+        Button(typing ? "See the steps" : "Type the address") {
+            typing.toggle()
+        }
+        .font(.callout).strong().foregroundStyle(.muted).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect).disabled(busy)
+        .accessibilityIdentifier("other")
+    }
+
+    @ViewBuilder private var address: some View {
+        Text("Address").font(.subheadline).foregroundStyle(.muted).padding(.bottom, 8).accessibilityHidden(true)
+        HStack(spacing: 8) {
+            TextField(text: $text, prompt: Text(verbatim: "https://deck.example.com").foregroundStyle(.muted)) { Text("Address") }
+                .font(.code(.body)).foregroundStyle(.text).tint(.goText)
+                .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
+                .focused($writing).onSubmit(connect)
+                .onAppear { writing = text.isEmpty }
+                .accessibilityIdentifier("address")
+            if text.isEmpty {
+                PasteButton(payloadType: String.self) { found in
+                    guard let first = found.first else { return }
+                    Task { @MainActor in text = first; connect() }
+                }
+                .labelStyle(.titleOnly).buttonBorderShape(.capsule)
+                // Its label is always white.
+                .tint(Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .knob : .text }))
+            }
+        }
+        .padding(.leading, 18).padding(.trailing, 10).frame(minHeight: 60)
+        .background(.card, in: .rect(cornerRadius: 22))
+        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(trouble != nil ? .caution : writing ? .text : .line, lineWidth: writing || trouble != nil ? 2 : 1) }
+        if let trouble {
+            Label(trouble, systemImage: "exclamationmark.triangle.fill").font(.callout).strong().foregroundStyle(.caution).padding(.top, 12).accessibilityIdentifier("trouble")
+        }
+        if let locked { SignIn(server: locked) { join(locked.origin) }.padding(.top, 24) }
+        else if !text.isEmpty {
+            Button(action: connect) { if busy { ProgressView().tint(.ink) } else { Text("Connect") } }
+                .buttonStyle(SolidButton()).disabled(busy).padding(.top, 24).accessibilityIdentifier("connect")
+        }
     }
 
     private func scan() async {
         guard await AVCaptureDevice.requestAccess(for: .video), DataScannerViewController.isAvailable else {
             blind = true
-            writing = text.isEmpty
             return
         }
         scanning = true
@@ -146,6 +187,7 @@ struct ConnectView: View {
 
     private func connect() {
         guard !busy, !text.isEmpty else { return }
+        typing = true
         guard let origin = Server.address(text) else { trouble = "Not an address"; return }
         let code = Server.code(text)
         // What it gives lasts, so it does not travel in the clear.
@@ -168,19 +210,30 @@ struct ConnectView: View {
                     Keys.forget(origin)
                     _ = try await server.deck()
                 }
-                Haptics.done()
-                connected(origin)
+                join(origin)
             } catch Trouble.signIn { locked = server } catch {
                 Haptics.failed()
                 trouble = switch error as? Trouble {
-                case .offline: "Offline"
-                case .unreachable: origin.host()?.hasSuffix(".ts.net") == true ? "Server not answering. Is Tailscale on?" : "Server not answering"
-                case .forbidden: "Not allowed"
+                case .offline: "Offline. Turn on Wi-Fi or mobile data"
+                case .unreachable: origin.host()?.hasSuffix(".ts.net") == true
+                    ? "Your computer is not answering. Turn on Tailscale here, and \(App.name) in Orca"
+                    : "Your computer is not answering. Start \(App.name) in Orca, and check that this phone is on its network"
+                case .forbidden: "Not allowed. Scan a QR code"
                 case .expired: "Code expired. Get a new one"
                 case .closed where code != nil: "Update the server"
                 default: "No deck at this address"
                 }
             }
+        }
+    }
+
+    private func join(_ origin: URL) {
+        writing = false
+        Haptics.done()
+        withAnimation(.smooth(duration: 0.2)) { joined = true }
+        Task {
+            try? await Task.sleep(for: .seconds(1.3))
+            connected(origin)
         }
     }
 }

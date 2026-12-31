@@ -13,6 +13,11 @@ import XCTest
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-fresh", "-taught", "YES", "-alerts", "NO"]
         app.launch()
+        type(address)
+    }
+    private func type(_ address: String) {
+        XCTAssert(app.buttons["other"].waitForExistence(timeout: 8))
+        app.buttons["other"].tap()
         let field = app.descendants(matching: .any)["address"].firstMatch
         XCTAssert(field.waitForExistence(timeout: 8))
         field.typeText(address + "\n")
@@ -35,6 +40,11 @@ import XCTest
 
     func testTheWholeWayWithAServer() async throws {
         try await connect("DEMO", code: true)
+        XCTAssert(app.staticTexts["connected"].waitForExistence(timeout: 15))
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "connected"
+        picture.lifetime = .keepAlways
+        add(picture)
         question("Merge the parser?")
         app.descendants(matching: .any)["media"].firstMatch.tap()
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'parser.ts'")).firstMatch.waitForExistence(timeout: 8))
@@ -79,9 +89,7 @@ import XCTest
         XCTAssert(app.staticTexts["Signed out"].waitForExistence(timeout: 10))
         app.terminate()
         app.launch()
-        let field = app.descendants(matching: .any)["address"].firstMatch
-        XCTAssert(field.waitForExistence(timeout: 8))
-        field.typeText("http://localhost:4190/#pair=notacodeatallnotacode\n")
+        type("http://localhost:4190/#pair=notacodeatallnotacode")
         XCTAssert(app.staticTexts["Code expired. Get a new one"].waitForExistence(timeout: 10))
     }
 
@@ -102,6 +110,6 @@ import XCTest
         question("Merge the parser?")
         app.buttons["settings"].tap()
         app.buttons["Disconnect"].tap()
-        XCTAssert(app.descendants(matching: .any)["address"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssert(app.buttons["other"].waitForExistence(timeout: 10))
     }
 }
