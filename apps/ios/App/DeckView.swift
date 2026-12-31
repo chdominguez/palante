@@ -36,6 +36,7 @@ struct DeckView: View {
         .overlay(alignment: .top) { ToastView(model: model, spots: spots).frame(maxWidth: 560) }
         .background(.ink)
         .sheet(item: $model.composer, onDismiss: model.closeComposer) { ComposerView(model: model, last: $0) }
+        .sheet(item: $model.creating, onDismiss: { Task { await model.refresh() } }) { NewAgentView(box: $0, model: model) }
         .fullScreenCover(item: $model.details, onDismiss: model.closedDetails) { card in
             DetailView(card: card, model: model).navigationTransition(.zoom(sourceID: card.id, in: zoom))
         }
@@ -130,6 +131,7 @@ private struct TopBar: View {
     let model: DeckModel
     let spots: Spots
     let openSettings: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
@@ -138,10 +140,10 @@ private struct TopBar: View {
                     HStack(spacing: 8) {
                         Image(systemName: "rectangle.stack.fill").foregroundStyle(.muted)
                         Text(deck.cards.count, format: .number).font(.title3).strong().monospacedDigit().contentTransition(.numericText())
-                        if deck.asked > 0 {
+                        if deck.waiting > 0 {
                             HStack(spacing: 4) {
                                 Image(systemName: "hourglass").symbolEffect(.pulse)
-                                Text(deck.asked, format: .number).monospacedDigit()
+                                Text(deck.waiting, format: .number).monospacedDigit()
                             }
                             .foregroundStyle(.muted)
                         }
@@ -151,15 +153,16 @@ private struct TopBar: View {
                     .animation(.snappy, value: deck.cards.count)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Cards")
-                    .accessibilityValue(deck.asked > 0 ? Text("\(deck.cards.count), \(deck.asked) waiting for agents") : Text(verbatim: "\(deck.cards.count)"))
+                    .accessibilityValue(deck.waiting > 0 ? Text("\(deck.cards.count), \(deck.waiting) waiting for agents") : Text(verbatim: "\(deck.cards.count)"))
                     .accessibilityIdentifier("count")
                 }
                 if let notice {
                     Label(notice, systemImage: "exclamationmark.triangle.fill").lineLimit(1).foregroundStyle(.caution).pill()
                 }
                 Spacer(minLength: 0)
-                if model.deck?.voice == true { VoiceButton(voice: model.voice, short: notice != nil).floating(.voice, in: spots) }
+                if let deck = model.deck, deck.voice { VoiceButton(voice: model.voice, short: notice != nil || deck.waiting > 0 || size >= .xxxLarge).floating(.voice, in: spots) }
                 if let openSettings { RoundButton(icon: "gearshape.fill", label: "Settings", action: openSettings).accessibilityIdentifier("settings") }
+                if openSettings != nil, model.deck?.canCreate == true { CreateButton(model: model) }
             }
         }
         .padding(.horizontal, 16)
@@ -172,6 +175,28 @@ private struct TopBar: View {
         guard let deck = model.deck else { return nil }
         if let trouble = model.trouble { return Say.trouble(trouble) }
         return deck.error.isEmpty ? nil : String(localized: "No agents")
+    }
+}
+
+/// A tap opens the box to write, and holding it opens the box listening.
+private struct CreateButton: View {
+    let model: DeckModel
+    @State private var pressed = false
+    var body: some View {
+        Image(systemName: "plus").font(.title3.weight(.semibold)).foregroundStyle(.ink).frame(width: 44, height: 44).background(.text, in: .circle)
+            .opacity(pressed ? 0.7 : 1)
+            .contentShape(.circle)
+            .onTapGesture { model.create() }
+            .onLongPressGesture(minimumDuration: 0.35) {
+                guard model.deck?.voice == true else { return model.create() }
+                Haptics.ready(risky: false)
+                model.create(listening: true)
+            } onPressingChanged: { pressed = $0 }
+            .accessibilityElement()
+            .accessibilityLabel("New agent").accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.create() }
+            .accessibilityActions { if model.deck?.voice == true { Button("Dictate") { model.create(listening: true) } } }
+            .accessibilityIdentifier("new")
     }
 }
 
@@ -209,7 +234,15 @@ private struct ToastView: View {
     var body: some View {
         if let toast = model.toast {
             HStack(spacing: 14) {
-                Text(toast.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                if let name = toast.running {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark")
+                        Text(name).lineLimit(1).truncationMode(.middle)
+                        Text("is running").lineLimit(1).fixedSize()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(toast.text).accessibilityIdentifier("running")
+                } else { Text(toast.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
                 if let step = toast.step {
                     Button { Task { await model.back(step) } } label: {
                         HStack(spacing: 8) {

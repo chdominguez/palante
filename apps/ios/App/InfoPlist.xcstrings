@@ -41,13 +41,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hears your answers in auto voice"
+            "value": "Hears your answers and your tasks"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oye tus respuestas con la voz auto"
+            "value": "Oye tus respuestas y tus encargos"
           }
         }
       }

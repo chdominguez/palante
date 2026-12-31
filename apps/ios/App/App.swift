@@ -72,6 +72,7 @@ struct HomeView: View {
     var body: some View {
         DeckView(model: model) { settings = true }
             .sheet(isPresented: $settings) { SettingsView(model: model) }
+            .onChange(of: settings) { model.away = settings }
             .onChange(of: model.deck) { if let deck = model.deck, model.service is Server { Alerts.saw(deck) } }
             .onChange(of: model.trouble) { if model.trouble == .signIn { Alerts.clear() } }
             .onChange(of: phase) { if phase == .background { Alerts.schedule() } }

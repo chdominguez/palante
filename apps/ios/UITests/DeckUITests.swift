@@ -92,6 +92,77 @@ import XCTest
         shot("reply")
     }
 
+    func testANewAgent() {
+        openDeck("-fresh")
+        any("new").tap()
+        XCTAssert(any("task").waitForExistence(timeout: 5))
+        any("task").typeText("Add a compact mode")
+        app.buttons["create"].tap() // no repo was ever used, so it asks for one
+        XCTAssert(app.buttons["all-web-shop"].waitForExistence(timeout: 5))
+        shot("new-repos")
+        app.buttons["all-web-shop"].tap()
+        XCTAssert(app.buttons["create"].waitForExistence(timeout: 5))
+        shot("new")
+        app.buttons["create"].tap()
+        XCTAssert(app.buttons["undo"].waitForExistence(timeout: 5))
+        shot("new-creating")
+        app.buttons["undo"].tap()
+        XCTAssert(any("task").waitForExistence(timeout: 5))
+        XCTAssertEqual(any("task").value as? String, "Add a compact mode")
+        app.buttons["create"].tap()
+        XCTAssert(any("running").waitForExistence(timeout: 15))
+        shot("new-running")
+        question("Which colour for the button?")
+    }
+
+    func testANewAgentThatDoesNotStart() {
+        openDeck("-fresh")
+        any("new").tap()
+        XCTAssert(any("task").waitForExistence(timeout: 5))
+        any("task").typeText("Please fail")
+        app.buttons["repo"].tap()
+        XCTAssert(app.buttons["all-infrastructure-and-deployment-scripts"].waitForExistence(timeout: 5))
+        app.buttons["all-infrastructure-and-deployment-scripts"].tap()
+        XCTAssert(app.buttons["create"].waitForExistence(timeout: 5))
+        app.buttons["create"].tap()
+        XCTAssert(any("reason").waitForExistence(timeout: 20))
+        XCTAssertEqual(any("task").value as? String, "Please fail")
+        XCTAssertEqual(app.buttons["create"].label, "Retry")
+        shot("new-failed")
+        app.buttons["create"].tap()
+        XCTAssert(any("running").waitForExistence(timeout: 15))
+    }
+
+    func testHoldingTheButtonDownOpensTheBoxListening() {
+        openDeck("-fresh")
+        any("new").press(forDuration: 0.8)
+        XCTAssert(any("task").waitForExistence(timeout: 5))
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(NSPredicate(format: "label IN {'Allow', 'Permitir', 'OK'}")).firstMatch
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+        XCTAssert(app.buttons["dictate"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        shot("new-listening")
+        app.buttons["close-new"].tap()
+        XCTAssert(any("task").waitForNonExistence(timeout: 5))
+        question("Which colour for the button?")
+        XCTAssertFalse(app.buttons["undo"].exists)
+    }
+
+    func testANewAgentWithTheLargestTextAndInTheDark() {
+        for (more, name) in [(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], "new-largest"), (["-look", "dark"], "new-dark")] {
+            open(["-fresh", "-taught", "YES", "-server", "sample"] + more, in: "es")
+            XCTAssert(any("new").waitForExistence(timeout: 12))
+            any("new").tap()
+            XCTAssert(any("task").waitForExistence(timeout: 5))
+            any("task").typeText("Haz un modo compacto para la lista y recuerda lo que se eligió")
+            shot(name)
+            XCTAssert(app.buttons["create"].isHittable && app.buttons["repo"].isHittable)
+            app.buttons["repo"].tap()
+            XCTAssert(app.buttons["all-api"].waitForExistence(timeout: 5))
+            shot("\(name)-repos")
+        }
+    }
+
     func testOwnWords() {
         openDeck()
         lane("other").tap()

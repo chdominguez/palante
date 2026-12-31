@@ -23,6 +23,11 @@ protocol DeckService: AnyObject {
     func hear(_ sound: Data, card: String?) async throws -> Heard
     /// The words so far of a phrase that is still being said.
     func words(_ sound: Data, card: String?) async throws -> String
+    func dictated(_ sound: Data) async throws -> Dictated
+    func repos() async throws -> Repos
+    func launch(_ repo: String, task: String) async throws -> Launch
+    func undoLaunch(_ id: String) async throws -> Launch
+    func retryLaunch(_ id: String) async throws -> Launch
 }
 
 nonisolated private struct Words: Decodable, Sendable { var text: String }
@@ -85,9 +90,17 @@ final class Server: DeckService {
         let words: Words = try await listen(sound, card, "?partial")
         return words.text
     }
+    func dictated(_ sound: Data) async throws -> Dictated { try await listen(sound, nil, "?task") }
     private func listen<T: Decodable & Sendable>(_ sound: Data, _ card: String?, _ query: String) async throws -> T {
         try await decode(send(request("api/hear\(card.map { "/\($0)" } ?? "")\(query)", sound, "audio/l16", timeout: 35)))
     }
+
+    // New agents
+
+    func repos() async throws -> Repos { try await decode(send(request("api/repos", timeout: 45))) }
+    func launch(_ repo: String, task: String) async throws -> Launch { try await decode(post("api/launches", ["repo": repo, "task": task], timeout: 45)) }
+    func undoLaunch(_ id: String) async throws -> Launch { try await decode(post("api/launches/\(id)/undo", [String: String]())) }
+    func retryLaunch(_ id: String) async throws -> Launch { try await decode(post("api/launches/\(id)/retry", [String: String]())) }
 
     // Signing in
 

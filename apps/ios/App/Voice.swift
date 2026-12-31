@@ -3,14 +3,22 @@ import SwiftUI
 
 /// Auto voice: always listening while the deck is on screen. A phrase belongs to the card that was there when it began.
 @Observable final class Voice {
-    private final class Phrase { let card: Card?; var asked = Date.now; var waiting = false; init(card: Card?) { self.card = card } }
+    private final class Phrase {
+        let card: Card?
+        /// Set when it is dictated for a new agent.
+        let box: NewAgent?
+        var asked = Date.now, waiting = false, text = ""
+        init(card: Card?, box: NewAgent?) { self.card = card; self.box = box }
+    }
 
     @ObservationIgnored private unowned let model: DeckModel
     private(set) var listening = false
     private(set) var level: CGFloat = 0
-    /// What is being said now, on the card it is about.
+    /// What is being said now, on the card or the box it is about.
     private(set) var live = ""
     @ObservationIgnored private var liveCard: String?
+    @ObservationIgnored private var liveBox: ObjectIdentifier?
+    @ObservationIgnored private var sound: Phrases?
     @ObservationIgnored private var phrase: Phrase?
     @ObservationIgnored private var turn: Task<Void, Never>?
     @ObservationIgnored private var mic: Task<Void, Never>?
@@ -26,12 +34,28 @@ import SwiftUI
 
     init(model: DeckModel) { self.model = model }
 
-    func said(on card: Card?) -> String { liveCard == card?.id ? live : "" }
+    func said(on card: Card?) -> String { liveBox == nil && liveCard == card?.id ? live : "" }
+    func said(in box: NewAgent) -> String { liveBox == ObjectIdentifier(box) ? live : "" }
 
     func toggle() {
         if let script { return play(script) }
         Voice.wanted = !listening
         listening ? hush() : hark()
+    }
+
+    /// The microphone of a box, which leaves the choice of auto voice as it was.
+    func dictate() {
+        guard listening else { return hark() }
+        end()
+        let last = live
+        hush()
+        live = last
+    }
+
+    /// Ends the phrase that is being said, and waits until its words are written.
+    func finish() async {
+        end()
+        await turn?.value
     }
 
     /// Opens it if it was left open, but never asks for the microphone by itself.
@@ -63,6 +87,7 @@ import SwiftUI
         mic?.cancel()
         mic = nil
         phrase = nil
+        sound = nil
         listening = false
         level = 0
         live = ""
@@ -89,21 +114,13 @@ import SwiftUI
 
     private func hear(_ event: Phrases.Event?, _ phrases: Phrases) {
         level = min(1, CGFloat(phrases.level) * 8)
+        sound = phrases
         switch event {
         case .start:
-            phrase = Phrase(card: model.shown)
+            phrase = Phrase(card: model.creating == nil ? model.shown : nil, box: model.creating)
             stayAwake()
         case .end:
-            guard let said = phrase else { return }
-            phrase = nil
-            let words = Task { [service = model.service, pcm = phrases.pcm] in try await service.hear(pcm, card: said.card?.id) }
-            // One after another: "send it" must not overtake the words it sends.
-            turn = Task { [weak self, before = turn] in
-                await before?.value
-                guard let self else { return }
-                do { await obey(try await words.value, on: said.card) } catch { model.say(String(localized: "Can't hear you")) }
-                if phrase == nil { live = "" }
-            }
+            end()
         case nil:
             guard let said = phrase, !said.waiting, Date.now.timeIntervalSince(said.asked) > 0.7 else { return }
             // The words so far, to show them while they are said.
@@ -113,9 +130,33 @@ import SwiftUI
                 said.waiting = false
                 said.asked = .now
                 guard let self, said === phrase, let words else { return }
+                said.text = words
                 liveCard = said.card?.id
+                liveBox = said.box.map(ObjectIdentifier.init)
                 live = words
             }
+        }
+    }
+
+    /// The phrase is over: its words go where it began.
+    private func end() {
+        guard let said = phrase, let pcm = sound?.pcm else { return }
+        phrase = nil
+        let service = model.service
+        let words = Task { () throws -> (Heard?, Dictated?) in
+            guard said.box != nil else { return (try await service.hear(pcm, card: said.card?.id), nil) }
+            // A task is only written down, so the words that were on screen will do when the last answer does not come.
+            do { return (nil, try await service.dictated(pcm)) } catch { if said.text.isEmpty { throw error }; return (nil, Dictated(text: said.text)) }
+        }
+        // One after another: "send it" must not overtake the words it sends.
+        turn = Task { [weak self, before = turn] in
+            await before?.value
+            guard let self else { return }
+            do {
+                let (heard, dictated) = try await words.value
+                if let dictated { said.box?.hear(dictated) } else if let heard, model.creating == nil { await obey(heard, on: said.card) }
+            } catch { model.say(String(localized: "Can't hear you")) }
+            if phrase == nil { live = "" }
         }
     }
 
@@ -159,6 +200,7 @@ import SwiftUI
         guard !listening, let card = model.shown else { return }
         listening = true
         liveCard = card.id
+        liveBox = nil
         Task {
             for end in script.indices {
                 live = String(script[...end])

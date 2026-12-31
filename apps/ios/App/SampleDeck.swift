@@ -9,6 +9,8 @@ final class SampleDeck: DeckService {
     private let undoSeconds: Double
     private let patience: Duration
     private(set) var log: [String] = []
+    private var launches: [Launch] = []
+    private var used: [String] = []
     /// Fails like a server that went away.
     var broken: Trouble?
 
@@ -33,7 +35,7 @@ final class SampleDeck: DeckService {
         let open = all.filter { card in asked[card.id] == nil && !held.contains { $0.card.id == card.id } }
         return Deck(
             cards: open.filter { !put.contains($0.id) }, later: open.filter { put.contains($0.id) }, asked: asked.count,
-            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true)
+            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true)
     }
 
     func detail(_ id: String) async throws -> Detail {
@@ -77,6 +79,50 @@ final class SampleDeck: DeckService {
 
     func hear(_ sound: Data, card: String?) async throws -> Heard { Heard(do: .nothing) }
     func words(_ sound: Data, card: String?) async throws -> String { "" }
+    func dictated(_ sound: Data) async throws -> Dictated { Dictated(text: "") }
+
+    func repos() async throws -> Repos {
+        if let broken { throw broken }
+        return Repos(repos: ["api", "blog", "catalog", "infrastructure-and-deployment-scripts", "mobile", "sample", "web", "web-shop"].map { Repo(id: $0, name: $0) }, recent: used)
+    }
+    func launch(_ repo: String, task: String) async throws -> Launch {
+        if let broken { throw broken }
+        used = [repo] + used.filter { $0 != repo }
+        launches.append(Launch(id: UUID().uuidString, where: repo, repo: repo, task: task))
+        return start(launches.count - 1)
+    }
+    func undoLaunch(_ id: String) async throws -> Launch {
+        guard let i = launches.firstIndex(where: { $0.id == id && ($0.state == .held || $0.state == .failed) }) else { throw Trouble.closed }
+        log.append("undone: \(launches[i].task)")
+        return launches.remove(at: i)
+    }
+    func retryLaunch(_ id: String) async throws -> Launch {
+        guard let i = launches.firstIndex(where: { $0.id == id && $0.canRetry }) else { throw Trouble.closed }
+        return start(i)
+    }
+    /// It starts when the undo runs out. A task that says "fail" does not the first time.
+    private func start(_ i: Int) -> Launch {
+        let again = launches[i].state == .failed
+        launches[i].state = .held
+        launches[i].releaseAt = Date.now.timeIntervalSince1970 * 1000
+        let held = launches[i]
+        Task {
+            try? await Task.sleep(for: .seconds(undoSeconds))
+            guard let i = launches.firstIndex(where: { $0.id == held.id }) else { return }
+            log.append("\(held.repo) < \(held.task)")
+            launches[i].state = .sent
+            try? await Task.sleep(for: patience)
+            if held.task.contains("fail"), !again {
+                launches[i].state = .failed
+                launches[i].canRetry = true
+                launches[i].error = "The base branch is gone"
+            } else {
+                launches[i].state = .on
+                launches[i].branch = "compact-mode"
+            }
+        }
+        return held
+    }
 }
 
 #if DEBUG

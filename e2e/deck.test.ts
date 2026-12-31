@@ -25,7 +25,7 @@ const pull: Pull = {
 /** What the browser's fake microphone hears: a quiet room with a hum of 0.6 s every 2.5 s. `saying` is what it means. */
 const folder = mkdtempSync(join(tmpdir(), 'palante-'))
 const sound = join(folder, 'mic.wav')
-let saying = ''
+let saying = '', hearing = 0
 {
   const rate = 48_000, size = rate * 2.5, data = Buffer.alloc(44 + size * 2)
   data.write('RIFF', 0); data.writeUInt32LE(36 + size * 2, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16)
@@ -57,12 +57,13 @@ const start = async (accounts = false) => {
   world?.engine.stop()
   app?.close()
   saying = ''
+  hearing = 0
   const port = await freePort()
   origin = `http://localhost:${port}`
   world = setup({ undoSeconds: 3 })
   app = createApp({
     config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 3, laterMinutes: 60, stateDir: '' },
-    store: world.store, engine: world.engine, token: 'x', web: join(import.meta.dirname, '../web'), pull: async () => pull, transcribe: async () => saying,
+    store: world.store, engine: world.engine, token: 'x', web: join(import.meta.dirname, '../web'), pull: async () => pull, transcribe: async () => { await new Promise(done => setTimeout(done, hearing)); return saying },
     signIn: accounts ? new SignIn(world.store, origin, ['github:me'], { github: { id: 'x', secret: 'x' }, google: { id: 'x', secret: 'x' } }) : undefined,
   })
   // Stands in for the proxy. Playwright's own extra headers miss the audio worklet.
@@ -366,6 +367,7 @@ test('a closed box keeps its words, also the ones of an agent that did not start
 
 test('held down it opens listening, proposes the repo that was named and creates nothing', voice, async () => {
   const started = creates(world.host, REPOS)
+  hearing = 400
   await open(COLOUR)
   const box = (await plus().boundingBox())!
   saying = 'In web shop, undo the blue button'
@@ -375,10 +377,12 @@ test('held down it opens listening, proposes the repo that was named and creates
   await page.mouse.up()
   await page.locator('.ear[aria-pressed=true]').waitFor()
   await page.locator('.live', { hasText: 'web shop' }).waitFor()
-  await page.getByRole('button', { name: 'Repo: web-shop' }).waitFor()
-  await shot('create-voice')
+  // Stopped in the middle of the phrase: its words are not lost.
   await page.getByRole('button', { name: 'Dictate' }).click()
+  await page.locator('.ear[aria-pressed=false]').waitFor()
+  await page.getByRole('button', { name: 'Repo: web-shop' }).waitFor()
   assert.match(await task().inputValue(), /^In web shop, undo the blue button/)
+  await shot('create-voice')
   assert.equal(world.engine.launches.view().length, 0)
   assert.equal(started.length, 0)
   await page.getByRole('button', { name: 'Close' }).click()
