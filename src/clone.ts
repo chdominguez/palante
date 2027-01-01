@@ -86,7 +86,8 @@ const byHttps = ({ url, host }: Address) =>
 export async function originsOf(path: string) {
   const names = await remotesOf(path).catch(() => [])
   const urls = await Promise.all((names[0] === 'origin' ? ['origin'] : names).map(name => git(path, 'config', '--get', `remote.${name}.url`).catch(() => '')))
-  return urls.flatMap(url => readAddress(url) ?? [])
+  // One that came by http is not brought again by another way.
+  return urls.flatMap(url => readAddress(url.replace(/^http:/i, 'https:')) ?? [])
 }
 
 /** address: it is not one. scheme: it is, and neither https nor ssh. taken: another thing has its name. missing: not there, or not for us. host: an ssh host nobody has trusted. cut: the server stopped halfway. */

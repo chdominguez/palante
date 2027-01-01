@@ -156,6 +156,8 @@ test('a repo in the folder of projects is used, even when it is not in the list'
   await run(['git', '-C', join(projects, 'mine'), 'remote', 'set-url', 'origin', 'https://git.example.com/acme/old'])
   const found = await launches.clone('git@git.example.com:acme/old.git')
   assert.deepEqual([found.state, found.repo, found.name], ['done', `folder:${projects}/mine`, 'mine'])
+  await run(['git', '-C', join(projects, 'mine'), 'remote', 'set-url', 'origin', 'http://git.example.com:3000/acme/old.git'])
+  assert.equal((await launches.clone('git@git.example.com:acme/old.git')).repo, `folder:${projects}/mine`)
   mkdirSync(join(projects, 'papers'))
   writeFileSync(join(projects, 'papers', 'a.txt'), 'mine')
   assert.equal((await launches.clone('acme/papers')).error, 'taken')
