@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Devices } from '../src/devices.ts'
-import { apple, Pusher, type Note } from '../src/push.ts'
+import { apple, placeOf, Pusher, type Note } from '../src/push.ts'
 import { setup } from './helpers.ts'
 
 function phones() {
@@ -157,4 +157,18 @@ test('the whole way: a question reaches Apple, and its answer takes the notice b
   server.close()
   assert.deepEqual(got.slice(1).map(g => [g.type, g.payload.gone]), [['background', [got[0]!.payload.place]]])
   assert.equal(host.sent.at(-1)?.text.includes('Blue'), true, 'the agent got it')
+})
+
+test('a notice finds its card after the agent writes it again', async () => {
+  const { host, engine, add, look } = phones()
+  add('a1')
+  await look()
+  host.say('api', 'Q: Red or blue? | *Red | Blue')
+  const [note] = await look(), before = engine.view().cards[0]!.id
+  assert.equal(body(note).card, before)
+  host.say('api', 'The colours are ready in both themes.\nQ: Red or blue? | *Red | Blue')
+  const again = await look(), now = engine.view().cards[0]!
+  assert.notEqual(now.id, before, 'it is another card')
+  assert.equal(placeOf(now), body(note).place, 'in the same place')
+  assert.ok(again.length <= 1)
 })
