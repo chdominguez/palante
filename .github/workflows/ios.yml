@@ -18,11 +18,25 @@ jobs:
       - run: brew install xcodegen
       - run: xcodegen generate
         working-directory: apps/ios
+      # For this draft only: what the Mac and the app are doing, every 10 seconds, to read next to a test that stalls.
+      - run: |
+          cat > "$RUNNER_TEMP/watch.sh" <<'EOF'
+          while true; do
+            echo "@@ $(date -u +%H:%M:%S)"
+            top -l 2 -s 1 -n 8 -o cpu -stats command,cpu,mem | awk '/^Processes/{n++} n==2' | grep -vE '^(SharedLibs|MemRegions|VM|Networks|Disks|$)'
+            pid=$(pgrep -x Deck | tail -1)
+            [ -n "$pid" ] && sample "$pid" 1 -mayDie 2>/dev/null | awk '/main-thread/{p=1} p&&++n<=45' | cut -c1-170
+            sleep 7
+          done
+          EOF
+          nohup bash "$RUNNER_TEMP/watch.sh" > "$RUNNER_TEMP/watch.log" 2>&1 &
       # Some tests fail now and then. What fails runs again, and the log keeps every try: look there, it can be a bug of the app.
       - run: >-
           xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS Simulator,name=iPhone 17'
-          -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 3 CODE_SIGN_IDENTITY=-
+          -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 3 -test-repetition-relaunch-enabled YES CODE_SIGN_IDENTITY=-
         working-directory: apps/ios
+      - if: always()
+        run: cat "$RUNNER_TEMP/watch.log"
   # In a private copy, on a Mac of your own that is reached over SSH (see apps/ios/scripts/mac.sh): set the variable RUNNER.
   # It waits for the Mac when others use it. So that it holds up nothing else, give it a runner of its own: a second
   # one on that machine with a label, and the label in the variable MAC_RUNNER.
