@@ -103,4 +103,10 @@ test('the secret of a sign-in can be a file, where there is no systemd', () => {
   assert.throws(() => loadConfig(path), /chmod 600/)
   chmodSync(join(root, 'client'), 0o600)
   assert.deepEqual(loadConfig(path).signIn, { github: { id: 'x', secret: 'hidden' } })
+
+test('the model of the feed is the one of the questions when that one takes orders, unless the settings say another', () => {
+  const of = (more: object) => { put('feed.json', JSON.stringify({ origin: 'https://deck.example.com', logins: ['me@example.com'], ...more })); return loadConfig(join(root, 'feed.json')).feed }
+  assert.deepEqual(of({ extractor: ['model', '{prompt}'] })?.command, ['model', '{prompt}'])
+  assert.equal(of({ extractor: ['my-script'] })?.command, false)
+  assert.deepEqual(of({ extractor: ['model', '{prompt}'], feed: { command: false, days: 9 } }), { command: false, days: 9 })
 })

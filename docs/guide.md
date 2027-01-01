@@ -18,6 +18,15 @@ Every answer can be undone for a few seconds. Swipe the notice up to reach what 
 
 Paste the address of a repo where you choose the one for a new agent, https, ssh or `owner/name` of GitHub, and Palante clones it into the folder in [`projects`](configuration.md), with the git credentials of the server.
 
+## The feed
+
+The app asks for the deck with `GET /api/deck?feed`, and gets the order to see things in: what each agent made, one screen for each, and its question after it.
+
+- **What an agent makes keeps its order**, and agents take turns.
+- **A question comes after what it is about.** One that blocks work, or brings a reply of yours, comes first, with only that before it.
+- **What you saw stays seen**, on every phone, and is found again after the end. A new version of a file comes back in the place of the old one.
+- **An answer leaves what it was about as seen**, also when it is given in a notice.
+
 ## Kinds of card
 
 - **Questions** come first.

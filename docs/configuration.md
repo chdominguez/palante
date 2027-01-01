@@ -20,7 +20,8 @@
 | `t3.url` | Address of the server of [T3 Code](t3-code.md). |
 | `extractor` | Command that finds the decision, or what is left undone, in a message. |
 | `screens` | Command that chooses what a card shows before its options, like the one of `extractor`. By default that same one, if it has `{prompt}` in it, and `false` leaves it to fixed rules. |
-| `modelSeconds` | How long a model may take for either of them. 120 by default. |
+| `feed` | What agents make while they work, see [below](#feed). |
+| `modelSeconds` | How long a model may take for each of them. 120 by default. |
 | `lookSeconds`, `quietSeconds` | How often your agents are looked at, and how long one has to be quiet before its last message is read. 4 and 8 by default. |
 | `timeZone` | Where your day starts, like `Europe/Paris`, when the computer is in another one. |
 | `limits` | What a card takes of the files that an agent names: `{ "fileMB": 500, "textMB": 2, "pageMB": 20, "files": 24, "screens": 10 }`, and how much of a pull request and of today's answers is listed: `{ "changedFiles": 60, "changedLines": 400, "done": 12 }`. Write only the ones you change. |
@@ -61,6 +62,25 @@ Your agents can write in any language, and the model of `extractor` understands 
 ```
 
 A word with a star counts with any ending. `risky` counts anywhere in an option, and `no` and `yes` where it starts. The others are what you say: `ask` and `answer` go before your own words, and the rest are all of it. In a language without spaces, like Japanese, a word counts anywhere. Neither these words nor the model ever take a mark away.
+
+## Feed
+
+The feed of the app has what your agents make while they work, also when they ask nothing. All of these are optional:
+
+```json
+"feed": { "everySeconds": 60, "wordsMinutes": 15, "days": 3, "changed": true, "perFolder": 6 }
+```
+
+| Key | Meaning |
+|---|---|
+| `feed.command` | Command that chooses what is worth a screen, with its title and its order, like the one of `screens`. The same one by default, and `false` leaves it to fixed rules: what an agent puts in sight, and how each task ended. |
+| `feed.everySeconds` | How often an agent that is at work is looked at. |
+| `feed.wordsMinutes` | How long its words wait for something to see, or for the end of the task, before the command reads them alone. Less tells you sooner and asks the model more often. |
+| `feed.days` | What is older leaves the feed. |
+| `feed.changed` | Also offers pictures, films, pages and documents that changed in the workspace and that the agent does not name. Git says which, so what it ignores stays out, and so does a workspace that several agents share. |
+| `feed.perFolder` | How many files of one folder are offered at a time, the newest: more of them are often the frames of a film. |
+
+The command gets what the agent said, its task, the titles of its last screens and a list of the files, and picks them by number. It never sees the files themselves. `npm run measure:feed` counts how often yours is right, how long it takes and what it costs.
 
 ## By hand
 

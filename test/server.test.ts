@@ -205,7 +205,8 @@ test('palante close, and palante ask that stops waiting', async () => {
 
 test('a file goes up once and its path goes to the agent with the words, never to the browser', async () => {
   const send = (name: string, text: string, headers: Record<string, string> = {}) => new Promise<{ status: number; json: any }>((resolve, reject) => {
-    request({ port: (app.address() as AddressInfo).port, method: 'POST', path: `/api/files?name=${encodeURIComponent(name)}`, headers: { ...owner, 'content-type': 'application/octet-stream', ...headers } }, async res => {
+    // One promises more than it sends: no other call may follow on its connection.
+    request({ agent: false, port: (app.address() as AddressInfo).port, method: 'POST', path: `/api/files?name=${encodeURIComponent(name)}`, headers: { ...owner, 'content-type': 'application/octet-stream', ...headers } }, async res => {
       let all = ''
       for await (const chunk of res) all += chunk
       resolve({ status: res.statusCode!, json: JSON.parse(all) })
@@ -279,4 +280,28 @@ test('the size of a file is up to the config, and what does not arrive whole lea
     assert.equal(await send(2 ** 20), 200)
     assert.equal(left().length, 2, 'its folder and the file')
   } finally { small.close(); rmSync(stateDir, { recursive: true }) }
+})
+
+test('the feed goes with the deck for who asks for it, without paths, and keeps what was seen', async () => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'palante-server-feed-')))
+  after(() => rmSync(folder, { recursive: true, force: true }))
+  writeFileSync(join(folder, 'hill.png'), 'a hill')
+  const place = host.place
+  host.place = { path: folder }
+  host.say('walk', 'The walk is drawn.\n\n![The hill](hill.png)')
+  await engine.tick()
+  await engine.feed.idle()
+  host.place = place
+  assert.equal((await call('GET', '/api/deck', owner)).json.feed, undefined, 'an app from before gets what it knows')
+  const { json } = await call('GET', '/api/deck?feed', owner)
+  const post = json.posts.find((p: any) => p.title === 'The hill')
+  assert.ok(json.feed.items.some((i: any) => i.post === post.id))
+  assert.deepEqual([post.seen, post.agent, post.file.kind, 'path' in post.file, 'session' in post], [false, 'walk', 'image', false, false])
+  assert.equal((await call('GET', `/api/posts/${post.id}/files/${post.file.id}`, owner)).status, 200)
+  assert.equal((await call('GET', `/api/posts/${post.id}/files/other`, owner)).status, 404)
+  assert.equal((await call('GET', `/api/posts/${post.id}/files/${post.file.id}`, { authorization: 'Bearer abc123' })).status, 403, 'not for programs')
+  assert.equal((await call('POST', '/api/seen', owner, { posts: [post.id, 'none', 7] })).status, 200)
+  assert.equal((await call('POST', '/api/seen', owner, {})).status, 400)
+  const now = (await call('GET', '/api/deck?feed', owner)).json
+  assert.deepEqual([now.feed.items.some((i: any) => i.post === post.id), now.feed.seen.includes(post.id)], [false, true])
 })

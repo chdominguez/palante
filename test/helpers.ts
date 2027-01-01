@@ -1,4 +1,5 @@
 import { basename } from 'node:path'
+import { crc32, deflateSync } from 'node:zlib'
 import type { Context, Extraction } from '../src/extract.ts'
 import { Engine, type EngineOptions } from '../src/engine.ts'
 import type { Agent, Asked, Entry, Model, Place, Reply, Repo, Source, Start } from '../src/source.ts'
@@ -134,3 +135,26 @@ export function setup(options: Partial<EngineOptions> = {}, extract = fakeExtrac
   return { store, host, engine: make(), make }
 }
 export const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+/** A made-up picture: a sky from one colour to another, with a sun and two hills. */
+export function paint(width: number, height: number, [top, low, hill]: [number[], number[], number[]], sun = 0.3) {
+  const rows = Buffer.alloc((width * 3 + 1) * height)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const far = y > height * (0.62 + 0.06 * Math.sin(x / width * 5)), near = y > height * (0.76 + 0.07 * Math.sin(x / width * 3 + 2))
+    const light = Math.hypot(x - width * 0.68, y - height * sun) < width * 0.11, k = y / height
+    const at = y * (width * 3 + 1) + 1 + x * 3
+    for (let c = 0; c < 3; c++) rows[at + c] = near ? hill[c]! * 0.6 : far ? hill[c]! : light ? 250 : top[c]! + (low[c]! - top[c]!) * k
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc32(body), body.length + 4)
+    return out
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(width, 0)
+  head.writeUInt32BE(height, 4)
+  head.set([8, 2, 0, 0, 0], 8)
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
+}
