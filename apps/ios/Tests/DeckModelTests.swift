@@ -706,6 +706,7 @@ import WebKit
         #expect(model.here == .post("lake"), "it went back")
         swipe(model, 0, -200)
         #expect(model.here == .post("mail"))
+        #expect(model.seat(of: "lake") == .init(y: -model.stage.height), "the one before left upwards")
 
         model.measured("letter", 400)
         model.began(vertical: true, lane: nil)

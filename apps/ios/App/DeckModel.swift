@@ -46,6 +46,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private var posts: [String: Post] = [:]
     /// What each question is about.
     private var abouts: [String: [String]] = [:]
+    /// What was on screen and what is now.
+    @ObservationIgnored private(set) var moving: [String] = []
     /// Which of that is over each question.
     private var strips: [String: Int] = [:]
     /// Seen or answered, and the server does not know yet or has not said so.
@@ -233,6 +235,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// Goes to a screen. The one that leaves stays near until it is out of sight.
     private func go(to screen: Screen?, _ card: Card? = nil, calmly: Bool = false) {
         let strip: Int? = if case .card(let id)? = screen { self.strip(id) } else { nil }
+        let old = main?.id
         withAnimation(calm || calmly ? nil : .spring(response: 0.34, dampingFraction: 0.9)) {
             ahead.removeAll { $0 == screen }
             here = screen
@@ -246,6 +249,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             slide = 0
             push = 0
             arrange()
+            moving = [old, main?.id].compactMap(\.self)
         }
         lane = nil
         // Where to go on the next time.
@@ -372,6 +376,9 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             if drag > 0, lowers { seat.rise = 1 - min(1, drag / share(card)) } else { seat.y = drag }
             return seat
         }
+        // It went up by itself, also when it is about the next question.
+        if before?.screen == .post(post) { return Seat(y: -stage.height + drag) }
+        if passed.last?.screen == .post(post) { return Seat(y: -stage.height) }
         if var seat = inside(line.first) { seat.y = stage.height + drag; return seat }
         if var seat = inside(before?.screen) { seat.y = -stage.height + drag; return seat }
         if var seat = inside(passed.last?.screen) { seat.y = -stage.height; return seat }

@@ -165,6 +165,8 @@ struct TileView: View {
                 .modifier(Cut(more: picture?.more == true))
                 .modifier(Rising(model: model, post: post.id, full: fit.full, risen: fit.risen + (down ? shift(fit) : 0)))
                 .offset(y: down ? -fit.travel : 0)
+                // One longer than the screen would push the rest up.
+                .frame(width: model.stage.width, height: model.stage.height, alignment: .top)
             }
             LinearGradient(colors: [.black.opacity(isPage ? 0.9 : 0.5), .black.opacity(isPage ? 0.6 : 0.25), .clear], startPoint: .top, endPoint: .bottom).frame(height: insets.top + 70)
             state.frame(height: model.stage.height * 0.8)
@@ -213,7 +215,8 @@ struct TileView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 20).padding(.trailing, 28).padding(.top, 14).padding(.bottom, insets.bottom + 14)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
-        .background { LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .center).padding(.top, -70) }
+        // The words of a page go by under these.
+        .background { LinearGradient(colors: [.clear, .black.opacity(isPage ? 0.95 : 0.8)], startPoint: .top, endPoint: isPage ? .init(x: 0.5, y: 0.35) : .center).padding(.top, -70) }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
@@ -329,6 +332,8 @@ struct Seated: ViewModifier {
     func body(content: Content) -> some View {
         let seat = model.seat(of: post)
         content.offset(x: seat.x, y: seat.y)
+            // One that is out of sight before and after does not cross the screen.
+            .transaction(value: model.here) { if !model.moving.contains(post) { $0.animation = nil } }
     }
 }
 struct Level: ViewModifier {

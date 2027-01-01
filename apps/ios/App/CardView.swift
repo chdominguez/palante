@@ -225,6 +225,10 @@ struct CardView: View {
                 if room != .bare, card.finished == nil { facts.padding(.top, 6) }
             }
             if half == nil { question(card.question, room) }
+            if !about.isEmpty, let pull = detail?.pull {
+                Button { model.openDetails() } label: { PullLine(pull: pull).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect) }
+                    .buttonStyle(.plain).accessibilityIdentifier(top ? "pull" : "")
+            }
             if !card.unfinished.isEmpty {
                 VStack(alignment: .leading, spacing: room == .roomy ? 8 : 5) {
                     ForEach(card.unfinished, id: \.self) { thing in

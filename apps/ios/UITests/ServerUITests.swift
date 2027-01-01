@@ -68,7 +68,7 @@ import XCTest
         XCTAssert(app.descendants(matching: .any)["post-The whole letter"].firstMatch.exists)
         drag(lane("Today"), 330, 0)
         reach("Merge the parser?")
-        app.descendants(matching: .any)["media"].firstMatch.tap()
+        app.buttons["pull"].tap()
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'parser.ts'")).firstMatch.waitForExistence(timeout: 8))
         app.buttons["close"].tap()
         question("Merge the parser?")
@@ -87,10 +87,11 @@ import XCTest
         words.typeText("Why did e2e fail?")
         drag(app.descendants(matching: .any)["send"].firstMatch, 260, 0)
         reach("Red or blue?")
-        // Once the reply is in, that card goes before the rest.
+        // Once the reply is in, it goes before the rest, and that card after it.
         sleep(8)
         drag(lane("Blue"), 260, 0)
-        question("Merge the parser?")
+        XCTAssert(app.descendants(matching: .any)["post-A flaky link test"].firstMatch.waitForExistence(timeout: 8))
+        reach("Merge the parser?")
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'flaky link test'")).firstMatch.waitForExistence(timeout: 8))
         drag(lane("Merge #42"), 330, 0)
         reach("What is the guide called?")

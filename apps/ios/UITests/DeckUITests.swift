@@ -34,6 +34,14 @@ import XCTest
         XCTAssertEqual(XCTWaiter.wait(for: [seen], timeout: 12), .completed, text, line: line)
     }
     private func lesson(_ text: String, line: UInt = #line) { says("lesson", text, line) }
+    /// How light a part of the screen is, 0 to 1.
+    private func light(_ part: CGRect) -> CGFloat {
+        let all = XCUIScreen.main.screenshot().image.cgImage!, w = CGFloat(all.width), h = CGFloat(all.height)
+        let small = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 16, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+        small.interpolationQuality = .high
+        small.draw(all.cropping(to: CGRect(x: part.minX * w, y: part.minY * h, width: part.width * w, height: part.height * h))!, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+        return UnsafeRawBufferPointer(start: small.data!, count: 256).reduce(0) { $0 + CGFloat($1) } / 256 / 255
+    }
     private func shot(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name
@@ -811,8 +819,11 @@ import XCTest
     func testALongPageIsReadAtItsSize() {
         open(["-taught", "YES", "-server", "letter"])
         seen("post-The letter")
-        sleep(2)
+        // The page is light and its words go over the dark, in their place from the start.
+        for _ in 0..<20 where light(CGRect(x: 0.1, y: 0.3, width: 0.8, height: 0.3)) < 0.5 { sleep(1) }
         shot("letter")
+        XCTAssertGreaterThan(light(CGRect(x: 0.1, y: 0.3, width: 0.8, height: 0.3)), 0.5, "the page is there")
+        XCTAssertLessThan(light(CGRect(x: 0.1, y: 0.9, width: 0.8, height: 0.05)), 0.4, "and it does not push its words away")
         any("post-The letter").tap()
         XCTAssert(any("close-file").waitForExistence(timeout: 8))
         XCTAssert(app.webViews.staticTexts["The spring letter"].waitForExistence(timeout: 20))
