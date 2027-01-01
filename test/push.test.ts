@@ -167,8 +167,8 @@ test('a notice finds its card after the agent writes it again', async () => {
   const [note] = await look(), before = engine.view().cards[0]!.id
   assert.equal(body(note).card, before)
   host.say('api', 'The colours are ready in both themes.\nQ: Red or blue? | *Red | Blue')
-  const again = await look(), now = engine.view().cards[0]!
+  assert.deepEqual(await look(), [], 'the same question is told once')
+  const now = engine.view().cards[0]!
   assert.notEqual(now.id, before, 'it is another card')
   assert.equal(placeOf(now), body(note).place, 'in the same place')
-  assert.ok(again.length <= 1)
 })
