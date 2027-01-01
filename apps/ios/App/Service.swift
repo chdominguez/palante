@@ -18,6 +18,8 @@ nonisolated enum Trouble: Error, Equatable {
 /// Where the cards come from: a server, or the sample deck of the tutorial.
 protocol DeckService: AnyObject {
     func deck() async throws -> Deck
+    /// The one that comes after another, as soon as there is one. Nil when there was none for a while.
+    func deck(after tag: String) async throws -> Deck?
     func detail(_ id: String) async throws -> Detail
     /// Brings a file of a card to the phone, and says where it is.
     func file(_ file: Attachment, of card: String) async throws -> URL
@@ -83,6 +85,13 @@ final class Server: DeckService {
     }
 
     func deck() async throws -> Deck { try await get("api/deck") }
+    func deck(after tag: String) async throws -> Deck? {
+        // The server answers in 25 seconds, with news or without.
+        let data = try await send(request("api/deck?after=\(tag)", timeout: 35))
+        return data.isEmpty ? nil : try await decode(data)
+    }
+    /// Where Apple finds this phone, for the notices of the server. Nil for none.
+    func notices(at address: String?) async throws { _ = try await post("api/push", ["token": address]) }
     func detail(_ id: String) async throws -> Detail { try await get("api/cards/\(id)/detail") }
 
     /// Only until the app starts again.
@@ -204,7 +213,7 @@ final class Server: DeckService {
     }
     nonisolated static func trouble(status: Int) -> Trouble? {
         switch status {
-        case 200..<300: nil
+        case 200..<300, 304: nil
         case 401: .signIn
         case 403: .forbidden
         case 404, 409: .closed

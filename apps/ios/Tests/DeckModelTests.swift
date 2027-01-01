@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Testing
+import UserNotifications
 import WebKit
 @testable import Deck
 
@@ -473,7 +474,96 @@ import WebKit
     }
 }
 
-@Suite struct AlertsTests {
+@Suite struct WaitingTests {
+    private func wait(_ model: DeckModel, _ service: Waiting) async -> Task<Void, Never> {
+        let before = service.waited.count, task = Task { await model.follow() }
+        while service.waited.count == before { await Task.yield() }
+        return task
+    }
+
+    @Test func aChangeComesWithoutAskingForIt() async {
+        let service = Waiting(), model = DeckModel(service)
+        model.calm = true
+        await model.refresh()
+        #expect(model.shown?.id == "colour" && service.asked == 1)
+        var task = await wait(model, service)
+        service.give(nil)
+        await task.value
+        #expect(model.deck?.tag == "1" && service.asked == 1, "nothing new, and nothing more was asked")
+        task = await wait(model, service)
+        service.give(Deck(cards: [SampleDeck.merge], tag: "2"))
+        await task.value
+        #expect(model.shown?.id == "merge" && service.waited == ["1", "1"] && service.asked == 1)
+        task = await wait(model, service)
+        service.fail()
+        await task.value
+        #expect(model.trouble == nil && service.asked == 2, "a line that is cut is not a server that is down")
+    }
+
+    @Test func whatComesDuringAnAnswerDoesNotBringTheOldDeckBack() async {
+        let service = Waiting(), model = DeckModel(service)
+        model.calm = true
+        await model.refresh()
+        let task = await wait(model, service), old = service.now
+        await model.push(.option(0))
+        #expect(model.deck?.tag == "act" && model.shown?.id == "merge")
+        service.give(old)
+        await task.value
+        #expect(model.deck?.tag == "act" && model.shown?.id == "merge")
+    }
+
+    @Test func aNoticeOpensItsCard() async {
+        let model = DeckModel(Waiting())
+        model.calm = true
+        await model.open(Notice(id: "merge"))
+        #expect(model.shown?.id == "merge")
+        await model.open(Notice(id: "gone"))
+        #expect(model.shown?.id == "merge", "one that was answered elsewhere leaves what there was")
+    }
+
+    @Test func aCardThatIsWrittenAgainStaysOnScreen() async {
+        let service = Waiting(), model = DeckModel(service)
+        model.calm = true
+        service.now.cards[1].notice = "agent"
+        await model.open(Notice(id: "merge", place: "agent"))
+        service.now.cards[1].id = "new"
+        await model.refresh()
+        #expect(model.shown?.id == "new")
+    }
+
+    @Test func aNoticeFollowsItsCardAndNeverAnswersAnotherQuestion() {
+        var card = SampleDeck.merge
+        card.id = "new"
+        card.notice = "agent"
+        let notice = Notice(id: "old", place: "agent", question: card.question, options: card.options.map(\.label))
+        #expect(notice.card(in: Deck(cards: [SampleDeck.colour, card]))?.id == "new")
+        card.options.swapAt(0, 1)
+        let moved = notice.answer(.answer(option: 1), in: Deck(cards: [card]))
+        #expect(moved?.card == "new" && moved?.action == .answer(option: 0), "by its words and not by its place")
+        #expect(notice.answer(.answer(option: 0), in: Deck(cards: [card])) == nil, "what is risky is never answered from here")
+        card.question = "Something else?"
+        #expect(notice.answer(.answer(option: 1), in: Deck(cards: [card])) == nil)
+        #expect(notice.answer(.reply("yes"), in: Deck(cards: [card])) == nil)
+        #expect(notice.answer(.reply("yes"), in: Deck()) == nil)
+    }
+}
+
+@Suite(.serialized) struct AlertsTests {
+    @Test func aNoticeHasTheButtonsOfItsCard() async throws {
+        let note = Alerts.note(SampleDeck.merge)
+        await Choices.offer(on: note)
+        #expect(note.categoryIdentifier == "card-merge")
+        let actions = try #require(await UNUserNotificationCenter.current().notificationCategories().first { $0.identifier == "card-merge" }).actions
+        #expect(actions.map(\.identifier) == [Choices.open, "option-1", Choices.write])
+        #expect(actions[0].options.contains(.foreground), "what is risky opens its card")
+        #expect(actions.dropFirst().allSatisfy { $0.options.contains(.authenticationRequired) })
+        var asks = SampleDeck.merge
+        asks.picker = true
+        let plain = Alerts.note(asks)
+        await Choices.offer(on: plain)
+        #expect(plain.categoryIdentifier.isEmpty)
+    }
+
     @Test func aReplyMakesACardNewAgain() {
         var card = SampleDeck.merge
         let seen: Set = [Alerts.key(card)]

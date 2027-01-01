@@ -23,6 +23,7 @@
 | `modelSeconds` | How long a model may take for either of them. 120 by default. |
 | `limits` | What a card takes of the files that an agent names: `{ "fileMB": 500, "textMB": 2, "pageMB": 20, "files": 24, "screens": 10 }`. Write only the ones you change. |
 | `work` | What runs on your machines, for the [Now](guide.md#now) list. |
+| `push` | Your key for [notices that arrive at once](#notices) in the app. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
 | `stateDir` | Folder of the decisions. `~/.local/state/palante` by default. |
 
@@ -87,6 +88,23 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/palante.plist
 ```
 
 After a change in the settings, start it again: `systemctl --user restart palante`, or `launchctl kickstart -k gui/$(id -u)/palante` on a Mac. Without a service, end the process that the first line of `~/.local/state/palante/serve.log` names, and run `start`.
+
+## Notices
+
+The [app](ios.md) looks for new cards when iOS lets it, which can take long. With a paid Apple Developer account, your server can send them through Apple's push service, and nothing of anybody else is in between:
+
+1. At [developer.apple.com](https://developer.apple.com/account/resources), open the identifier of your app and turn on **Push Notifications**.
+2. Under **Keys**, make a key with **Apple Push Notifications service (APNs)** and download it. Apple lets you do that once.
+3. Put it where only you can read it: `mv AuthKey_*.p8 ~/.config/palante/push.p8 && chmod 600 ~/.config/palante/push.p8`
+4. Add it to the config and start the server again:
+
+```json
+"push": { "key": "~/.config/palante/push.p8", "keyId": "ABC123DEFG", "teamId": "DEF123GHIJ", "topic": "com.your-name.palante", "sandbox": true }
+```
+
+5. Add `PUSH_ENTITLEMENTS = App/Push.entitlements` to `apps/ios/Local.xcconfig` and [build the app](ios.md#build-it) again.
+
+`topic` is the `BUNDLE_ID` of the app. `sandbox` is `true` for an app signed for development, as Xcode does when it runs it on your phone, and `false` for one signed for distribution. Apple carries the title, the question and its options. Without `push`, or when the app is signed without the permission, all goes on as before.
 
 ## Sign-in
 

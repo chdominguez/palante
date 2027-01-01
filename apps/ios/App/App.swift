@@ -4,6 +4,8 @@ import SwiftUI
     static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
     static let version = Bundle.main.object(forInfoDictionaryKey: "AppVersion") as? String ?? ""
 
+    @UIApplicationDelegateAdaptor private var notices: Notices
+
     init() {
         // What was opened the last time.
         try? FileManager.default.removeItem(at: Server.files)
@@ -81,6 +83,7 @@ struct RootView: View {
 struct HomeView: View {
     @State private var model: DeckModel
     @State private var settings = false
+    @Environment(Notices.self) private var notices
     @Environment(\.scenePhase) private var phase
 
     init(service: any DeckService) { _model = State(initialValue: DeckModel(service)) }
@@ -94,7 +97,15 @@ struct HomeView: View {
             .onChange(of: phase) { if phase == .background { Alerts.schedule() } }
             .task(id: model.deck == nil) {
                 // Asked once there is a deck to be told about.
-                if model.deck != nil, model.service is Server, Alerts.on { _ = await Alerts.ask() }
+                if let deck = model.deck, model.service is Server {
+                    if Alerts.on { _ = await Alerts.ask() }
+                    Alerts.register(deck)
+                }
+            }
+            .task(id: notices.tapped) {
+                guard let notice = notices.tapped else { return }
+                await model.open(notice)
+                notices.tapped = nil
             }
     }
 }
@@ -155,7 +166,7 @@ struct SettingsView: View {
         }
         .task(id: alerts) {
             if alerts, model.service is Server { denied = await !Alerts.ask() } else { denied = false }
-            if let deck = model.deck, model.service is Server { Alerts.saw(deck) }
+            if let deck = model.deck, model.service is Server { Alerts.saw(deck); Alerts.register(deck) }
         }
         .fullScreenCover(isPresented: Binding { year != nil } set: { if !$0 { year = nil } }) { if let year { RecapView(year: year, model: model) } }
         .fullScreenCover(isPresented: $learning) { TutorialView { learning = false } }

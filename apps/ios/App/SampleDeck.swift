@@ -60,6 +60,9 @@ final class SampleDeck: DeckService {
             done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true, working: work.rows.count, recaps: [year.period])
     }
 
+    /// It names no deck, so nobody waits for the next one.
+    func deck(after tag: String) async throws -> Deck? { nil }
+
     func detail(_ id: String) async throws -> Detail {
         if id.hasPrefix("finished") { return Detail(text: "- **parser** `sample/parser`: Branch merged\n\n### Not closed\n- **guide** `sample/guide`: 1 commit not pushed") }
         guard id == "merge" else { return Detail(text: String(localized: "The button works in both themes.\n\n- `Button.swift` changed\n- Contrast is **5.2:1** with green and **4.8:1** with blue", table: "Sample")) }
