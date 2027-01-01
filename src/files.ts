@@ -34,7 +34,7 @@ const TYPES: Record<string, [Kind, string]> = {
     'c h cc cpp hpp m mm cs java kt kts swift go rs zig dart scala clj ex exs erl hs ml tf gradle strings xcstrings plist').split(' ').map(x => [`.${x}`, ['text', 'text/plain; charset=utf-8']])),
 }
 /** Goes up when more is found in the same words, so that the cards that are open get it too. */
-export const RULES = 2
+export const RULES = 3
 const MAX = 500 << 20, MAX_TEXT = 2 << 20, MAX_FILES = 24, MAX_SHOTS = 10
 
 /** Names that keep secrets, wherever they are and whoever asks for them. */
@@ -240,7 +240,5 @@ export function attach(texts: string[], options: { label: string; star?: boolean
     if (i >= 0) { used.add(text); own[i]!.push(shot(i)) }
     else if (shown) { used.add(text); loose.push({ file: file.id, label: bare(alt) === bare(file.name) ? '' : alt }) }
   }
-  // A plain yes or no stays quick: a page drawn for it is one tap away. What is to be looked at has its screen.
-  const quick = !own.flat().length && options.some(o => saysNo(o.label)), pages = new Set(files.filter(f => f.kind === 'html').map(f => f.id))
-  return { files, shots: [...(quick ? loose.filter(s => !pages.has(s.file)) : loose), ...own.flat()].slice(0, MAX_SHOTS), subs, used }
+  return { files, shots: [...loose, ...own.flat()].slice(0, MAX_SHOTS), subs, used }
 }
