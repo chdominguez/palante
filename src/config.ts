@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import type { Limits } from './files.ts'
 import type { Work } from './now.ts'
 import type { PushConfig } from './push.ts'
 import { PROVIDERS, type Client } from './signin.ts'
@@ -24,10 +25,12 @@ export interface Config {
   t3?: { command: string[]; url: string }
   /** Command that turns a message into a decision. {prompt} and {schema} are replaced; the message goes to stdin. */
   extractor?: string[]
-  /** Command that chooses what a card shows before its options. The same as `extractor` unless it says another, and false leaves it to the rules. */
+  /** Command that chooses what a card shows before its options. Unless it says another, the same as `extractor` when that one takes its orders from here, in `{prompt}`. False leaves it to the rules. */
   screens?: string[] | false
   /** How long a model may take to answer one of those two. 120 unless it says another. */
   modelSeconds?: number
+  /** What a card takes of the files an agent names: `LIMITS` in src/files.ts, where these do not say another. */
+  limits?: Partial<Limits>
   /** Address of a speech server with the OpenAI transcription endpoint. Without it there is no auto voice. */
   transcriber?: string
   /** Where the times of the running work come from, see src/now.ts. */
@@ -90,8 +93,9 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     orca: raw.orca && { command: ['orca'], agent: 'claude', exclude: [], maxAgeDays: 7, ...raw.orca },
     t3: raw.t3 && { command: ['t3'], url: 'http://127.0.0.1:3773', ...raw.t3 },
     extractor: raw.extractor,
-    screens: raw.screens ?? raw.extractor,
+    screens: raw.screens ?? (raw.extractor?.some((word: string) => word.includes('{prompt}')) ? raw.extractor : false),
     modelSeconds: raw.modelSeconds,
+    limits: raw.limits,
     transcriber: raw.transcriber && new URL(raw.transcriber).href,
     work: raw.work,
     push: secrets && raw.push ? pushing(path, raw.push) : undefined,

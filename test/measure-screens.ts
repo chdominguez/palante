@@ -42,6 +42,8 @@ const cases: Record<string, Case[]> = {
     { name: 'one cover out of three in a page', files: { 'covers.html': `<title>Covers</title><h1>Covers</h1>${['Lighthouse', 'Harbour', 'Night train'].map(a => img(a, 900, 1400)).join('')}` },
       message: `Three covers for the book.\n\n${visual('covers.html', 'Covers')}\n\nWhich one goes to print?`, question: 'Which cover goes to print?', options: ['Lighthouse', 'Harbour', 'Night train'],
       want: ['covers.html#Lighthouse=0', 'covers.html#Harbour=1', 'covers.html#Night train=2'] },
+    { name: 'before and after', files: { 'shots/before.png': 'x', 'shots/after.png': 'y' },
+      message: 'The table fits on a phone now. PR 31 is green.\n\n![Before](shots/before.png)\n![After](shots/after.png)\n\nMerge it?', question: 'Merge the new table?', options: ['Merge', 'Wait'], want: ['shots/before.png', 'shots/after.png'] },
   ],
   checking: [
     { name: 'imágenes de una publicación, con logotipo', files: { 'post.html': letter('Cuatro rutas', ['La ermita', 'El embalse', 'La cumbre', 'El pinar'], img('Logotipo', 300, 90)) },
@@ -52,8 +54,6 @@ const cases: Record<string, Case[]> = {
       question: '¿Meto estas imágenes en el boletín?', options: ['Mételas', 'Repítelas', 'Espera'], want: ['out/uno.png', 'out/dos.png', 'out/tres.png'], may: ['src/mail.html'] },
     { name: 'two cuts of a film', files: { 'short.mp4': 'a', 'long.mp4': 'b', 'raw/take1.mp4': 'c' },
       message: 'Two cuts from `raw/take1.mp4`:\n\n- **Short:** 15 seconds, [see it](short.mp4)\n- **Long:** 40 seconds, with the interview, [see it](long.mp4)\n\nWhich one goes out?', question: 'Which cut goes out?', options: ['Short', 'Long'], want: ['short.mp4=0', 'long.mp4=1'] },
-    { name: 'before and after', files: { 'shots/before.png': 'x', 'shots/after.png': 'y' },
-      message: 'The table fits on a phone now. PR 31 is green.\n\n![Before](shots/before.png)\n![After](shots/after.png)\n\nMerge it?', question: 'Merge the new table?', options: ['Merge', 'Wait'], want: ['shots/before.png', 'shots/after.png'] },
     { name: 'informe largo', files: { 'informe.html': report('Consumo de la nave', ['Resumen', 'Luz', 'Agua', 'Horarios', 'Propuesta'], ['', 'Luz por horas', 'Agua por meses']) },
       message: `Informe del consumo del último año.\n\n${visual('informe.html', 'Consumo de la nave')}\n\nPropongo cambiar la tarifa en marzo. ¿Lo pido?`, question: '¿Pido el cambio de tarifa?', options: ['Pídelo', 'Ahora no'],
       want: ['informe.html'], may: ['informe.html#Luz por horas', 'informe.html#Agua por meses'] },
@@ -69,6 +69,8 @@ const cases: Record<string, Case[]> = {
       message: `He dibujado la ruta de dos maneras.\n\n${visual('maps.html', 'Maps')}\n\n¿Con cuál me quedo?`, question: '¿Con qué mapa me quedo?', options: ['Plano', 'Con relieve'], want: ['maps.html#Con relieve=1', 'maps.html#Plano=0'] },
     { name: 'pictures among icons', files: { 'menu.html': `<title>Menu</title>${img('Bell', 32, 32)}${img('Leaf', 48, 48)}${letter('Summer menu', ['Cold soup', 'Grilled fish'])}${img('Line', 1200, 6)}${img('Phone', 24, 24)}` },
       message: `I made new photos for the two dishes of the menu.\n\n${visual('menu.html', 'Summer menu')}\n\nAre they good enough to print?`, question: 'Are the new photos good enough to print?', options: ['Print them', 'Make them again'], want: ['menu.html#Cold soup', 'menu.html#Grilled fish'], may: ['menu.html'] },
+    { name: 'antes y después de una portada', files: { 'img/portada-vieja.png': 'x', 'img/portada-nueva.png': 'y', 'src/portada.css': 'a{}' },
+      message: 'He aclarado la portada en `src/portada.css`.\n\nAntes: ![Antes](img/portada-vieja.png)\n\nAhora: ![Ahora](img/portada-nueva.png)\n\n¿La dejo así?', question: '¿Dejo así la portada?', options: ['Déjala', 'Vuelve a la de antes'], want: ['img/portada-vieja.png', 'img/portada-nueva.png'] },
   ],
 }
 

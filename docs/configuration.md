@@ -16,8 +16,9 @@
 | `projects` | Folder where new projects go, like `~/Projects`. Without it, only repos that are already in Orca can be chosen. |
 | `t3.url` | Address of the server of [T3 Code](t3-code.md). |
 | `extractor` | Command that finds the decision, or what is left undone, in a message. |
-| `screens` | Command that chooses what a card shows before its options, like the one of `extractor`. That same one by default, and `false` leaves it to fixed rules. |
+| `screens` | Command that chooses what a card shows before its options, like the one of `extractor`. By default that same one, if it has `{prompt}` in it, and `false` leaves it to fixed rules. |
 | `modelSeconds` | How long a model may take for either of them. 120 by default. |
+| `limits` | What a card takes of the files that an agent names: `{ "fileMB": 500, "textMB": 2, "pageMB": 20, "files": 24, "screens": 10 }`. Write only the ones you change. |
 | `work` | What runs on your machines, for the [Now](guide.md#now) list. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
 
@@ -25,7 +26,7 @@
 
 Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Palante only finds plain questions near the end of a message. `npm run measure` runs yours on made-up messages and counts how often it tells a question, loose ends and finished work apart.
 
-When an agent leaves pictures, films or pages with its question, the command is asked once more: which of them the answer needs, and in what order. It gets a list of what was found, with the captions, sizes and titles, and picks by number, so it cannot bring any other file. If it fails, fixed rules choose. `npm run measure:screens` counts how often yours is right, how long it takes and what it uses.
+When an agent leaves pictures, films or pages with its question, the command is asked a second time for that card: which of them the answer needs, and in what order. A card with nothing to show costs no second call, and `"screens": false` saves them all. It gets a list of what was found, with the captions, sizes and titles, and picks by number, so it cannot bring any other file. If it fails, fixed rules choose. `npm run measure:screens` counts how often yours is right, how long it takes and what it uses.
 
 ## By hand
 

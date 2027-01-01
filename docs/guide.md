@@ -40,7 +40,7 @@ The line that starts with the name of an option is its explanation. It can also 
 
 > When you ask me to choose between things that can be seen, save a picture of each one and show it with the name of the option as its caption: `![Name](path.png)`. Explain each option in a line that starts with its name.
 
-**What a card shows first.** Your model looks at the question and chooses: the pictures inside a page, each on its own screen, the whole page, the part for each option, a film, or nothing. To go on with the pictures of a letter it shows the pictures, and to act on a report, the report. All the files stay one tap away. Without a model, or when it fails, these rules choose:
+**What a card shows first.** Your model looks at the question and chooses: the pictures inside a page, each on its own screen, the whole page, the part for each option, a film, or nothing. To approve the pictures of a page it shows the pictures, and to act on a report, the report. All the files stay one tap away. Without a model, or when it fails, these rules choose:
 
 | The agent | The option gets |
 |---|---|
@@ -52,7 +52,7 @@ The line that starts with the name of an option is its explanation. It can also 
 
 `palante ask` takes them in `--text`, from the folder it runs in.
 
-**Files.** A link, a path in `code` or a bare path, from the folder of the workspace or whole, like `docs/plan.md` or `/tmp/report.pdf`. Up to 24 for each card, of 500 MB at most, 20 MB for a page or 2 MB for text. A page shows the pictures it has inside and the ones of its folder that it names by a relative path, like `<img src="img/one.png">`, up to another 20 MB. Pictures from the internet stay out. The browser lists them in the full message, and the screens for each option are only in the app.
+**Files.** A link, a path in `code` or a bare path, from the folder of the workspace or whole, like `docs/plan.md` or `/tmp/report.pdf`. Up to 24 for each card, of 500 MB at most, 20 MB for a page or 2 MB for text, unless [`limits`](configuration.md) says otherwise. A page shows the pictures it has inside and the ones of its folder that it names by a relative path, like `<img src="img/one.png">`, up to another 20 MB. Pictures from the internet stay out. The browser lists them in the full message, and the screens for each option are only in the app.
 
 ## Questions on screen
 
