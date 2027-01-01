@@ -6,6 +6,7 @@ final class Film {
     let player = AVQueuePlayer()
     let size: CGSize
     private let loop: AVPlayerLooper
+    private var wanted = false
 
     init(_ url: URL) async throws {
         let asset = AVURLAsset(url: url)
@@ -26,18 +27,32 @@ final class Film {
     }
 
     func play() {
-        // Heard also with the phone in silence, as it was asked to play.
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        player.play()
+        wanted = true
+        Task {
+            await Sound.film()
+            if wanted { player.play() }
+        }
+    }
+    func pause() {
+        wanted = false
+        player.pause()
     }
     /// The next time it starts again.
     func rewind() {
-        player.pause()
+        pause()
         player.seek(to: .zero)
     }
+}
 
+/// The sound of the phone, which films and the microphone take in turns. Each change can take a good part of a second:
+/// one at a time, and never on the main thread, where the finger would wait for it.
+@globalActor actor Sound {
+    static let shared = Sound()
+
+    /// Heard also with the phone in silence, as it was asked to play.
+    @Sound static func film() { try? AVAudioSession.sharedInstance().setCategory(.playback) }
     /// Gives the sound back to what was playing before, unless the microphone has it now.
-    @concurrent nonisolated static func quiet() async {
+    @Sound static func quiet() {
         let audio = AVAudioSession.sharedInstance()
         if audio.category == .playback { try? audio.setActive(false, options: .notifyOthersOnDeactivation) }
     }

@@ -53,7 +53,7 @@ nonisolated enum Ear {
 
     /// Opens the microphone and hands the sound over in frames. It closes when the stream is dropped, and the stream ends
     /// when a call or another app takes the microphone away.
-    static func listen() throws -> AsyncStream<[Float]> {
+    @Sound static func listen() throws -> AsyncStream<[Float]> {
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothHFP, .defaultToSpeaker])
         // Without this, listening turns off the haptics of the push.
@@ -90,7 +90,7 @@ nonisolated enum Ear {
         init(engine: AVAudioEngine, watchers: [any NSObjectProtocol]) { self.engine = engine; self.watchers = watchers }
         func close() {
             // Not on the thread that told us: stopping the engine from its own notice can lock up.
-            DispatchQueue.global().async { [self] in
+            Task { @Sound [self] in
                 watchers.forEach(NotificationCenter.default.removeObserver)
                 engine.inputNode.removeTap(onBus: 0)
                 engine.stop()

@@ -647,12 +647,6 @@ import XCTest
         }
         sleep(1)
         swipe(-260)
-        // The first swipe has got lost twice on a slow Mac, and why is not known. Look for the line in test.log.
-        sleep(5)
-        if !any("shot-Ad").isHittable {
-            print("the first swipe got lost")
-            swipe(-260)
-        }
         seen("shot-Ad")
         film("Playing")
         XCTAssertGreaterThan(any("shot-Ad").frame.height, app.windows.firstMatch.frame.height * 0.8)
