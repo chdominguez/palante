@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { promisify } from 'node:util'
 import { NAME } from '../src/name.ts'
 import { createApp } from '../src/server.ts'
 import { setup } from './helpers.ts'
@@ -138,4 +140,64 @@ test('the files of a card open for the owner alone, by their number, and a page 
   const piece = await raw(film, { range: 'bytes=2-4' })
   assert.deepEqual([piece.status, piece.body, piece.headers['content-range']], [206, '234', 'bytes 2-4/10'])
   assert.equal((await raw(film, { range: 'bytes=99-' })).status, 200)
+})
+
+test('a program closes the cards that programs posted, and only while they are open', async () => {
+  const program = { authorization: 'Bearer abc123', 'content-type': 'application/json' }
+  const post = () => engine.post({ question: 'Which region?', options: [{ label: 'Frankfurt' }, { label: 'Paris' }], recommended: 1 }).id
+  const close = (id: string, body: object = {}, headers: Record<string, string> = program) => call('POST', `/api/questions/${id}/close`, headers, body)
+  const inDeck = async (id: string) => { const { cards, later } = (await call('GET', '/api/deck', owner)).json; return [...cards, ...later].some(c => c.id === id) }
+  const acts = (id: string) => store.acts(0, Infinity).filter(a => a.card === id).map(a => [a.kind, a.answer, a.choice, a.source])
+
+  const gone = post()
+  assert.ok(await inDeck(gone))
+  assert.equal((await close(gone, {}, { ...program, authorization: 'Bearer abc124' })).status, 401)
+  assert.equal((await close(gone, {}, { ...owner, origin: 'https://evil.example' })).status, 403)
+  assert.deepEqual((await close(gone)).json, { state: 'gone' })
+  assert.equal(await inDeck(gone), false)
+  assert.deepEqual(acts(gone), [], 'nobody decided anything')
+  assert.deepEqual((await call('GET', `/api/questions/${gone}`, program)).json, { state: 'gone', answer: null })
+
+  const told = post(), own = post(), vague = post()
+  assert.deepEqual((await close(told, { answer: ' Paris ' })).json, { state: 'answered' })
+  await close(own, { answer: 'Both of them' })
+  await close(vague, { answer: 'What you recommended' })
+  assert.equal(await inDeck(told), false)
+  assert.deepEqual([told, own, vague].flatMap(acts), [['accept', 'Paris', 1, 'program'], ['reply', 'Both of them', -1, 'program'], ['reply', 'What you recommended', -1, 'program']])
+  assert.deepEqual((await call('GET', `/api/questions/${told}`, program)).json, { state: 'answered', answer: 'Paris' })
+
+  const open = post(), later = post(), held = post()
+  for (const answer of ['', '  ', null, 1]) assert.deepEqual(await close(open, { answer }), { status: 409, json: { error: 'Empty answer' } })
+  engine.later(later)
+  await close(later)
+  assert.equal((await call('POST', `/api/cards/${later}/back`, owner, {})).status, 409, 'and no other card comes back for it')
+  await call('POST', `/api/cards/${held}/answer`, owner, { option: 0 })
+  for (const id of [gone, told, held]) assert.deepEqual(await close(id, { answer: 'Paris' }), { status: 409, json: { error: 'This card is no longer open' } })
+  assert.ok(await inDeck(open))
+  assert.equal((await close('none')).status, 404)
+  host.say('agent', 'Q: Ship this one? | Ship | Wait')
+  await engine.tick()
+  const agents = engine.view().cards.find(c => c.question === 'Ship this one?')!
+  assert.deepEqual(await close(agents.id), { status: 409, json: { error: 'Only a card that a program posted can be closed' } })
+  assert.ok(await inDeck(agents.id))
+  await close(open)
+})
+
+test('palante close, and palante ask that stops waiting', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'palante-cli-')), path = join(folder, 'config.json')
+  after(() => rmSync(folder, { recursive: true, force: true }))
+  writeFileSync(path, JSON.stringify({ origin, logins: ['me@example.com'], port: (app.address() as AddressInfo).port, stateDir: folder }))
+  writeFileSync(join(folder, 'inbox-token'), 'abc123')
+  const run = (...args: string[]) => promisify(execFile)(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), ...args], { env: { ...process.env, PALANTE_CONFIG: path } })
+  const id = (await run('ask', 'Which cloud?', '--option', 'One', '--no-wait')).stdout.trim()
+  await run('close', id, '--answer', 'The other one')
+  assert.deepEqual([store.get(id)!.state, store.get(id)!.answer], ['answered', 'The other one'])
+  await assert.rejects(run('close', id), { code: 1, stderr: 'This card is no longer open\n' })
+  await assert.rejects(run('close'), { code: 1 })
+
+  const waiting = run('ask', 'Still there?')
+  let card
+  while (!(card = engine.view().cards.find(c => c.question === 'Still there?'))) await new Promise(resolve => setTimeout(resolve, 50))
+  await run('close', card.id)
+  await assert.rejects(waiting, { code: 1, stderr: 'Closed without an answer\n' })
 })

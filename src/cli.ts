@@ -29,7 +29,8 @@ palante remove <id>       ends one
 palante answer-orca       reads a link of orca pair --mobile and answers from the deck what agents ask on screen
 palante answer-orca --off forgets it
 palante ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
-             [--why <text>] [--blocks <text>] [--title <text>] [--text <text>] [--pr <n>] [--no-wait]`
+             [--why <text>] [--blocks <text>] [--title <text>] [--text <text>] [--pr <n>] [--no-wait]
+palante close <id> [--answer <text>]   takes away a card of palante ask, or keeps what you answered somewhere else`
 
 const settings = () => loadConfig(undefined, false)
 
@@ -150,6 +151,24 @@ function list() {
 }
 function remove(id = '') { if (!phones().remove(id)) throw new Error('No such device. See: palante devices') }
 
+/** What programs may do, with their token. */
+async function questions(path: string, body?: unknown) {
+  const config = settings()
+  const response = await fetch(`http://127.0.0.1:${config.port}/api/questions${path}`, {
+    method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+    headers: { authorization: `Bearer ${inboxToken(config.stateDir)}`, 'content-type': 'application/json' },
+  })
+  const reply: any = await response.json()
+  if (!response.ok) throw new Error(reply.error)
+  return reply
+}
+
+async function close(args: string[]) {
+  const { values, positionals: [id, ...more] } = parseArgs({ args, allowPositionals: true, options: { answer: { type: 'string' } } })
+  if (!id || more.length) throw new Error(HELP)
+  await questions(`/${encodeURIComponent(id)}/close`, { answer: values.answer })
+}
+
 async function ask(args: string[]) {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true, allowNegative: true,
@@ -160,25 +179,16 @@ async function ask(args: string[]) {
     },
   })
   if (positionals.length !== 1) throw new Error(HELP)
-  const config = settings()
-  const call = async (path: string, body?: unknown) => {
-    const response = await fetch(`http://127.0.0.1:${config.port}/api/questions${path}`, {
-      method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
-      headers: { authorization: `Bearer ${inboxToken(config.stateDir)}`, 'content-type': 'application/json' },
-    })
-    const reply: any = await response.json()
-    if (!response.ok) throw new Error(reply.error)
-    return reply
-  }
-  const { id } = await call('', {
+  const { id } = await questions('', {
     question: positionals[0], why: values.why, blocks: values.blocks, title: values.title, text: values.text, path: process.cwd(),
     pr: Number(values.pr ?? 0), recommended: values.recommend === undefined ? -1 : Number(values.recommend) - 1,
     options: [...(values.option ?? []).map(label => ({ label })), ...(values.risky ?? []).map(label => ({ label, risky: true }))],
   })
   if (!values.wait) return console.log(id)
   for (;;) {
-    const { state, answer } = await call(`/${id}`)
+    const { state, answer } = await questions(`/${id}`)
     if (state === 'answered') return console.log(answer)
+    if (state === 'gone') throw new Error('Closed without an answer')
     await new Promise(resolve => setTimeout(resolve, 2000))
   }
 }
@@ -188,6 +198,7 @@ try {
   if (command === 'setup') await setup(args[0] as Host | undefined)
   else if (command === 'serve') serve()
   else if (command === 'ask') await ask(args)
+  else if (command === 'close') await close(args)
   else if (command === 'start') await start()
   else if (command === 'status') await status(args.includes('--json'))
   else if (command === 'pair') pair(args.includes('--json'))

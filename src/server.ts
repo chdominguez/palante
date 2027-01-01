@@ -125,7 +125,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   }
 
   /**
-   * Programs hold a token and can only post questions. People sign in, or come through Tailscale, which sets the login header.
+   * Programs hold a token and can only post questions and close them. People sign in, or come through Tailscale, which sets the login header.
    * A phone with the app holds a token of its own, and is judged by it alone: once removed, no header lets it in.
    */
   function identify(req: IncomingMessage): { who: 'program' | 'owner' | 'device'; login?: string; device?: string; name?: string } {
@@ -165,6 +165,11 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     const { who, login, device, name } = identify(req)
 
     if (route === 'POST questions') return { id: engine.post(await readBody(req)).id }
+    if (route === 'POST questions/:id/close') {
+      const { answer } = await readBody(req)
+      if (!store.get(id)) throw new HttpError(404, 'No such card')
+      return { state: engine.close(id, answer).state }
+    }
     if (route === 'GET questions/:id') {
       // Only what programs post: finished workspaces are for the owner.
       const card = store.get(id)

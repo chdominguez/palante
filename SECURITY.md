@@ -13,7 +13,7 @@ Fixes go into `main`, which is the version to run.
 - Before an answer goes out, Palante checks that the agent has not said anything new. An old yes never approves a new question. Each new message writes the card again, as another card, so a push on the old one is refused.
 - The model may only offer answers that come from the agent's own words. One that adds a step the agent never wrote, like sending or publishing, is left out.
 - Risk is marked by the model and by a word list in code. The model cannot clear a mark.
-- The token for scripts can post questions and read their answers. It cannot answer, and it cannot start agents.
+- The token for scripts can post questions, read their answers, and close the cards that scripts posted, also with an answer that you gave somewhere else. A script that waits takes that answer as yours, and so does your record. It cannot touch the cards of agents, and it cannot start agents.
 - A task for a new agent goes to Orca as one argument, never through a shell. When Orca does not say whether the agent started, Palante does not start it again by itself.
 - A new project is always one folder right inside `projects`. A folder that has something in it is never touched: it can be used only when it is a git repository.
 - Only the files that the agent of a card named can be opened, by a number and never by a path. A relative path cannot leave the workspace, and neither can a link. What starts with a dot, what is named like a secret (`.env`, keys, tokens, credentials) and text with a private key in it are never served. Every rule is checked again each time a file is opened. An agent can name any other file that your user can read, by its whole path.
