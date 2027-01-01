@@ -7,7 +7,7 @@ import type { Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { placeOf } from './push.ts'
 import { Conflict, type Engine } from './engine.ts'
-import { openNamed, whole } from './files.ts'
+import { openInside, openNamed, whole } from './files.ts'
 import { placeId, type Launch } from './launch.ts'
 import { NAME } from './name.ts'
 import { Now } from './now.ts'
@@ -76,7 +76,7 @@ const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(
 
 /** What the browser needs. The message goes with the details, and paths and hashes stay here. */
 const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, by, permission, rules, files, ...card }: Card) => ({
-  ...card, notice: placeOf({ id: card.id, session }), files: files?.map(({ path, root, ...file }) => file), canAsk: !!session && !card.picker && !pending,
+  ...card, notice: placeOf({ id: card.id, session }), files: files?.map(({ path, root, inside, ...file }) => file), canAsk: !!session && !card.picker && !pending,
   // An app from before there were steps takes it for one that is answered elsewhere.
   picker: card.picker || !!card.steps,
 })
@@ -308,18 +308,23 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
 
   /** A file goes by its number on the card, so no request can name a path. */
   function sendFile(req: IncomingMessage, res: ServerResponse, card: Card, id: string, raw: boolean) {
-    const named = card.files?.find(f => f.id === id), file = named && openNamed(named)
-    if (!file) throw new HttpError(404, 'No such file')
+    const named = card.files?.find(f => f.id === id), held = named?.inside ? openInside(named) : null, file = named && !named.inside ? openNamed(named) : null
+    if (!named) throw new HttpError(404, 'No such file')
     const headers = {
       ...HEADERS, 'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin',
       'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(named.name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16)}`)}`,
     }
-    if (file.kind === 'html') {
-      const html = whole(readFileSync(file.fd, 'utf8'), named)
-      closeSync(file.fd)
+    const page = (html: string) => {
       // The app asks for it raw and has a cage of its own. A browser would only show its code.
       const [type, body] = raw ? ['text/plain; charset=utf-8', Buffer.from(html)] : ['text/html; charset=utf-8', framed(html)]
-      return void res.writeHead(200, { ...headers, 'content-security-policy': ISOLATED, 'content-type': type, 'content-length': body.length }).end(body)
+      res.writeHead(200, { ...headers, 'content-security-policy': ISOLATED, 'content-type': type, 'content-length': body.length }).end(body)
+    }
+    if (held) return named.kind === 'html' ? page(held.data.toString('utf8')) : void res.writeHead(200, { ...headers, 'content-type': held.type, 'content-length': held.data.length }).end(held.data)
+    if (!file) throw new HttpError(404, 'No such file')
+    if (file.kind === 'html') {
+      const html = readFileSync(file.fd, 'utf8')
+      closeSync(file.fd)
+      return page(whole(html, named))
     }
     // Players ask for a video in pieces.
     const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/), start = Number(range?.[1] ?? 0), end = Math.min(Number(range?.[2] || Infinity), file.size - 1)

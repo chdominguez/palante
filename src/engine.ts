@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card, type Decision, type Option } from './cards.ts'
 import { Closings, isFinished, type Inspect } from './closing.ts'
-import { attach, RULES, type Folders } from './files.ts'
+import { arrange, attach, RULES, type Attached, type Folders } from './files.ts'
+import type { Chooser } from './screens.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
 import { kindOf, recover, toAct, type By } from './record.ts'
@@ -18,6 +19,8 @@ export interface EngineOptions {
   projects?: string
   /** A chat must be quiet this long before it is read: agents often start again at once. */
   settleMs?: number
+  /** Chooses what each card shows. Without it, or when it fails, the rules do. */
+  choose?: Chooser
   /** Stands in for git in the tests. */
   inspect?: Inspect
 }
@@ -238,7 +241,9 @@ export class Engine {
       this.#store.write(`seen:${agent.id}`, { ...seen, at: agent.updatedAt, hash: key, ...(more && { outcome: undefined }) })
       // A card from before these rules gets what they find without being asked again.
       const old = card?.rules !== RULES
-      if (card && (card.busy || old)) this.#store.save({ ...card, busy: false, ...(old && this.#attached(source, card, entries, place)) })
+      if (!card || !(card.busy || old)) return
+      const fresh = old ? await this.#attached(source, card, entries, place) : {}
+      if (!this.#moved(card)) this.#store.save({ ...this.#store.get(card.id)!, busy: false, ...fresh })
       return
     }
 
@@ -262,8 +267,7 @@ export class Engine {
     const found = asks ?? (asked && !card?.left?.length ? null : this.#looseEnds(left))
     // The owner may have acted while the model was thinking.
     const current = card && this.#store.get(card.id)
-    if (current && (current.state !== card.state || current.thread.length !== card.thread.length)) return
-    this.#store.write(`seen:${agent.id}`, { at: agent.updatedAt, hash: key, outcome })
+    if (card && this.#moved(card)) return
 
     // With no words for it, a decision that is still open keeps its own, marks and all.
     const own = current && (same || asked)
@@ -272,6 +276,7 @@ export class Engine {
     const old = current?.options ?? [], marked = !!same && old.some(o => o.risky)
     for (const o of found?.options ?? []) o.risky ||= old.find(x => x.label === o.label)?.risky ?? (marked && !holdsBack(o.label))
     const decision = found ?? own
+    let next: Card | undefined
     if (decision) {
       const kept = same || asked || (current?.question === decision.question && String(current.left ?? '') === String(decision.left ?? ''))
       const now: Card = {
@@ -285,22 +290,45 @@ export class Engine {
         picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined, steps: answerable ? stepsOf(picker!) : undefined, replies: undefined, permission: picker?.permission, by: undefined,
         title: place?.name || agent.title, repo: place?.repo || agent.repo, branch: place?.branch ?? '', path: place?.path ?? '',
       }
-      this.#store.save({ ...now, ...this.#attached(source, now, entries, place) })
+      next = { ...now, ...await this.#attached(source, now, entries, place) }
+      if (current && this.#moved(current)) return
     }
+    this.#store.write(`seen:${agent.id}`, { at: agent.updatedAt, hash: key, outcome })
+    if (next) this.#store.save(next)
     if (current) this.#store.save({ ...current, state: 'gone' })
   }
 
   /** The files, pictures and explanations of a card, from all that was said since the agent asked, or since it got its task. */
-  #attached(source: string, card: Card, entries: Entry[], place?: Place): Partial<Card> {
+  /** The owner acted on it while somebody was thinking. */
+  #moved(card: Card) {
+    const now = this.#store.get(card.id)!
+    return now.state !== card.state || now.thread.length !== card.thread.length
+  }
+
+  async #attached(source: string, card: Card, entries: Entry[], place?: Place): Promise<Partial<Card>> {
     const said = (e: Entry) => e.kind === 'message' && e.role === 'assistant' && !!e.text
     const task = entries.slice(0, lastIndex(entries, 'assistant')).findLastIndex(e => e.role === 'user' && e.text) + 1
     const origin = entries.findIndex(e => said(e) && hash(e.text!) === (card.origin ?? card.hash))
     const texts = entries.slice(origin < 0 ? task : Math.min(origin, task)).filter(said).map(e => e.text!)
-    return this.#with(card, texts, { workspace: place?.path ?? card.path, own: this.#sources[source]?.folder?.(card.session) })
+    return this.#chosen(card, texts, { workspace: place?.path ?? card.path, own: this.#sources[source]?.folder?.(card.session) })
   }
-  #with(card: Card, texts: string[], folders: Folders): Partial<Card> {
+  #lanes(card: Card) {
     const all = card.left?.length ? [] : card.steps ? card.steps.flatMap(s => s.options) : card.options
-    const { files, shots: screens, subs, used } = attach(texts, all.map((o, i) => ({ label: o.label, sub: o.sub, star: !card.steps && i === card.recommended })), folders)
+    return all.map((o, i) => ({ label: o.label, sub: o.sub, star: !card.steps && i === card.recommended }))
+  }
+  /** The same, with the screens that the model picks from what was found. */
+  async #chosen(card: Card, texts: string[], folders: Folders): Promise<Partial<Card>> {
+    const options = this.#lanes(card), found = attach(texts, options, folders), { choose } = this.#options
+    if (!choose || !found.things.length) return this.#with(card, texts, folders, found)
+    try {
+      const picks = await choose({ question: [card.question, ...(card.steps?.slice(1).map(s => s.question) ?? [])].join('\n'), options: options.map(o => o.label), message: texts.join('\n\n'), things: found.things })
+      return this.#with(card, texts, folders, { ...found, ...arrange(found, picks, options) })
+    } catch (error) {
+      console.error('choosing the screens:', (error as Error).message)
+      return this.#with(card, texts, folders, found)
+    }
+  }
+  #with(card: Card, texts: string[], folders: Folders, { files, shots: screens, subs, used }: Attached = attach(texts, this.#lanes(card), folders)): Partial<Card> {
     const explain = (list: Option[], from = 0) => list.map((o, i) => (subs[from + i] ? { ...o, sub: subs[from + i] } : o))
     const films = new Set(files.filter(f => f.kind === 'video').map(f => f.id))
     let from = 0
@@ -339,7 +367,13 @@ export class Engine {
       ...this.#blank(), ...decision, session: '',
       title: str(raw.title, 80), repo: str(raw.repo, 80), branch: str(raw.branch, 120), path: str(raw.path, 500), text: str(raw.text, 40_000),
     }
-    return this.#store.save({ ...card, ...this.#with(card, [card.text], { workspace: card.path }) })
+    const saved = this.#store.save({ ...card, ...this.#with(card, [card.text], { workspace: card.path }) })
+    // Who posts it does not wait for the model, and it is there meanwhile as the rules show it.
+    if (this.#options.choose && saved.files?.length) void this.#chosen(card, [card.text], { workspace: card.path }).then(more => {
+      const now = this.#store.get(card.id)
+      if (now?.state === 'open') this.#store.save({ ...now, ...more })
+    })
+    return saved
   }
 
   /** The program that posted a card takes it away. With an answer, it is one that the owner gave somewhere else. */

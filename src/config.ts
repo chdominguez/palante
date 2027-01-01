@@ -24,6 +24,10 @@ export interface Config {
   t3?: { command: string[]; url: string }
   /** Command that turns a message into a decision. {prompt} and {schema} are replaced; the message goes to stdin. */
   extractor?: string[]
+  /** Command that chooses what a card shows before its options. The same as `extractor` unless it says another, and false leaves it to the rules. */
+  screens?: string[] | false
+  /** How long a model may take to answer one of those two. 120 unless it says another. */
+  modelSeconds?: number
   /** Address of a speech server with the OpenAI transcription endpoint. Without it there is no auto voice. */
   transcriber?: string
   /** Where the times of the running work come from, see src/now.ts. */
@@ -86,6 +90,8 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     orca: raw.orca && { command: ['orca'], agent: 'claude', exclude: [], maxAgeDays: 7, ...raw.orca },
     t3: raw.t3 && { command: ['t3'], url: 'http://127.0.0.1:3773', ...raw.t3 },
     extractor: raw.extractor,
+    screens: raw.screens ?? raw.extractor,
+    modelSeconds: raw.modelSeconds,
     transcriber: raw.transcriber && new URL(raw.transcriber).href,
     work: raw.work,
     push: secrets && raw.push ? pushing(path, raw.push) : undefined,

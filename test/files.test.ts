@@ -3,12 +3,13 @@ import { closeSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { attach, openNamed, whole } from '../src/files.ts'
-import { fakeExtract, setup } from './helpers.ts'
+import { arrange, attach, openInside, openNamed, whole } from '../src/files.ts'
+import type { Chooser } from '../src/screens.ts'
+import { fakeExtract, setup, wait } from './helpers.ts'
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'palante-files-'))), workspace = join(base, 'work'), own = join(base, '.chats', 'one')
 process.on('exit', () => rmSync(base, { recursive: true, force: true }))
-const put = (path: string, text = 'x') => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path }
+const put = (path: string, text: string | Buffer = 'x') => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path }
 const folders = { workspace, own }
 const names = (text: string) => attach([text], [], folders).files.map(f => f.name)
 const PICK = [{ label: 'Try it', star: true }, { label: 'Two screens' }, { label: 'Card' }]
@@ -92,11 +93,42 @@ test('a page carries the pictures of its folder, and nothing else', () => {
   assert.equal(show('<img alt="A hat" src="img/sun%20hat.png?v=2" width=300>'), `<img alt="A hat" src="${hat}" width=300>`)
   assert.equal(show(`<img src='./img/sun hat.png'><img src=../logo.svg>`), `<img src="${hat}"><img src="${logo}">`)
   assert.equal(show(`<td style="background:url('../logo.svg') no-repeat">`), `<td style="background:url(${logo}) no-repeat">`)
-  for (const same of ['data:image/gif;base64,R0lGODlhAQABAAAAACw=', 'https://example.com/a.png', '//example.com/a.png', `${base}/outside.png`, '../../outside.png', 'link.png', '.private/a.png', 'notes.txt', 'missing.png', '']) {
+  assert.equal(show(`<img src="${base}/outside.png">`), `<img src="data:image/png;base64,${Buffer.from('out').toString('base64')}">`, 'by its whole path, as an agent may name it')
+  for (const same of ['data:image/gif;base64,R0lGODlhAQABAAAAACw=', 'https://example.com/a.png', '//example.com/a.png', '../../outside.png', 'link.png', '.private/a.png', 'notes.txt', 'missing.png', '']) {
     assert.equal(show(`<img src="${same}">`), `<img src="${same}">`, same)
   }
   const big = put(join(workspace, 'mail/big.html'), `<p>${'x'.repeat(3 << 20)}</p>`)
   assert.equal(attach([`See ${big}`], [], folders).files.length, 1, 'bigger than a text may be')
+})
+
+/** A PNG as far as its size goes. */
+const png = (width: number, height: number, salt = 0) => { const data = Buffer.alloc(33, salt); data.writeUInt32BE(0x89504e47, 0); data.writeUInt32BE(width, 16); data.writeUInt32BE(height, 20); return data }
+const inline = (data: Buffer) => `data:image/png;base64,${data.toString('base64')}`
+const YES = [{ label: 'Go on with them', star: true }, { label: 'Wait without merging' }]
+
+test('the pictures inside a page can have a screen each, and only what was found can', () => {
+  put(join(workspace, 'mail/two.png'), png(800, 400, 2))
+  put(join(workspace, 'mail/three.png'), png(800, 400, 3))
+  put(join(own, 'spring.html'), `<title>Spring letter</title><h1>Spring</h1><img alt="Tomatoes &amp; herbs" src="${inline(png(1200, 600, 1))}"><img src='${join(workspace, 'mail/two.png')}' title="A bench">
+    <img src="${join(workspace, 'mail/three.png')}" alt="Bread"><img alt="Logo" src="${inline(png(40, 40, 4))}"><img width=1 height=1 src="https://example.com/seen.gif"><img alt="Hidden" src="${join(workspace, 'mail/.private/a.png')}">`)
+  const found = attach(['::orca-visual{file="spring.html" title="The letter"}\n\nDo I go on with these pictures?'], YES, folders)
+  assert.deepEqual(found.shots.map(s => s.label), ['The letter'], 'the rules show the page')
+  assert.deepEqual(found.things.map(t => [t.file.kind, t.caption, t.size?.join('x'), t.page?.name]), [
+    ['html', 'The letter', undefined, undefined], ['image', 'Tomatoes & herbs', '1200x600', 'spring.html'], ['image', 'A bench', '800x400', 'spring.html'], ['image', 'Bread', '800x400', 'spring.html'], ['image', 'Logo', '40x40', 'spring.html'],
+  ])
+  const { files, shots } = arrange(found, [{ id: 2 }, { id: 3 }, { id: 4 }, { id: 1 }, { id: 9 }, { id: 0 }, { id: 2 }], YES)
+  assert.deepEqual(shots.map(s => s.label), ['Tomatoes & herbs', 'A bench', 'Bread', 'The letter'])
+  assert.ok(shots.every(s => files.some(f => f.id === s.file)))
+  const inside = files.find(f => f.inside)!
+  assert.deepEqual([inside.name, openInside(inside)!.data.equals(png(1200, 600, 1)), openInside({ ...inside, inside: 'other' })], ['Tomatoes & herbs.png', true, null])
+})
+
+test('a part of a page needs another one to be told from, and an option gives its name and its words', () => {
+  const found = attach([DRAWN], PICK, folders)
+  const look = (...picks: Parameters<typeof arrange>[1]) => arrange(found, picks, PICK).shots.map(s => [s.label, s.mark, !!s.sub, !!s.star])
+  assert.deepEqual(look({ id: 1, part: 'Two screens', option: 1 }, { id: 1, part: 'Try it', option: 0 }), [['Two screens', 'Two screens', true, false], ['Try it', 'Try it', true, true]])
+  assert.deepEqual(look({ id: 1, part: 'Card' }), [['Three versions', undefined, false, false]])
+  assert.deepEqual(look({ id: 1, part: 'Made up' }, { id: 1, part: 'Card', option: 7 }), [['Three versions', undefined, false, false]])
 })
 
 test('only files that the agent names, inside its folders or by their whole path, and never through a link', () => {
@@ -189,4 +221,20 @@ test('the cards that are open get what new rules find, and an app from before ge
   const cards = next.view().cards
   assert.deepEqual(cards.map(c => [c.screens!.map(s => s.label), c.shots!.map(s => s.label)]), [[['', 'Cover'], ['Cover']], [['', 'Cover'], ['Cover']]])
   next.stop()
+})
+
+test('the model chooses what a card shows, and without it the rules do', async () => {
+  const page = '::orca-visual{file="spring.html" title="The letter"}\n\nQ: Go on with the pictures? | Go on | Wait without merging'
+  const shown = async (choose: Chooser) => {
+    const { host, engine } = setup({ choose })
+    host.place = { path: workspace }
+    Object.assign(host, { folder: () => own })
+    host.say('a', page)
+    await engine.tick()
+    engine.post({ question: 'Posted?', path: workspace, text: '![After](after.png)', options: [{ label: 'Yes' }, { label: 'No' }] })
+    await wait(20)
+    return Object.fromEntries(engine.view().cards.map(c => [c.question, c.screens!.map(s => s.label)]))
+  }
+  assert.deepEqual(await shown(async ({ things }) => things.flatMap((t, i) => (t.page && t.caption !== 'Logo' ? [{ id: i + 1 }] : []))), { 'Go on with the pictures?': ['Tomatoes & herbs', 'A bench', 'Bread'], 'Posted?': [] })
+  assert.deepEqual(await shown(async () => { throw new Error('asleep') }), { 'Go on with the pictures?': ['The letter'], 'Posted?': ['After'] })
 })
