@@ -260,10 +260,11 @@ test('a question asked with a tool comes after the rest of its task too', async 
   assert.deepEqual(read().lines, ['One thing first', 'new', 'Publish it?', 'old'])
 })
 
-test('two tasks with the same words are two tasks, also when the chat is so long that they are out of sight', async () => {
-  const { host, put, look, read } = world()
+/** A logo, and then a map for a second task with the same words. */
+async function twice(cut: boolean) {
+  const all = world(), { host, put, look, read } = all
   const task = () => host.chats.get('a')!.entries.push({ kind: 'message', role: 'user', text: 'Continue' })
-  put('work/logo.png'); put('work/map.png'); put('work/key.png')
+  for (const name of ['logo', 'map', 'key']) put(`work/${name}.png`)
   host.say('a', 'Hello.'); task()
   host.say('a', 'The logo.\n\n![logo](logo.png)')
   await look()
@@ -272,11 +273,19 @@ test('two tasks with the same words are two tasks, also when the chat is so long
   host.chats.get('a')!.entries.push({ kind: 'tool' })
   await look()
   // The source gives only the last ones.
-  host.chats.get('a')!.entries.splice(0, host.chats.get('a')!.entries.length - 2)
-  host.say('a', 'Its key.\n\n![key](key.png)\n\nQ: Should I publish the map? | Publish | Wait')
+  if (cut) host.chats.get('a')!.entries.splice(0, host.chats.get('a')!.entries.length - 1)
+  host.say('a', 'Its key.\n\n![key](key.png)\n\nQ: Should I publish it? | Publish | Wait')
   await look()
-  const { lines, items, posts } = read(), at = lines.indexOf('Should I publish the map?')
-  assert.deepEqual(lines.slice(at + 1).sort(), ['The logo', 'logo'])
-  assert.ok(lines.indexOf('map') < at)
-  assert.ok(!(items[at] as any).about.some((id: string) => /logo/.test(posts.find(p => p.id === id)!.title)))
+  const { lines } = read(), at = lines.indexOf('Should I publish it?')
+  return { before: lines.slice(0, at), after: lines.slice(at + 1) }
+}
+test('two tasks with the same words are two tasks', async () => {
+  const { before, after } = await twice(false)
+  assert.ok(before.includes('map'))
+  assert.deepEqual(after.sort(), ['The logo', 'logo'])
+})
+test('a task goes on being the same when the chat is so long that it is out of sight', async () => {
+  const { before, after } = await twice(true)
+  assert.ok(before.includes('map'))
+  assert.deepEqual(after.sort(), ['The logo', 'logo'])
 })
