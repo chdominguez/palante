@@ -18,7 +18,7 @@ struct Story<Lanes: View>: View {
                     Group {
                         if i == 0 { QuestionPage(card: card, model: model, top: top, head: head) }
                         else if i == last { lanes }
-                        else { ShotPage(card: card, shot: card.story[i - 1], model: model, head: head, near: abs(i - at) < 3, ready: abs(i - at) < 2, here: top && i == at, screen: CGSize(width: room.size.width, height: tall)) }
+                        else { ShotPage(card: card, shot: card.story[i - 1], model: model, head: head, near: abs(i - at) < 3, here: top && i == at, screen: CGSize(width: room.size.width, height: tall)) }
                     }
                     .frame(width: room.size.width, height: room.size.height)
                     .modifier(Turning(model: model, top: top, rest: CGFloat(i - at) * tall))
@@ -86,10 +86,8 @@ struct ShotPage: View {
     let shot: Shot
     let model: DeckModel
     let head: CGFloat
-    /// Close enough to the one on screen to bring its file.
+    /// Close enough to the one on screen to get it ready.
     let near: Bool
-    /// Next to the one on screen. Only then a film has a player, which holds a decoder and its memory.
-    let ready: Bool
     /// The one on screen.
     let here: Bool
     /// When it has the screen for itself, and not a place in a long page.
@@ -120,17 +118,13 @@ struct ShotPage: View {
     var body: some View {
         Group { if fills, let screen { full(screen) } else { framed } }
             .fullScreenCover(item: $open) { FileView(file: $0.file, url: $0.url) }
-            .task(id: "\(near)\(ready)\(isFilm || room != .zero)\(look.colorScheme)\(turn)") {
-                if !ready { film = nil }
-                guard near else { return }
+            .task(id: "\(near)\(isFilm || room != .zero)\(look.colorScheme)\(turn)") {
+                guard near else { return film = nil }
                 guard isFilm || room != .zero else { return }
                 lost = false
                 do {
                     if !isFilm { picture = try await model.pictures.picture(shot, of: card, look: look, room: room, screen: screen) }
-                    else if film == nil, let file {
-                        let url = try await model.pictures.url(file, of: card.id)
-                        if ready { film = try await Film(url) }
-                    }
+                    else if film == nil, let file { film = try await Film(model.pictures.url(file, of: card.id)) }
                 } catch is CancellationError {} catch { lost = true }
             }
             .onChange(of: here, initial: true) {
