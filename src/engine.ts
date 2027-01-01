@@ -314,7 +314,7 @@ export class Engine {
   }
   #lanes(card: Card) {
     const all = card.left?.length ? [] : card.steps ? card.steps.flatMap(s => s.options) : card.options
-    return all.map((o, i) => ({ label: o.label, sub: o.sub, star: !card.steps && i === card.recommended }))
+    return all.map((o, i) => ({ label: o.label, sub: o.sub, stops: o.stops, star: !card.steps && i === card.recommended }))
   }
   /** The same, with the screens that the model picks from what was found. */
   async #chosen(card: Card, texts: string[], folders: Folders): Promise<Partial<Card>> {

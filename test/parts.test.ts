@@ -85,3 +85,17 @@ test('diffs keep line numbers and put code before docs and lockfiles', () => {
 test('failed checks come first', () => {
   assert.deepEqual(toChecks([{ name: 'a', conclusion: 'SUCCESS' }, { context: 'b', state: 'PENDING' }, { name: 'c', conclusion: 'FAILURE' }]).map(c => c.name), ['c', 'b', 'a'])
 })
+
+test('a question, a number and a no are read in any language', async () => {
+  const asks = async (message: string) => (await plainExtractor({ message })).decision?.question
+  assert.deepEqual(await Promise.all(['完了しました。マージしますか？', 'انتهيت. هل أدمج الطلب؟', 'Τελείωσα. Να το συγχωνεύσω;', 'Պատրաստ է։ Միացնե՞մ', 'Done; all green;', 'Fertig. Soll ich zusammenführen?'].map(asks)),
+    ['マージしますか？', 'هل أدمج الطلب؟', 'Να το συγχωνεύσω?', 'Միացնե՞մ', undefined, 'Soll ich zusammenführen?'])
+
+  const pr = async (message: string) => (await says({ outcome: 'asks', question: 'Merge?', pr: 12 })({ message })).decision!.pr
+  for (const named of ['pull request 12', 'Merge request 12', 'MR !12', 'Pull Request Nr. 12', '#12', 'example.com/pull/12', '合并请求12']) assert.equal(await pr(`${named} is ready`), 12, named)
+  for (const other of ['#112', 'v0.123', 'nothing']) assert.equal(await pr(other), 0, other)
+
+  const options = async (...list: [label: string, stops: boolean][]) => (await says({ outcome: 'asks', question: 'Go on?', options: list.map(([label, stops]) => ({ label, stops, words: '', risky: false })) })({ message: 'Ready.' })).decision!.options
+  assert.deepEqual(await options(['Erst mal abwarten', true], ['いいえ', true], ['Attendre', true], ['Zusammenführen', false]), ['Erst mal abwarten', 'いいえ', 'Attendre'].map(label => ({ label, risky: false, stops: true })))
+  assert.deepEqual(await options(['Delete the branch', true], ['Publish it', true]), [], 'a model that takes an action for a no')
+})

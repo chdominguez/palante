@@ -189,11 +189,16 @@ const bare = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLo
 const plain = (text: string) => text.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim()
 const SEPARATOR = /^[\s:.,;–—-]+/
 
+/** Without what only numbers it: "Option A:", "Opção 2.", "案A". Any word can come before the letter, and then a mark tells it from a word of one letter. */
+const numbered = (text: string) => text.replace(/^(?:(?:\p{L}+\s+)?(?:\p{Lu}|\p{N})\s*[:.)–—-]|\p{Lo}+[A-Z\p{N}](?![A-Z\p{N}])\s*[:.)–—-]?)\s*(?=\S)/u, '')
+/** The letter or the digit alone of "Option A", or nothing. */
+const number = (text: string) => bare(text).match(/^(?:\p{L}+ |\p{Lo}+)([a-z\p{N}])$/u)?.[1]
+
 /** How well some words name an option: 2 when they are the same, 1 when the option only puts a verb before them or they add something around its name, or 0. */
 function names(words: string, label: string): number {
-  const a = bare(words).replace(/^(?:(?:option|opcion|version|variant|variante) )?[a-z0-9] (?=\S)/, ''), b = bare(label)
+  const a = bare(numbered(words)).replace(/^(?:(?:option|opcion|version|variant|variante) )?[a-z0-9] (?=\S)/, ''), b = bare(label)
   if (!a || !b) return 0
-  if (a === b || bare(words) === b || bare(words) === b.replace(/^(option|opcion|version|variant|variante) /, '')) return 2
+  if (a === b || bare(words) === b || bare(words) === number(label) || bare(words) === b.replace(/^(option|opcion|version|variant|variante) /, '')) return 2
   const more = Math.abs(a.split(' ').length - b.split(' ').length)
   // "Use Redis" is Redis, but "Fix the tests first" and "Merge now" are not what a report says of tests and merges.
   return Math.min(a.length, b.length) > 2 && more <= 4 && (b.endsWith(` ${a}`) || a.endsWith(` ${b}`) || a.startsWith(`${b} `)) ? 1 : 0
@@ -298,11 +303,12 @@ export interface Thing {
 export interface Attached { files: Named[]; /** What the rules show. */ shots: Shot[]; things: Thing[]; /** What the agent says of each option, in their order. */ subs: string[]; /** Which of the texts had any of it. */ used: Set<number> }
 
 /** What goes with a question, from all the agent said about it, oldest first. */
-export function attach(texts: string[], options: { label: string; star?: boolean; /** What explains it so far. */ sub?: string }[], folders: Folders): Attached {
+export function attach(texts: string[], options: { label: string; star?: boolean; stops?: boolean; /** What explains it so far. */ sub?: string }[], folders: Folders): Attached {
   const used = new Set<number>(), parts = texts.map(partsOf)
   // The newest words about it win, and a name of its own wins over one that only contains it.
-  const about = options.map(({ label }) => {
-    if (saysNo(label)) return undefined
+  const no = options.map(o => o.stops ?? saysNo(o.label))
+  const about = options.map(({ label }, i) => {
+    if (no[i]) return undefined
     let best: { text: number; part: Part; fit: number } | undefined
     for (const [text, list] of parts.entries()) for (const part of list) {
       const fit = names(part.lead, label)
@@ -313,7 +319,7 @@ export function attach(texts: string[], options: { label: string; star?: boolean
   const subs = about.map((a, i) => {
     const sub = options[i]!.sub ?? ''
     // A name that is only alike gives way to what is known, and counts when the same message has one for each option.
-    if (!a || (a.fit < 2 && (sub || about.some((other, j) => j !== i && !saysNo(options[j]!.label) && (!other || other.part === a.part || other.text !== a.text))))) return sub
+    if (!a || (a.fit < 2 && (sub || about.some((other, j) => j !== i && !no[j] && (!other || other.part === a.part || other.text !== a.text))))) return sub
     used.add(a.text)
     return short(a.part.rest)
   })

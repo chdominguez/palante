@@ -33,6 +33,7 @@ question: the one decision that matters most, as a direct question the agent ask
 why: the one fact that helps to decide, at most 60 characters. Never repeat the question.
 options: 2 to 4 answers to that question, each at most 26 characters, starting with a verb or a name: the ways that the agent writes, or a yes and a no when it asks for a yes. Never add a step that the agent did not write, such as sending or publishing. The last ones may be to wait or to say no. Empty when only free text can answer.
 words: the words of <since> or <message>, copied, where the agent asks or offers what that option answers. Empty for waiting or saying no.
+stops: true when that answer only waits, says no or leaves things as they are, in any language. False when it does something.
 risky: true when that answer spends money, merges, deploys, publishes, deletes, signs, or sends something to other people.
 recommended: index of the answer the agent recommends, or -1.
 blocks: what waits for this answer, at most 24 characters, or empty.
@@ -51,7 +52,7 @@ export const SCHEMA = {
     pr: { type: 'integer' }, recommended: { type: 'integer' },
     options: {
       type: 'array', maxItems: 4,
-      items: { type: 'object', required: ['label', 'words', 'risky'], properties: { label: text, words: text, risky: { type: 'boolean' } } },
+      items: { type: 'object', required: ['label', 'words', 'stops', 'risky'], properties: { label: text, words: text, stops: { type: 'boolean' }, risky: { type: 'boolean' } } },
     },
   },
 }
@@ -66,11 +67,14 @@ const around = (words: string, said: string) => [words, ...said.split('\n').filt
 /** Only the options that come from what the agent wrote: a push on one that the model made up would order it. */
 function fromWords({ options, recommended }: any, said: string) {
   if (!Array.isArray(options)) return {}
-  const kept = options.filter((o: any) => typeof o?.label === 'string' && (saysNo(o.label) || (copied(o.words, said) && !oversteps(o.label, around(o.words, said)))))
+  // The model knows a no in any language, but its word is not enough for one that names an action.
+  const stops = (o: any) => saysNo(o.label) || (o.stops === true && !oversteps(o.label, ''))
+  const kept = options.filter((o: any) => typeof o?.label === 'string' && (stops(o) || (copied(o.words, said) && !oversteps(o.label, around(o.words, said)))))
   // It quotes the agent about something else, so it takes the whole push.
-  for (const o of kept) if (!saysNo(o.label) && !related(o.label, around(o.words, said))) o.risky = true
+  for (const o of kept) o.stops = stops(o)
+  for (const o of kept) if (!o.stops && !related(o.label, around(o.words, said))) o.risky = true
   // The agent's words for an option explain it, when each has its own.
-  const words = kept.map((o: any) => (typeof o.words === 'string' && !saysNo(o.label) && !/[?¿]/.test(o.words) && o.words.length > o.label.length + 12 && o.words.length <= 200 ? o.words.trim() : ''))
+  const words = kept.map((o: any) => (typeof o.words === 'string' && !o.stops && !ASKS.test(o.words) && o.words.length > o.label.length + 12 && o.words.length <= 200 ? o.words.trim() : ''))
   const own = words.filter((w: string, i: number) => w && words.indexOf(w) === i && words.lastIndexOf(w) === i)
   for (const [i, o] of kept.entries()) o.sub = own.length > 1 && own.includes(words[i]) ? words[i] : ''
   return { options: kept, recommended: kept.indexOf(options[recommended]) }
@@ -91,7 +95,7 @@ export function commandExtractor(command: string[], owner = '', seconds = 120): 
     const outcome: Outcome | undefined = OUTCOMES.find(o => o === raw?.outcome) ?? (raw?.decision === true ? 'asks' : undefined)
     if (!outcome && raw?.decision !== false) throw new Error('The extractor returned no decision')
     // A number the message never mentions is made up.
-    if (!new RegExp(`(#|/|PR )${raw.pr}\\b`, 'i').test(message)) raw.pr = 0
+    if (!new RegExp(`(?<!\\d)${Number(raw.pr)}(?!\\d)`).test(message)) raw.pr = 0
     const reply = typeof raw.reply === 'string' ? raw.reply.trim() : '', said = [...since, message].join('\n')
     const decision = outcome === 'asks' ? toDecision({ ...raw, ...fromWords(raw, said) }) : null
     // Losing a question nobody answered is worse than asking it twice: without the words that settle it, said after it, it stays.
@@ -101,10 +105,17 @@ export function commandExtractor(command: string[], owner = '', seconds = 120): 
   }
 }
 
+/** The marks that end a question, in the scripts that have one of their own. Armenian puts its mark inside a word. */
+const MARKS = '?？؟⸮፧꘏⁇⁈'
+const ASKS = new RegExp(`[${MARKS}¿՞]`)
+const ENDS = new RegExp(`¿[^${MARKS}\\n]{4,}[${MARKS}]|(?:^|[.!:]\\s+|[。！：।۔።]\\s*)([^.!:\\n¿。！：।۔።${MARKS}]{4,}[${MARKS}])|([^.:։\\n]*՞[^.։\\n]*)`, 'm')
+/** In Greek it is written like a semicolon, at the end of the line. */
+const greek = (text: string) => text.replace(/(\p{Script=Greek}[^\n;\u037e]*)[;\u037e](?=\s*$)/gmu, '$1?')
+
 /** Without a model: a question in the last lines is a decision, answered with your own words. */
 export const plainExtractor: Extractor = async ({ message, open, asked }) => {
   const tail = message.trim().split('\n').filter(line => line.trim()).slice(-6).join('\n').replace(/[*_`]/g, '')
-  const question = tail.match(/¿[^?\n]{4,}\?|(?:^|[.!:]\s+)([^.!?:\n¿]{4,}\?)/m)
-  const found = question && toDecision({ question: question[1] ?? question[0] })
+  const question = greek(tail).match(ENDS)
+  const found = question && toDecision({ question: question[1] ?? question[2] ?? question[0] })
   return { decision: found || null, same: !!open && !!asked && !found, reply: asked ? message.trim().slice(0, 220) : '' }
 }
