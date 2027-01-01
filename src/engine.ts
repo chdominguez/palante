@@ -164,8 +164,10 @@ export class Engine {
       if (began) this.#store.forget(key)
       return 0
     }
-    if (!began) this.#store.write(key, Date.now())
-    return began ?? Date.now()
+    if (began) return began
+    const now = Date.now()
+    this.#store.write(key, now)
+    return now
   }
 
   agents() { return [...this.#listed.values()].flat() }
