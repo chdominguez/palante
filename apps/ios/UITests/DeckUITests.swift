@@ -641,6 +641,8 @@ import XCTest
     func testAFilmFillsItsScreenAndPlaysOnlyThere() {
         open(["-taught", "YES", "-server", "film"])
         seen("story-question")
+        // On a slow machine the card is still coming in, and would not take the swipe.
+        sleep(2)
         func film(_ value: String, line: UInt = #line) {
             let now = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: any("shot-Ad"))
             XCTAssertEqual(XCTWaiter.wait(for: [now], timeout: 10), .completed, value, line: line)
@@ -650,9 +652,11 @@ import XCTest
         film("Playing")
         XCTAssertGreaterThan(any("shot-Ad").frame.height, app.windows.firstMatch.frame.height * 0.8)
         sleep(1)
+        XCTAssertFalse(any("settings").isHittable, "the title of a film is up there")
         shot("film")
         any("shot-Ad").tap()
         film("Paused")
+        seen("settings")
         shot("film-paused")
         any("shot-Ad").tap()
         film("Playing")

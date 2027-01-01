@@ -18,7 +18,7 @@ struct Story<Lanes: View>: View {
                     Group {
                         if i == 0 { QuestionPage(card: card, model: model, top: top, head: head) }
                         else if i == last { lanes }
-                        else { ShotPage(card: card, shot: card.story[i - 1], model: model, head: head, near: abs(i - at) < 3, here: top && i == at) }
+                        else { ShotPage(card: card, shot: card.story[i - 1], model: model, head: head, near: abs(i - at) < 3, here: top && i == at, screen: CGSize(width: room.size.width, height: tall)) }
                     }
                     .frame(width: room.size.width, height: room.size.height)
                     .offset(y: CGFloat(i - at) * tall + (top ? model.drag : 0))
@@ -82,8 +82,8 @@ struct ShotPage: View {
     let near: Bool
     /// The one on screen.
     let here: Bool
-    /// It has the screen for itself, and not a place in a long page.
-    var whole = true
+    /// When it has the screen for itself, and not a place in a long page.
+    var screen: CGSize?
     @State private var picture: Pictures.Picture?
     @State private var film: Film?
     @State private var paused = true
@@ -96,13 +96,19 @@ struct ShotPage: View {
 
     private var file: Attachment? { card.files?.first { $0.id == shot.file } }
     private var isFilm: Bool { file?.kind == "video" }
+    private var says: Bool { !shot.label.isEmpty || shot.sub?.isEmpty == false || shot.star == true }
+    /// What is left for the words under a tall film or photo. Until a film is here, it is taken for one as tall as most.
+    private var under: CGFloat? {
+        guard let screen, let size = isFilm ? film?.size ?? CGSize(width: 9, height: 16) : picture?.image.size else { return nil }
+        return Film.under(size, on: screen, least: says ? 130 : 0)
+    }
     /// A film has all of the screen, and so has a tall photo. A page that was drawn is to be read whole.
-    private var fills: Bool { whole && (isFilm || file?.kind == "image" && picture.map { Film.tall($0.image.size) } == true) }
+    private var fills: Bool { screen != nil && (isFilm || file?.kind == "image" && under != nil) }
     private var plays: Bool { here && film != nil && !paused && phase == .active && !model.covered }
     private var place: String { "\(card.id)/\(shot.file)/\(shot.label)" }
 
     var body: some View {
-        Group { if fills { full } else { framed } }
+        Group { if fills, let screen { full(screen) } else { framed } }
             .fullScreenCover(item: $open) { FileView(file: $0.file, url: $0.url) }
             .task(id: "\(near)\(isFilm || room != .zero)\(look.colorScheme)\(turn)") {
                 guard near else { return film = nil }
@@ -114,7 +120,7 @@ struct ShotPage: View {
                 } catch is CancellationError {} catch { lost = true }
             }
             .onChange(of: here, initial: true) {
-                paused = !(whole && here && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
+                paused = !(screen != nil && here && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
                 if !here { film?.rewind() }
             }
             .onChange(of: plays) {
@@ -123,7 +129,7 @@ struct ShotPage: View {
             }
             // Who opens the microphone wants to be heard.
             .onChange(of: model.voice.listening) { if model.voice.listening, plays { paused = true } }
-            .onChange(of: here && fills, initial: true) { model.fill(place, here && fills) }
+            .onChange(of: here && fills && open == nil, initial: true) { model.fill(place, here && fills && open == nil) }
             .onDisappear {
                 film?.rewind()
                 model.sound(place, false)
@@ -136,29 +142,39 @@ struct ShotPage: View {
         else if let picture { open = Opened(file: Attachment(id: shot.file, name: shot.label, kind: "image"), url: picture.url) }
     }
 
-    /// To the edges of the screen, with the words over it.
-    private var full: some View {
-        Button(action: tap) { Color.clear.contentShape(.rect) }
-            .buttonStyle(.plain)
-            .modifier(Named(shot: shot, model: model, paused: isFilm ? paused : nil))
-            .overlay { if isFilm { state } }
-            .overlay(alignment: .bottom) {
-                if !shot.label.isEmpty || shot.sub?.isEmpty == false || shot.star == true {
-                    words.padding(.leading, 20).padding(.trailing, 28).padding(.bottom, 20)
-                        .background { LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).padding(.top, -100).ignoresSafeArea() }
-                        .allowsHitTesting(false)
-                }
-            }
-            .background {
-                Color.black
-                    .overlay {
-                        if let film { Screening(player: film.player, fills: film.tall) }
-                        else if let picture { Image(uiImage: picture.image).resizable().scaledToFill() }
+    /// From side to side and up to the top edge, under the clock, with the words in what is left. They go over it only when it covers the screen.
+    private func full(_ screen: CGSize) -> some View {
+        let under = under ?? (says ? 170 : 0), high = screen.height - under
+        return GeometryReader { room in
+            Button(action: tap) { Color.clear.contentShape(.rect) }
+                .buttonStyle(.plain)
+                .modifier(Named(shot: shot, model: model, paused: isFilm ? paused : nil))
+                .overlay(alignment: .top) { if isFilm { state.frame(height: max(0, high - 2 * room.safeAreaInsets.top)) } }
+                .overlay(alignment: .bottom) {
+                    if says, under > 0 {
+                        words(.title2).padding(.leading, 20).padding(.trailing, 28).padding(.top, 12).padding(.bottom, 4)
+                            .frame(height: max(0, under - room.safeAreaInsets.bottom), alignment: .top)
+                            .allowsHitTesting(false)
+                    } else if says {
+                        words(.title).fixedSize(horizontal: false, vertical: true).padding(.leading, 20).padding(.trailing, 28).padding(.bottom, 20)
+                            .background { LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).padding(.top, -100).ignoresSafeArea() }
+                            .allowsHitTesting(false)
                     }
-                    .overlay(alignment: .top) { LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150) }
-                    .clipped().ignoresSafeArea().accessibilityHidden(true)
-            }
-            .environment(\.colorScheme, .dark)
+                }
+                .background {
+                    Color.black
+                        .overlay(alignment: .top) {
+                            Group {
+                                if let film { Screening(player: film.player, fills: under == 0) }
+                                else if let picture { Image(uiImage: picture.image).resizable().scaledToFill() }
+                            }
+                            .frame(width: screen.width, height: high)
+                        }
+                        .overlay(alignment: .top) { LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 100) }
+                        .clipped().ignoresSafeArea().accessibilityHidden(true)
+                }
+        }
+        .environment(\.colorScheme, .dark)
     }
 
     private var framed: some View {
@@ -166,7 +182,7 @@ struct ShotPage: View {
             image.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
                 .padding(.horizontal, 14).padding(.top, head + 8)
-            words.padding(.leading, 20).padding(.trailing, 28).padding(.top, 16).padding(.bottom, 20)
+            words(.title).fixedSize(horizontal: false, vertical: true).padding(.leading, 20).padding(.trailing, 28).padding(.top, 16).padding(.bottom, 20)
         }
         .background { backdrop.ignoresSafeArea() }
     }
@@ -217,13 +233,12 @@ struct ShotPage: View {
         .clipped().accessibilityHidden(true)
     }
 
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if shot.star == true { Label("Recommended", systemImage: "star.fill").font(.callout).strong().foregroundStyle(.goText) }
-            if !shot.label.isEmpty { Text(shot.label).font(.title).fontWeight(.semibold).tracking(-0.4).foregroundStyle(.text).lineLimit(2).accessibilityAddTraits(.isHeader) }
+    private func words(_ size: Font) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if shot.star == true { Label("Recommended", systemImage: "star.fill").font(.callout).strong().foregroundStyle(.goText).layoutPriority(1) }
+            if !shot.label.isEmpty { Text(shot.label).font(size).fontWeight(.semibold).tracking(-0.4).foregroundStyle(.text).lineLimit(2).accessibilityAddTraits(.isHeader).layoutPriority(1) }
             if let sub = shot.sub, !sub.isEmpty { Text(sub).font(.body).foregroundStyle(.body).lineLimit(5) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
