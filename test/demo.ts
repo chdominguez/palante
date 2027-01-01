@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer } from 'node:https'
 import { join } from 'node:path'
@@ -75,6 +75,11 @@ app.listen(port, '127.0.0.1', () => console.log(`demo deck on 127.0.0.1:${port},
 host.say('parser', 'PR 42 is ready and the tests pass.\nQ: Merge the parser? | *!Merge #42 | Wait')
 host.say('palette', 'The button works in both themes.\n\n- `Button.tsx` changed\n- Contrast is **5.2:1**\n\nQ: Red or blue? | *Red | Blue | Keep both')
 host.say('docs', 'The first draft has no title yet.\n\nQ: What is the guide called?')
+const drawn = mkdtempSync(join(tmpdir(), 'palante-demo-drawn-'))
+Object.assign(host, { folder: () => drawn })
+writeFileSync(join(drawn, 'filters.html'), `<!doctype html><style>main{display:flex;flex-wrap:wrap;gap:40px}.phone{width:240px;height:480px;border-radius:30px;background:#eef;border:1px solid #99a;overflow:hidden;position:relative}
+.phone div{position:absolute;background:#2f6f5e}</style><main>${[['Side panel', '0 40% 0 0'], ['Top bar', '0 0 82% 0'], ['Bottom sheet', '55% 0 0 0']].map(([name, inset]) => `<section><h2>${name}</h2><div class="phone"><div style="inset:${inset}"></div></div></section>`).join('')}</main>`)
+host.say('list', 'I drew three places for the filters.\n\n::orca-visual{file="filters.html" title="Filters"}\n\n- **Side panel:** it slides in from the left, and the list stays in view.\n- **Top bar:** always in sight, and it takes a row from the list.\n- **Bottom sheet:** one thumb is enough.\n\nQ: Where do the filters go? | Side panel | Top bar | *Bottom sheet')
 if (process.env.WORK !== 'none') answersOnScreen(host).ask('export', 'The table can be exported now. Three things are missing to finish it.', EXPORT)
 if (process.env.WORK !== 'none') for (const [id, said] of [['mail', 'The tests pass. Now I build the package for both systems.'], ['filters', 'Rendering the last scene.'], ['questions', 'Waiting for a machine.'], ['links', 'Two links were broken. I look for the rest.']] as const) host.say(id, said, 'working')
 host.say('search', 'The date filter works and the tests pass.\n\nI have not tried it on a tablet, and the guide still shows the old screen.\n\nLEFT: Try the date filter on a tablet | Update the guide with the new screen')

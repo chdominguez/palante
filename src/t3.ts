@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { run } from './run.ts'
-import type { Agent, Asked, Entry, Place, Reply, Source } from './source.ts'
+import { subsOf, type Agent, type Asked, type Entry, type Place, type Reply, type Source } from './source.ts'
 
 /** The only version of its interface this was tried against. The server refuses any other. */
 const PROTOCOL = '2'
@@ -99,7 +99,7 @@ export class T3 implements Source {
         case 'assistant_message': return [{ kind: 'message', role: 'assistant', text: item.text }]
         case 'user_input_request': {
           const steps: Asked[] = item.questions.map((q: any) => ({
-            question: q.question, options: q.options.map((o: any) => o.label), several: !!q.multiSelect, fixed: q.allowCustomAnswer === false,
+            question: q.question, options: q.options.map((o: any) => o.label), ...subsOf(q.options), several: !!q.multiSelect, fixed: q.allowCustomAnswer === false,
           }))
           // A secret or a link is not for a card, and a card does not count how many options are picked.
           if (item.userOnly || item.questions.some((q: any) => q.minSelections > 1 || q.maxSelections)) {
@@ -107,7 +107,7 @@ export class T3 implements Source {
           }
           const [first, ...more] = steps as [Asked, ...Asked[]]
           return [{
-            kind: 'question', pending, text: first.question, options: first.options, id: item.requestId,
+            kind: 'question', pending, text: first.question, options: first.options, ...(first.subs && { subs: first.subs }), id: item.requestId,
             ...((more.length || first.several || first.fixed) && { steps }),
           }]
         }

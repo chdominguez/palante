@@ -1,4 +1,6 @@
-import { basename, dirname } from 'node:path'
+import { createHash } from 'node:crypto'
+import { homedir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { answerOnScreen, onScreen, type Pairing } from './orca-phone.ts'
 import { run } from './run.ts'
 import { Unsure, type Agent, type Entry, type Model, type Place, type Reply, type Repo, type Source, type Start } from './source.ts'
@@ -86,8 +88,10 @@ export class Orca implements Source {
     if (!asked) return entries
     const [first, ...rest] = asked.steps
     const plain = !rest.length && !first!.several && !first!.fixed
-    return entries.with(at, { ...entries[at]!, id: asked.id, text: first!.question, options: first!.options, ...(!plain && { steps: asked.steps }) })
+    return entries.with(at, { ...entries[at]!, id: asked.id, text: first!.question, options: first!.options, ...(first!.subs && { subs: first!.subs }), ...(!plain && { steps: asked.steps }) })
   }
+  /** Orca names it after the chat, in the folder of its settings. */
+  folder(id: string) { return join(process.env.XDG_CONFIG_HOME || join(homedir(), process.platform === 'darwin' ? 'Library/Application Support' : '.config'), 'orca/chat-scratch', createHash('sha256').update(id).digest('hex').slice(0, 32)) }
   async send(id: string, text: string) { await this.#call(['agent', 'send', id, text]) }
 
   async repos(): Promise<Repo[]> {

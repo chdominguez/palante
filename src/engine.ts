@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card, type Decision } from './cards.ts'
+import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card, type Decision, type Option } from './cards.ts'
 import { Closings, isFinished, type Inspect } from './closing.ts'
+import { attach, type Folders } from './files.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
 import { kindOf, recover, toAct, type By } from './record.ts'
@@ -58,8 +59,8 @@ const bulleted = (left: string[]) => left.map(x => `- ${x}`).join('\n')
 const pendingQuestion = (entries: Entry[]) => entries.findLast(e => e.kind === 'question' && e.pending && e.text)
 
 /** The questions on screen, when they do not fit in the lanes of one card. */
-const stepsOf = ({ steps, text, options = [] }: Entry) =>
-  steps ? toSteps(steps) : options.length > 4 ? toSteps([{ question: text!, options }]) : undefined
+const stepsOf = ({ steps, text, options = [], subs }: Entry) =>
+  steps ? toSteps(steps) : options.length > 4 ? toSteps([{ question: text!, options, subs }]) : undefined
 
 export class Engine {
   error = ''
@@ -191,7 +192,7 @@ export class Engine {
     }
     if (card?.state === 'held' || card?.state === 'sending') return
     const seen = this.#store.read<{ at: number; hash: string; outcome?: string }>(`seen:${agent.id}`)
-    if (seen?.at === agent.updatedAt && !card?.busy && card?.state !== 'asked') return
+    if (seen?.at === agent.updatedAt && !card?.busy && card?.state !== 'asked' && (!card || card.files)) return
     if (Date.now() - agent.updatedAt < (this.#options.settleMs ?? 8000)) return
     const retry = this.#retryAt.get(agent.id)
     if (retry && retry.until > Date.now() && retry.updatedAt === agent.updatedAt) return
@@ -231,12 +232,13 @@ export class Engine {
       // A task that came after it and got no answer is not finished.
       const more = entries.slice(at + 1).some(e => e.role === 'user' && e.text)
       this.#store.write(`seen:${agent.id}`, { ...seen, at: agent.updatedAt, hash: key, ...(more && { outcome: undefined }) })
-      if (card?.busy) this.#store.save({ ...card, busy: false })
+      // A card from before there were files gets them without being asked again.
+      if (card && (card.busy || !card.files)) this.#store.save({ ...card, busy: false, ...(!card.files && this.#attached(source, card, entries, place)) })
       return
     }
 
     const { decision: asks, same, reply, left, outcome }: Extraction = picker
-      ? { decision: toDecision({ question: picker.text, options: picker.options?.map(label => ({ label, risky: picker.risky?.includes(label) })) }), reply: '' }
+      ? { decision: toDecision({ question: picker.text, options: picker.options?.map((label, i) => ({ label, sub: picker.subs?.[i], risky: picker.risky?.includes(label) })) }), reply: '' }
       : await this.#extract({
         message, asked,
         prompt: entries.slice(0, at).findLast(e => e.role === 'user' && e.text)?.text,
@@ -267,7 +269,7 @@ export class Engine {
     const decision = found ?? own
     if (decision) {
       const kept = same || asked || (current?.question === decision.question && String(current.left ?? '') === String(decision.left ?? ''))
-      this.#store.save({
+      const now: Card = {
         ...(current ?? this.#blank()),
         // Always another card: an answer to the old one, from a screen that has not heard yet, must not count for this one.
         id: randomUUID(), state: 'open', answer: '', choice: undefined,
@@ -277,9 +279,31 @@ export class Engine {
         source, session: agent.id, hash: key, text: message || picker?.text || '', busy: false,
         picker: !!picker && !answerable, pending: answerable ? picker?.id : undefined, steps: answerable ? stepsOf(picker!) : undefined, replies: undefined, permission: picker?.permission, by: undefined,
         title: place?.name || agent.title, repo: place?.repo || agent.repo, branch: place?.branch ?? '', path: place?.path ?? '',
-      })
+      }
+      this.#store.save({ ...now, ...this.#attached(source, now, entries, place) })
     }
     if (current) this.#store.save({ ...current, state: 'gone' })
+  }
+
+  /** The files, pictures and explanations of a card, from all that was said since the agent asked, or since it got its task. */
+  #attached(source: string, card: Card, entries: Entry[], place?: Place): Partial<Card> {
+    const said = (e: Entry) => e.kind === 'message' && e.role === 'assistant' && !!e.text
+    const task = entries.slice(0, lastIndex(entries, 'assistant')).findLastIndex(e => e.role === 'user' && e.text) + 1
+    const origin = entries.findIndex(e => said(e) && hash(e.text!) === (card.origin ?? card.hash))
+    const texts = entries.slice(origin < 0 ? task : Math.min(origin, task)).filter(said).map(e => e.text!)
+    return this.#with(card, texts, { workspace: place?.path ?? card.path, own: this.#sources[source]?.folder?.(card.session) })
+  }
+  #with(card: Card, texts: string[], folders: Folders): Partial<Card> {
+    const all = card.left?.length ? [] : card.steps ? card.steps.flatMap(s => s.options) : card.options
+    const { files, shots, subs, used } = attach(texts, all.map((o, i) => ({ label: o.label, sub: o.sub, star: !card.steps && i === card.recommended })), folders)
+    const explain = (list: Option[], from = 0) => list.map((o, i) => (subs[from + i] ? { ...o, sub: subs[from + i] } : o))
+    let from = 0
+    return {
+      files, shots,
+      ...(!card.left?.length && { options: explain(card.options), steps: card.steps?.map(s => ({ ...s, options: explain(s.options, (from += s.options.length) - s.options.length) })) }),
+      // The last message may only remind of the one that explains it.
+      text: texts.filter((_, i) => used.has(i) || i === texts.length - 1).join('\n\n') || card.text,
+    }
   }
 
   /** What an agent left undone, with its two ways out. */
@@ -305,10 +329,11 @@ export class Engine {
     const decision = toDecision(raw)
     if (!decision) throw new Conflict('question is required')
     const str = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '')
-    return this.#store.save({
+    const card: Card = {
       ...this.#blank(), ...decision, session: '',
       title: str(raw.title, 80), repo: str(raw.repo, 80), branch: str(raw.branch, 120), path: str(raw.path, 500), text: str(raw.text, 40_000),
-    })
+    }
+    return this.#store.save({ ...card, ...this.#with(card, [card.text], { workspace: card.path }) })
   }
 
   // Owner

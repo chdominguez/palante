@@ -22,6 +22,8 @@ export interface Entry {
   /** Set when `Source.answer` can answer that question, with the answers it takes. */
   id?: string
   options?: string[]
+  /** What explains each of `options`, in their order. */
+  subs?: string[]
   /** All it asks, when it is more than one question, takes several options or takes no other words. */
   steps?: Asked[]
   /** It asks to be let do something. Words instead of a yes are a no. */
@@ -29,7 +31,9 @@ export interface Entry {
   /** Those of `options` that need the whole push, besides the ones their words give away. */
   risky?: string[]
 }
-export interface Asked { question: string; options: string[]; /** Takes more than one option. */ several?: boolean; /** Takes only its options. */ fixed?: boolean }
+export interface Asked { question: string; options: string[]; subs?: string[]; /** Takes more than one option. */ several?: boolean; /** Takes only its options. */ fixed?: boolean }
+/** The descriptions of some options, when any of them has one. */
+export const subsOf = (options: any[]) => (options.some(o => o.description) ? { subs: options.map(o => String(o.description ?? '')) } : {})
 /** The answer to one question: which of its options, by their place, and own words. */
 export interface Reply { options: number[]; text?: string }
 
@@ -55,6 +59,8 @@ export interface Source {
   places(): Promise<Map<string, Place>>
   read(agent: string): Promise<Entry[]>
   send(agent: string, text: string): Promise<void>
+  /** The folder of this machine where a chat keeps what it draws. */
+  folder?(agent: string): string
   /** Answers what is on screen by its id, with one reply for each question. Leave it out when only the program's own window can. */
   answer?(agent: string, question: string, replies: Reply[]): Promise<void>
   /** With `create`, where it can start an agent. Leave both out when it cannot. */

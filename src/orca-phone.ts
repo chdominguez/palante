@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { Asked, Reply } from './source.ts'
+import { subsOf, type Asked, type Reply } from './source.ts'
 
 /**
  * Orca lets only a person answer the questions an agent shows on screen, and knows one by a paired phone.
@@ -194,7 +194,7 @@ async function find(call: (method: string, params: unknown) => Promise<any>, ses
     item, list, fence: page.fence ?? fence ?? null,
     // Orca counts the changes of a question, so this names the very words that were on screen.
     id: `${item.itemId}@${item.revision}`,
-    steps: list.map((q): Asked => ({ question: q.question, options: q.options.map((o: any) => o.label), several: !!q.multiSelect, fixed: !q.freeTextQuestionId })),
+    steps: list.map((q): Asked => ({ question: q.question, options: q.options.map((o: any) => o.label), ...subsOf(q.options), several: !!q.multiSelect, fixed: !q.freeTextQuestionId })),
   }
 }
 

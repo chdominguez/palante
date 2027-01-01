@@ -1,6 +1,8 @@
+import type { Named, Shot } from './files.ts'
 import type { By } from './record.ts'
 import type { Asked, Reply } from './source.ts'
 
+/** `sub` explains it. The label alone is what is answered and recorded. */
 export interface Option { label: string; risky: boolean; sub?: string }
 /** One of several questions that are answered together. */
 export interface Step { question: string; options: Option[]; several: boolean; fixed: boolean }
@@ -49,6 +51,10 @@ export interface Card extends Decision {
   permission?: boolean
   /** The questions on screen, when a lane is not enough to answer them. */
   steps?: Step[]
+  /** What the agent named. None yet on a card from before there were files. */
+  files?: Named[]
+  /** The screens that go between the question and its lanes. */
+  shots?: Shot[]
   replies?: Reply[]
   /** The agent is in a turn, so the question may be about to change. */
   busy: boolean
@@ -97,10 +103,10 @@ export const saysNo = (label: string) => everyPart(label, part => REFUSES.test(p
 /** Code has the last word on risk: a model may add the mark but never clear it. */
 export const isRisky = (label: string, marked = false) => marked || (RISKY.test(label) && !holdsBack(label))
 
-export const toSteps = (asked: Asked[]): Step[] => asked.map(({ question, options, several, fixed }) => ({
+export const toSteps = (asked: Asked[]): Step[] => asked.map(({ question, options, several, fixed, subs = [] }) => ({
   question: clean(question, 1000), several: !!several, fixed: !!fixed,
   // All of them and in full, because they are answered by their place.
-  options: options.map(o => ({ label: clean(o, 1000), risky: isRisky(clean(o, 1000)) })),
+  options: options.map((o, i) => ({ label: clean(o, 1000), risky: isRisky(clean(o, 1000)), ...(subs[i] && { sub: clean(subs[i], 200) }) })),
 }))
 
 /** One valid reply for each question, or null. */
@@ -134,7 +140,7 @@ export function toDecision(raw: any): Decision | null {
   if (!question) return null
   if (question.startsWith('¿') && !question.includes('?')) question += '?'
   const options = (Array.isArray(raw.options) ? raw.options : [])
-    .map((o: any) => ({ label: toLabel(o?.label), risky: isRisky(toLabel(o?.label), o?.risky === true) }))
+    .map((o: any) => ({ label: toLabel(o?.label), risky: isRisky(toLabel(o?.label), o?.risky === true), ...(clean(o?.sub, 200) && { sub: clean(o.sub, 200) }) }))
     .filter((o: Option) => o.label)
     .slice(0, 4)
   const recommended = Number.isInteger(raw.recommended) && options[raw.recommended] ? raw.recommended : -1
