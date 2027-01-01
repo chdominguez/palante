@@ -30,6 +30,14 @@
 
 Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Palante only finds plain questions near the end of a message. `npm run measure` runs yours on made-up messages and counts how often it tells a question, loose ends and finished work apart.
 
+[`deploy/model.ts`](../deploy/model.ts) asks any server with the OpenAI chat endpoint instead: Ollama, LM Studio or llama.cpp on your own computer, or a provider. Give it the address and the model:
+
+```json
+"extractor": ["node", "/home/sam/palante/deploy/model.ts", "http://127.0.0.1:11434/v1", "qwen2.5:7b", "{prompt}", "{schema}"]
+```
+
+For a server that wants a key, put it in a file that only you can read and start the command with `"env", "MODEL_KEY_FILE=/home/sam/.config/palante/model.key"`. Measure a small model before you trust it: one of 3 billion parameters took questions for finished work. Without a graphics card, a model may need a higher `modelSeconds`, and its server room for 8,000 tokens.
+
 When an agent leaves pictures, films or pages with its question, the command is asked a second time for that card: which of them the answer needs, and in what order. A card with nothing to show costs no second call, and `"screens": false` saves them all. It gets a list of what was found, with the captions, sizes and titles, and picks by number, so it cannot bring any other file. If it fails, fixed rules choose. `npm run measure:screens` counts how often yours is right, how long it takes and what it uses.
 
 ## Other languages
