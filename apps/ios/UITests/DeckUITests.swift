@@ -641,13 +641,18 @@ import XCTest
     func testAFilmFillsItsScreenAndPlaysOnlyThere() {
         open(["-taught", "YES", "-server", "film"])
         seen("story-question")
-        // On a slow machine the card is still coming in, and would not take the swipe.
-        sleep(2)
         func film(_ value: String, line: UInt = #line) {
             let now = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: any("shot-Ad"))
             XCTAssertEqual(XCTWaiter.wait(for: [now], timeout: 10), .completed, value, line: line)
         }
+        sleep(1)
         swipe(-260)
+        // The first swipe has got lost twice on a slow Mac, and why is not known. Look for the line in test.log.
+        sleep(5)
+        if !any("shot-Ad").isHittable {
+            print("the first swipe got lost")
+            swipe(-260)
+        }
         seen("shot-Ad")
         film("Playing")
         XCTAssertGreaterThan(any("shot-Ad").frame.height, app.windows.firstMatch.frame.height * 0.8)
@@ -663,6 +668,7 @@ import XCTest
         swipe(-260)
         seen("shot-Cover")
         sleep(1)
+        XCTAssertFalse(any("new").exists, "the title of a tall photo is up there")
         shot("film-cover")
         any("shot-Cover").tap()
         seen("zoom")
