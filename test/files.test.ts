@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { attach, openNamed } from '../src/files.ts'
+import { attach, openNamed, whole } from '../src/files.ts'
 import { fakeExtract, setup } from './helpers.ts'
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'palante-files-'))), workspace = join(base, 'work'), own = join(base, '.chats', 'one')
@@ -78,6 +78,25 @@ test('a film has a screen like a picture, also as a link, and without its file n
   assert.deepEqual(shots('![Tall](b.mov)\n![Compact](compact.mp4)\n![Both](all.mp4)', 'Compact', 'Tall'), ['Both', 'Compact', 'Tall'])
   assert.deepEqual(shots('Film: [all.mp4](all.mp4)\n\nPublish it?', 'Publish', 'Not yet'), [''])
   assert.deepEqual(shots('Cut from `raw.mp4`, with [the sound](sound.mp3).\n\nPublish it?', 'Publish', 'Not yet'), [])
+})
+
+test('a page carries the pictures of its folder, and nothing else', () => {
+  put(join(workspace, 'mail/img/sun hat.png'), 'hat')
+  put(join(workspace, 'logo.svg'), '<svg/>')
+  put(join(workspace, 'mail/notes.txt'), 'notes')
+  put(join(workspace, 'mail/.private/a.png'), 'hidden')
+  put(join(base, 'outside.png'), 'out')
+  symlinkSync(join(base, 'outside.png'), join(workspace, 'mail/link.png'))
+  const hat = `data:image/png;base64,${Buffer.from('hat').toString('base64')}`, logo = `data:image/svg+xml;base64,${Buffer.from('<svg/>').toString('base64')}`
+  const show = (html: string) => { put(join(workspace, 'mail/letter.html'), html); return whole(html, attach(['See mail/letter.html'], [], folders).files[0]!) }
+  assert.equal(show('<img alt="A hat" src="img/sun%20hat.png?v=2" width=300>'), `<img alt="A hat" src="${hat}" width=300>`)
+  assert.equal(show(`<img src='./img/sun hat.png'><img src=../logo.svg>`), `<img src="${hat}"><img src="${logo}">`)
+  assert.equal(show(`<td style="background:url('../logo.svg') no-repeat">`), `<td style="background:url(${logo}) no-repeat">`)
+  for (const same of ['data:image/gif;base64,R0lGODlhAQABAAAAACw=', 'https://example.com/a.png', '//example.com/a.png', `${base}/outside.png`, '../../outside.png', 'link.png', '.private/a.png', 'notes.txt', 'missing.png', '']) {
+    assert.equal(show(`<img src="${same}">`), `<img src="${same}">`, same)
+  }
+  const big = put(join(workspace, 'mail/big.html'), `<p>${'x'.repeat(3 << 20)}</p>`)
+  assert.equal(attach([`See ${big}`], [], folders).files.length, 1, 'bigger than a text may be')
 })
 
 test('only files that the agent names, inside its folders or by their whole path, and never through a link', () => {
