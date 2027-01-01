@@ -61,17 +61,21 @@ const OUTCOMES: Outcome[] = ['asks', 'waiting', 'unfinished', 'finished']
 
 const tag = (name: string, value?: string) => (value ? `<${name}>\n${value}\n</${name}>\n` : '')
 
-/** The words around the ones that were copied, without the names of files. */
-const around = (words: string, said: string) => [words, ...said.split('\n').filter(line => copied(words, line))].join('\n').replace(/\S*[/\\]\S*/g, ' ')
+/** Without the names of files. */
+const plain = (text: string) => text.replace(/\S*[/\\]\S*/g, ' ')
+/** The words around the ones that were copied. */
+const around = (words: string, said: string) => plain([words, ...said.split('\n').filter(line => copied(words, line))].join('\n'))
 
 /** Only the options that come from what the agent wrote: a push on one that the model made up would order it. */
 function fromWords({ options, recommended }: any, said: string) {
   if (!Array.isArray(options)) return {}
   // The model knows a no in any language, but its word is not enough for one that names an action.
   const stops = (o: any) => saysNo(o.label) || (o.stops === true && !oversteps(o.label, ''))
-  const kept = options.filter((o: any) => typeof o?.label === 'string' && (stops(o) || (copied(o.words, said) && !oversteps(o.label, around(o.words, said)))))
+  // "Nicht mergen" names it too. It stays when the agent named that action, for the whole push and not as a no.
+  const unsure = (o: any) => o.stops === true && !stops(o) && !oversteps(o.label, plain(said))
+  const kept = options.filter((o: any) => typeof o?.label === 'string' && (stops(o) || unsure(o) || (copied(o.words, said) && !oversteps(o.label, around(o.words, said)))))
+  for (const o of kept) [o.risky, o.stops] = [o.risky === true || unsure(o), stops(o)]
   // It quotes the agent about something else, so it takes the whole push.
-  for (const o of kept) o.stops = stops(o)
   for (const o of kept) if (!o.stops && !related(o.label, around(o.words, said))) o.risky = true
   // The agent's words for an option explain it, when each has its own.
   const words = kept.map((o: any) => (typeof o.words === 'string' && !o.stops && !ASKS.test(o.words) && o.words.length > o.label.length + 12 && o.words.length <= 200 ? o.words.trim() : ''))

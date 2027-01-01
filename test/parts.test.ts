@@ -98,4 +98,8 @@ test('a question, a number and a no are read in any language', async () => {
   const options = async (...list: [label: string, stops: boolean][]) => (await says({ outcome: 'asks', question: 'Go on?', options: list.map(([label, stops]) => ({ label, stops, words: '', risky: false })) })({ message: 'Ready.' })).decision!.options
   assert.deepEqual(await options(['Erst mal abwarten', true], ['いいえ', true], ['Attendre', true], ['Zusammenführen', false]), ['Erst mal abwarten', 'いいえ', 'Attendre'].map(label => ({ label, risky: false, stops: true })))
   assert.deepEqual(await options(['Delete the branch', true], ['Publish it', true]), [], 'a model that takes an action for a no')
+  for (const [message, yes, no] of [['Soll ich mergen?', 'Mergen', 'Nicht mergen'], ['Je fusionne ?', 'Fusionner', 'Ne pas fusionner'], ['Publico agora?', 'Publicar', 'Não publicar']] as const) {
+    const said = says({ outcome: 'asks', question: message, options: [{ label: yes, words: message, stops: false, risky: true }, { label: no, words: '', stops: true, risky: false }, { label: 'Delete it', words: '', stops: true, risky: false }] })
+    assert.deepEqual((await said({ message })).decision!.options.map(o => [o.label, o.risky, o.stops]), [[yes, true, undefined], [no, true, undefined]], message)
+  }
 })
