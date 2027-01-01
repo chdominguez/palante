@@ -236,8 +236,8 @@ final class Cage: NSObject, WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) { done() }
     private func done() { loaded?.resume(); loaded = nil }
 
-    /// A picture of a page, or only of the part that one of its titles heads, as wide as fills the screen best.
-    static func draw(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize) async throws -> UIImage {
+    /// A picture of a page, or only of the part that one of its titles heads, as wide as fills the screen best. Of a page too long to be read that way, only its start, at its size.
+    static func draw(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize) async throws -> (image: UIImage, more: Bool) {
         let cage = Cage(), view = cage.show(html, look, in: CGRect(x: 0, y: 0, width: room.width, height: room.height))
         // The view does not hold it, and without it the page could go elsewhere.
         defer { withExtendedLifetime(cage) {} }
@@ -246,21 +246,27 @@ final class Cage: NSObject, WKNavigationDelegate {
         try await Task.sleep(for: .milliseconds(350))
         // It runs apart from the scripts of the page.
         _ = try await view.callAsyncJavaScript(Self.alone, arguments: ["part": part ?? "", "all": all], in: nil, contentWorld: .defaultClient)
-        var best = (fit: 0.0, width: room.width, box: CGRect.zero)
+        var best = (fit: 0.0, width: room.width, box: CGRect.zero), first: CGRect?
         for width in [room.width, room.width * 1.5, room.width * 2.2] {
             view.frame.size.width = width
             try await Task.sleep(for: .milliseconds(80))
             guard let box = try await measure(view) else { continue }
+            first = first ?? box
             let fit = min(room.width / box.width, room.height / box.height)
             // A little bigger is not worth smaller words.
             if fit > best.fit * 1.05 { best = (fit, width, box) }
         }
+        // Words at less than half their size are not for reading.
+        let long = part == nil && best.fit < 0.5
+        if long, let first { best = (0, max(room.width, first.maxX), first) }
         view.frame.size = CGSize(width: best.width, height: min(6000, max(room.height, best.box.maxY + 24)))
         try await Task.sleep(for: .milliseconds(80))
         guard let box = try await measure(view) else { throw Trouble.failed }
         let config = WKSnapshotConfiguration()
         config.rect = box.insetBy(dx: -10, dy: -10).intersection(view.bounds)
-        return try await view.takeSnapshot(configuration: config)
+        let high = config.rect.width * room.height / room.width, more = long && config.rect.height > high
+        if more { config.rect.size.height = high }
+        return (try await view.takeSnapshot(configuration: config), more)
     }
     private static func measure(_ view: WKWebView) async throws -> CGRect? {
         guard let box = try await view.callAsyncJavaScript(Self.box, arguments: [:], in: nil, contentWorld: .defaultClient) as? [Double], box.count == 4, box[2] > 1, box[3] > 1 else { return nil }
@@ -323,7 +329,11 @@ final class Cage: NSObject, WKNavigationDelegate {
 
 /// The pictures of the cards, ready to be opened as files too. Each one is made once.
 @Observable final class Pictures {
-    struct Picture { let image: UIImage, url: URL, behind: UIImage? }
+    struct Picture {
+        let image: UIImage, url: URL, behind: UIImage?
+        /// It is only the start of a page, which is what opens.
+        var more = false
+    }
     private let reading: (String, Attachment) async throws -> URL
     @ObservationIgnored private var made: [String: Task<Picture, Error>] = [:]
     @ObservationIgnored private var coming: [String: Task<URL, Error>] = [:]
@@ -347,7 +357,8 @@ final class Cage: NSObject, WKNavigationDelegate {
                 let image = try await Self.small(url, side: max(room.width, room.height) * 1.5 * look.displayScale)
                 return Picture(image: image, url: url, behind: await Self.blurred(image, filling: back))
             }
-            let image = try await Cage.draw(String(decoding: Data(contentsOf: url), as: UTF8.self), part: shot.mark, of: card.story.filter { $0.file == shot.file }.compactMap(\.mark), look: look, room: room)
+            let (image, more) = try await Cage.draw(String(decoding: Data(contentsOf: url), as: UTF8.self), part: shot.mark, of: card.story.filter { $0.file == shot.file }.compactMap(\.mark), look: look, room: room)
+            if more { return Picture(image: image, url: url, behind: await Self.blurred(image, filling: back), more: true) }
             let name = (shot.mark ?? file.name).replacing("/", with: "-")
             let picture = url.deletingLastPathComponent().appending(path: "\(name)-\(look.colorScheme == .dark ? "dark" : "light").png")
             try image.pngData()?.write(to: picture)
