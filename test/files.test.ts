@@ -154,6 +154,15 @@ test('only files that the agent names, inside its folders or by their whole path
   assert.deepEqual(names('```\nsrc/app.ts\n```'), [])
 })
 
+test('a name in any script, also where no space parts it from the words', () => {
+  for (const path of ['Hügel.png', 'план/схема.png', '画面/図.png']) put(join(workspace, path))
+  assert.deepEqual(names('Es ist in Hügel.png jetzt.'), ['Hügel.png'])
+  assert.deepEqual(names(`Готово: план/схема.png и ${join(workspace, 'Hügel.png')}.`), ['схема.png', 'Hügel.png'])
+  assert.deepEqual(names('保存しました：画面/図.pngです。'), ['図.png'])
+  assert.deepEqual(names('新しいものは画面/図.pngです。'), ['図.png'])
+  assert.deepEqual(names('https://example.com/план/схема.png'), [])
+})
+
 test('never a secret', () => {
   for (const path of ['.env', '.env.local', 'prod.env.json', '.git/info.txt', '.ssh/notes.txt', 'id_rsa.txt', 'aws-credentials.json', 'secrets/list.txt', 'api_key.txt', 'auth-token.json', 'a.pem', 'terraform.tfstate.json']) {
     put(join(workspace, path))
