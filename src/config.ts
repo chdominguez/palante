@@ -115,7 +115,7 @@ const SETTINGS: Record<string, Check> = {
   'limits.changedFiles': between(0, 1000, true), 'limits.changedLines': between(0, 100_000, true), 'limits.done': between(0, 200, true),
   lookSeconds: between(1, 3600), quietSeconds: between(0, 600), timeZone: [v => { try { return !!Intl.DateTimeFormat('en', { timeZone: v }) } catch { return false } }, 'has to be a time zone, like Europe/Paris'],
   feed: group, 'feed.command': [v => v === false || words(1)[0](v), 'has to be a list of texts, or false'],
-  'feed.everySeconds': between(0), 'feed.wordsMinutes': between(0), 'feed.days': between(0), 'feed.changed': [v => typeof v === 'boolean', 'has to be true or false'], 'feed.perFolder': between(0, 1000, true),
+  'feed.everySeconds': between(0), 'feed.wordsMinutes': between(0), 'feed.days': between(0), 'feed.changed': [v => typeof v === 'boolean', 'has to be true or false'], 'feed.perFolder': between(0, 1000, true), 'feed.ageHours': between(1), 'feed.seen': between(0, 1000, true),
   transcriber: address, projects: folder, stateDir: folder, push: group,
   work: group, 'work.command': words(1), 'work.machines': group, 'work.here': text,
 }

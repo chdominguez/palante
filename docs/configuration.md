@@ -68,7 +68,7 @@ A word with a star counts with any ending. `risky` counts anywhere in an option,
 The feed of the app has what your agents make while they work, also when they ask nothing. All of these are optional:
 
 ```json
-"feed": { "everySeconds": 60, "wordsMinutes": 15, "days": 3, "changed": true, "perFolder": 6 }
+"feed": { "everySeconds": 60, "wordsMinutes": 15, "days": 3, "changed": true, "perFolder": 6, "ageHours": 12, "seen": 60 }
 ```
 
 | Key | Meaning |
@@ -79,6 +79,8 @@ The feed of the app has what your agents make while they work, also when they as
 | `feed.days` | What is older leaves the feed. |
 | `feed.changed` | Also offers pictures, films, pages and documents that changed in the workspace and that the agent does not name. Git says which, so what it ignores stays out, and so does a workspace that several agents share. |
 | `feed.perFolder` | How many files of one folder are offered at a time, the newest: more of them are often the frames of a film. |
+| `feed.ageHours` | How fast a screen goes down with its age. Less puts what is new before what matters more. |
+| `feed.seen` | How many of those already seen stay at the end, to go back to them. |
 
 The command gets what the agent said, its task, the titles of its last screens and a list of the files, and picks them by number. It never sees the files themselves.
 
