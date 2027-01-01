@@ -5,6 +5,39 @@ import Foundation
 nonisolated struct Option: Codable, Equatable, Sendable { var label: String; var risky = false; var sub: String? }
 nonisolated struct Exchange: Codable, Equatable, Sendable { var q: String; var a: String? }
 
+/// A file that the agent named.
+nonisolated struct Attachment: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    /// image, pdf, video, audio, html, markdown or text. As words, so that a new one does not break an old app.
+    var kind: String
+    /// As the agent wrote it.
+    var at = ""
+
+    static let scheme = "palante-file"
+    /// How its name in a message leads to it.
+    var link: URL { URL(string: "\(Self.scheme):\(id)")! }
+    var icon: String {
+        switch kind {
+        case "image": "photo"
+        case "video": "film"
+        case "audio": "waveform"
+        case "html": "macwindow"
+        case "pdf", "markdown": "doc.richtext"
+        default: "doc.text"
+        }
+    }
+}
+/// A screen of its own for an option, or for a picture about all of them.
+nonisolated struct Shot: Codable, Equatable, Sendable {
+    var file: String
+    var label = ""
+    var sub: String?
+    var star: Bool?
+    /// The title of its part, on a page that draws several.
+    var mark: String?
+}
+
 /// One of several questions that are answered together.
 nonisolated struct Ask: Codable, Equatable, Sendable {
     var question: String
@@ -61,12 +94,16 @@ nonisolated struct Card: Codable, Equatable, Identifiable, Sendable {
     var steps: [Ask]?
     /// What the agent left undone, when it asked nothing. Not in older servers.
     var left: [String]?
+    // Not in the servers from before files.
+    var files: [Attachment]?
+    var shots: [Shot]?
 
     /// How many workspaces are finished, on their card, and how many more could not be closed.
     var finished: Int?
     var kept: Int?
 
     var unfinished: [String] { left ?? [] }
+    var story: [Shot] { shots ?? [] }
     var place: String { [repo, branch].filter { !$0.isEmpty }.joined(separator: "/") }
     var age: Duration { .seconds(max(60, Date.now.timeIntervalSince1970 - since / 1000)) }
     /// Changes when there is something new to read in the detail.

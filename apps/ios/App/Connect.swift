@@ -43,7 +43,7 @@ struct WelcomeView: View {
             let before = ready
             push = min(max(0, by.width), width - Reach.knob)
             if ready != before { ready ? Haptics.ready(risky: false) : Haptics.unready() }
-        case .ended(let cancelled):
+        case .ended(let cancelled, _):
             let done = ready && !cancelled
             withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { push = 0 }
             if done { go() }

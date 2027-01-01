@@ -89,6 +89,7 @@ struct TroubleView: View {
 struct DetailView: View {
     let title: String
     var thread: [Exchange] = []
+    var files: [Attachment] = []
     var teaching = false
     let read: () async throws -> Detail
     @State private var detail: Detail?
@@ -101,8 +102,9 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text(title).font(.title2).fontWeight(.semibold).foregroundStyle(.text).padding(.trailing, 56).padding(.horizontal, 20).accessibilityAddTraits(.isHeader)
                 ForEach(Array(thread.enumerated()), id: \.offset) { Reply(said: $1).padding(.horizontal, 16) }
+                if !files.isEmpty { FileChips(files: files).padding(.horizontal, 20) }
                 if let detail {
-                    Prose(detail.text).padding(.horizontal, 20)
+                    Prose(detail.text, files: files).padding(.horizontal, 20)
                     if let pull = detail.pull { PullView(pull: pull, all: true) }
                 } else if lost {
                     Label("Offline", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.caution).padding(.horizontal, 20)
@@ -189,7 +191,7 @@ struct ComposerView: View {
             let before = ready
             push = min(max(0, by.width), width - Reach.knob)
             if ready != before { ready ? Haptics.ready(risky: false) : Haptics.unready() }
-        case .ended(let cancelled):
+        case .ended(let cancelled, _):
             let go = ready && !cancelled
             withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { push = 0 }
             if go { Task { await model.submit() } } else if !cancelled { model.missed?() }

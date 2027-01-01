@@ -53,6 +53,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private(set) var ready = false
     private(set) var holding = false
     var offset = CGSize.zero
+    /// How far the finger has moved the screens of a card that has several.
+    private(set) var drag: CGFloat = 0
+    /// Which of them each card is on.
+    private var pages: [String: Int] = [:]
+    /// With the largest text a card is one long page.
+    var large = false
+    @ObservationIgnored private(set) lazy var pictures = Pictures { [service] card, file in try await service.file(file, of: card) }
     var fade = 1.0
     /// The offset the card on screen was last drawn with. Nothing without a view.
     @ObservationIgnored var drawn: CGSize?
@@ -437,6 +444,27 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         withAnimation(calm ? nil : .snappy) { toast = nil }
     }
 
+    // Screens of a card
+
+    /// The one with the lanes. 0 when there is no other.
+    func last(_ card: Card) -> Int { large || card.story.isEmpty ? 0 : card.story.count + 1 }
+    func page(_ card: Card) -> Int { min(pages[card.id] ?? 0, last(card)) }
+    /// Past the last one the card itself goes, and before the first one the card before comes back.
+    func canTurn(_ by: Int) -> Bool {
+        // Between several questions it is the question that turns.
+        guard let card = shown, by > 0 || page(card) < last(card) || (half(card)?.at ?? 0) == 0 else { return false }
+        return by != 0 && (0...last(card)).contains(page(card) + by)
+    }
+    func turn(by: Int) {
+        guard let card = shown, !busy, canTurn(by) else { return }
+        if pages.count > 50, let deck { pages = pages.filter { id, _ in (deck.cards + deck.later).contains { $0.id == id } } }
+        withAnimation(calm ? nil : .spring(response: 0.32, dampingFraction: 0.9)) {
+            pages[card.id] = page(card) + by
+            drag = 0
+        }
+        AccessibilityNotification.ScreenChanged().post()
+    }
+
     // The finger
 
     /// The first points decide: along a lane, or the whole card.
@@ -453,7 +481,12 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     func moved(_ by: CGSize, width: CGFloat) {
         guard holding else { return }
-        if vertical {
+        if vertical, canTurn(by.height < 0 ? 1 : -1) {
+            drag = by.height
+            offset = .zero
+            ready = false
+        } else if vertical {
+            drag = 0
             // With nothing to go back to, the card resists.
             let give = by.height > 0 && !hasBefore ? by.height * 0.25 : by.height
             offset = CGSize(width: 0, height: give)
@@ -474,8 +507,15 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         now ? Haptics.ready(risky: risky) : Haptics.unready()
     }
 
-    func ended(cancelled: Bool) {
+    func ended(cancelled: Bool, speed: CGFloat = 0) {
         guard holding else { return }
+        if drag != 0 {
+            holding = false
+            let by = drag < 0 ? 1 : -1
+            // A flick is enough, unless it goes back.
+            if !cancelled, abs(speed) > 250 ? (speed < 0) == (drag < 0) : abs(drag) > Reach.away { turn(by: by) }
+            return withAnimation(calm ? nil : .spring(response: 0.32, dampingFraction: 0.9)) { drag = 0 }
+        }
         let (go, lane, push, height) = (ready && !cancelled, lane, push, offset.height)
         holding = false
         ready = false

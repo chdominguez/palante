@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import WebKit
 @testable import Deck
 
 @Suite struct DeckModelTests {
@@ -448,5 +450,87 @@ import Testing
         #expect(Alerts.fresh([card, SampleDeck.colour], seen: seen).map(\.id) == ["colour"])
         card.thread.append(Exchange(q: "why?", a: "because"))
         #expect(Alerts.fresh([card], seen: seen).count == 1)
+    }
+}
+
+/// Cards that go by like a feed, and the files of a card.
+@Suite struct StoryTests {
+    private func swipe(_ model: DeckModel, _ y: CGFloat, speed: CGFloat = 0) {
+        model.began(vertical: true, lane: nil)
+        model.moved(CGSize(width: 0, height: y), width: 0)
+        model.ended(cancelled: false, speed: speed)
+    }
+
+    @Test func aCardWithPicturesTurnsItsScreensBeforeItGoes() async {
+        let service = SampleDeck([.story, SampleDeck.colour]), model = DeckModel(service)
+        model.calm = true
+        await model.refresh()
+        #expect(model.last(.story) == 4 && model.page(.story) == 0)
+        swipe(model, -40)
+        #expect(model.page(.story) == 0 && model.drag == 0, "too short")
+        swipe(model, -40, speed: -900)
+        #expect(model.page(.story) == 1, "a flick")
+        swipe(model, -200, speed: 900)
+        #expect(model.page(.story) == 1, "it went back")
+        for _ in 0..<3 { swipe(model, -200) }
+        #expect(model.page(.story) == 4 && model.shown?.id == "story" && service.log.isEmpty)
+        swipe(model, 200)
+        #expect(model.page(.story) == 3)
+        swipe(model, -200)
+        swipe(model, -200)
+        try? await Task.sleep(for: .milliseconds(600))
+        #expect(model.shown?.id == "colour", "after the lanes comes the next card")
+        await model.back()
+        #expect(model.shown?.id == "story" && model.page(.story) == 4, "and it comes back where it was")
+        await model.push(.option(2))
+        #expect(service.log.last == "story = Bottom sheet")
+    }
+
+    @Test func withTheLargestTextOrNoPicturesThereIsOnlyOneScreen() async {
+        let model = DeckModel(SampleDeck([.story]))
+        await model.refresh()
+        model.large = true
+        #expect(model.last(.story) == 0 && !model.canTurn(1))
+        let plain = DeckModel(SampleDeck())
+        await plain.refresh()
+        #expect(plain.last(SampleDeck.colour) == 0 && !plain.canTurn(1))
+    }
+
+    @Test func eachOptionGetsAPictureOfItsPart() async throws {
+        let model = DeckModel(SampleDeck([.story]))
+        var look = EnvironmentValues()
+        look.displayScale = 3
+        var seen: Set<Data> = []
+        for shot in Card.story.story {
+            let image = try await model.pictures.picture(shot, of: .story, look: look, room: CGSize(width: 360, height: 560)).image
+            // A phone of 240 by 480 and its margin, and not the titles nor the other two.
+            #expect(abs(image.size.width - 262) < 4 && abs(image.size.height - 502) < 4, "\(shot.label): \(image.size)")
+            seen.insert(image.pngData() ?? Data())
+        }
+        #expect(seen.count == 3)
+    }
+
+    @Test func aPictureKeepsAllTheWordsUnderIt() async throws {
+        func part(_ name: String) -> String {
+            "<section><h2>" + name + "</h2><div style='width:240px;height:200px;background:#246'></div><p style='margin:0;width:240px;line-height:20px'><b>Risk</b> one<br>two<br>three</p></section>"
+        }
+        let html = "<!doctype html>" + part("A") + part("B")
+        let image = try await Cage.draw(html, part: "A", of: ["A", "B"], look: EnvironmentValues(), room: CGSize(width: 360, height: 560))
+        #expect(abs(image.size.width - 260) < 4 && abs(image.size.height - 280) < 4, "\(image.size)")
+    }
+
+    @Test func aPageOfAnAgentHasNoStoreNoNetworkAndNoWayOut() async throws {
+        // It tries all three, and writes in its title how it went.
+        let cage = Cage(), view = cage.show(SampleDeck.texts["page"]!, EnvironmentValues(), in: CGRect(x: 0, y: 0, width: 300, height: 600))
+        for _ in 0..<50 where view.title?.contains("offline") != true { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(1))
+        #expect(view.title == "caged offline" && view.url?.absoluteString == "about:blank")
+        withExtendedLifetime(cage) {}
+    }
+
+    @Test func theFilesOfACardAreLinksWhereTheyAreNamed() {
+        let files = Card.story.files!
+        #expect(Block.inline("See `Filter.swift:12` and [the plan](plan.md)", files).runs.compactMap(\.link) == [files[1].link, files[2].link])
+        #expect(Block.inline("See [the plan](other.md)", files).runs.compactMap(\.link).isEmpty)
     }
 }

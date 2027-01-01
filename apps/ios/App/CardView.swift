@@ -49,6 +49,8 @@ extension View {
 struct Swipes: View {
     let model: DeckModel
     var body: some View {
+        if model.canTurn(1) { Button("Next") { model.turn(by: 1) } }
+        if model.canTurn(-1) { Button("Previous") { model.turn(by: -1) } }
         if model.shown != nil { Button("Not now") { Task { await model.later() } } }
         if model.canGoBack { Button("Back") { Task { await model.back() } } }
     }
@@ -68,13 +70,12 @@ struct CardView: View {
 
     var body: some View {
         // The lanes have to be on screen, so the text around them gives way first.
-        ViewThatFits(in: .vertical) {
-            layout(.roomy)
-            layout(.tight)
-            layout(.bare)
-            if half != nil { long } else { tall }
+        Group {
+            if model.last(card) > 0 { Story(card: card, model: model, top: top, head: head) { fitting }.matchedTransitionSource(id: card.id, in: zoom) } else { fitting }
         }
         .background(.ink)
+        .opens(card.files ?? []) { [model, card] in try await model.service.file($0, of: card.id) }
+        .onChange(of: size.isAccessibilitySize, initial: true) { model.large = size.isAccessibilitySize }
         .task(id: card.detailKey) {
             detail = model.known(card)
             while detail == nil, !Task.isCancelled {
@@ -83,6 +84,15 @@ struct CardView: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private var fitting: some View {
+        ViewThatFits(in: .vertical) {
+            layout(.roomy)
+            layout(.tight)
+            layout(.bare)
+            if half != nil { long } else { tall }
+        }
     }
 
     private enum Room { case roomy, tight, bare }
@@ -145,7 +155,7 @@ struct CardView: View {
                 Group {
                     // Few enough workspaces have all of them in the lanes already.
                     if let detail, card.finished ?? 4 > 3 {
-                        if let pull = detail.pull { PullView(pull: pull) } else { Prose(detail.text).padding(.horizontal, 20) }
+                        if let pull = detail.pull { PullView(pull: pull) } else { Prose(detail.text, files: card.files ?? []).padding(.horizontal, 20) }
                     }
                 }
                 .padding(.top, head)
@@ -157,7 +167,7 @@ struct CardView: View {
             .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 56) } }
             .contentShape(.rect)
             .onTapGesture { model.openDetails() }
-            .matchedTransitionSource(id: card.id, in: zoom)
+            .modifier(Source(id: model.last(card) > 0 ? nil : card.id, zoom: zoom))
             .spot(.media(card: card.id), in: spots)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Details")
@@ -192,9 +202,14 @@ struct CardView: View {
             } else if room != .bare, card.unfinished.isEmpty, !card.why.isEmpty {
                 Text(card.why).font(.body).foregroundStyle(.muted).padding(.top, 6)
             }
+            if half == nil, room != .bare, model.last(card) == 0, let files = card.files, !files.isEmpty { FileChips(files: files, most: room == .roomy ? 2 : 1) { model.openDetails() }.padding(.top, 12) }
             if !card.error.isEmpty {
                 Label(card.error == "changed" ? "The agent said more" : "Not sent", systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).strong().foregroundStyle(.caution).padding(.top, 8)
+            }
+            if size.isAccessibilitySize {
+                // One after another: here the text scrolls.
+                ForEach(Array(card.story.enumerated()), id: \.offset) { ShotPage(card: card, shot: $1, model: model, head: 0, near: true).frame(height: max(480, spots.size.height * 0.8)).padding(.horizontal, -20).padding(.top, 14) }
             }
             if let half {
                 steps(half, room, scrolls: scrolls)
@@ -273,7 +288,7 @@ struct CardView: View {
             question(half.ask.question, room)
             VStack(spacing: room == .bare ? 6 : 8) {
                 ForEach(Array(half.ask.options.enumerated()), id: \.offset) { i, option in
-                    CardLane(id: .option(i), card: place, label: option.label, risky: option.risky, tick: half.ask.several, chosen: half.choice.options.contains(i), lines: nil, canAsk: false, model: model, spots: spots, top: top)
+                    CardLane(id: .option(i), card: place, label: option.label, sub: option.sub, risky: option.risky, tick: half.ask.several, chosen: half.choice.options.contains(i), lines: nil, canAsk: false, model: model, spots: spots, top: top)
                 }
                 if !half.ask.fixed { CardLane(id: .other, card: place, label: "", typed: !half.choice.text.isEmpty, canAsk: false, model: model, spots: spots, top: top) }
             }
@@ -292,6 +307,13 @@ struct CardView: View {
             }
         }
     }
+}
+
+/// Where the details grow from, when it is not the whole card.
+private struct Source: ViewModifier {
+    let id: String?
+    let zoom: Namespace.ID
+    func body(content: Content) -> some View { if let id { content.matchedTransitionSource(id: id, in: zoom) } else { content } }
 }
 
 /// The workspaces that would lose something, with the reason one tap away.
