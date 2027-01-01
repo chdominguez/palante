@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { clean, type Card } from './cards.ts'
+import { git as gitIn, mainsOf } from './git.ts'
 import { Conflict } from './launch.ts'
 import { toAct, type Act, type By } from './record.ts'
 import { run } from './run.ts'
@@ -28,7 +29,7 @@ const SAY = {
 }
 
 const merged = new Map<string, { at: number; yes: boolean }>()
-/** Whether GitHub merged exactly this commit. A squash leaves no other trace of it. */
+/** Whether GitHub merged exactly this commit. When the main branch has changed the same lines since, a squash leaves no other trace of it. */
 async function wasMerged(path: string, branch: string, head: string) {
   const known = merged.get(head)
   if (known && (known.yes || Date.now() - known.at < 300_000)) return known.yes
@@ -60,7 +61,7 @@ async function onlyHere(path: string, git: (...args: string[]) => Promise<string
 
 /** What git knows about a workspace. It only reads, and what it cannot find out counts against closing. */
 export const inspect: Inspect = async (path, branch) => {
-  const git = async (...args: string[]) => (await run(['git', '--no-optional-locks', '-C', path, ...args])).trim()
+  const git = (...args: string[]) => gitIn(path, ...args)
   // Git would answer for the folder this runs in.
   if (!path) return { kept: 'unknown', count: 0 }
   try {
@@ -71,21 +72,21 @@ export const inspect: Inspect = async (path, branch) => {
     const hidden = (await Promise.all(unseen)).filter(Boolean).length
     if (hidden) return { kept: 'dirty', count: hidden }
     const head = await git('rev-parse', 'HEAD')
-    let base = ''
-    for (const name of ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']) {
-      base ||= await git('rev-parse', '--verify', '--quiet', `${name}^{commit}`).catch(() => '')
-    }
-    if (!base) return { kept: 'unknown', count: 0 }
-    if (await git('merge-base', '--is-ancestor', head, base).then(() => true, () => false)) {
+    const mains = await mainsOf(path)
+    if (!mains.length) return { kept: 'unknown', count: 0 }
+    for (const main of mains) {
+      const inside = await git('merge-base', '--is-ancestor', head, main).then(() => true, () => false)
+      // Merging it would change nothing: a squash brought all of it, on any server.
+      if (!inside && await git('merge-tree', '--write-tree', main, head).catch(() => '') !== await git('rev-parse', `${main}^{tree}`)) continue
       const count = await onlyHere(path, git)
-      return count ? { kept: 'ignored', count } : { gone: (await git('rev-list', '--first-parent', base)).split('\n').includes(head) ? 'unchanged' : 'merged' }
+      return count ? { kept: 'ignored', count } : { gone: inside && (await git('rev-list', '--first-parent', main)).split('\n').includes(head) ? 'unchanged' : 'merged' }
     }
     if (await wasMerged(path, branch, head)) {
       const count = await onlyHere(path, git)
       return count ? { kept: 'ignored', count } : { gone: 'merged' }
     }
     const unpushed = Number(await git('rev-list', '--count', 'HEAD', '--not', '--remotes'))
-    return unpushed ? { kept: 'unpushed', count: unpushed } : { kept: 'unmerged', count: Number(await git('rev-list', '--count', `${base}..HEAD`)) }
+    return unpushed ? { kept: 'unpushed', count: unpushed } : { kept: 'unmerged', count: Number(await git('rev-list', '--count', 'HEAD', '--not', ...mains)) }
   } catch { return { kept: 'unknown', count: 0 } }
 }
 

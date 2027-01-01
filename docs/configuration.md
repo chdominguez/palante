@@ -12,7 +12,7 @@
 | `undoSeconds`, `laterMinutes` | How long an answer can be undone, and how long "not now" lasts. |
 | `orca.exclude` | Workspace names or session ids to leave out. |
 | `orca.maxAgeDays` | Chats quiet for longer are left out. |
-| `orca.agent` | Which agent starts until you choose another: an id from `orca agent installed`. `claude` by default. |
+| `orca.agent` | Which agent starts until you choose another: an id from `orca agent installed`. The first of that list by default. |
 | `projects` | Folder where new projects go, like `~/Projects`. Without it, only repos that are already in Orca can be chosen. |
 | `t3.url` | Address of the server of [T3 Code](t3-code.md). |
 | `extractor` | Command that finds the decision, or what is left undone, in a message. |

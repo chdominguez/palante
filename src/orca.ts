@@ -28,11 +28,11 @@ export const nameOf = (task: string) =>
 
 export class Orca implements Source {
   #command: string[]
-  #agent: string
+  #agent?: string
   /** Set only when it is paired: without it, the questions on screen are answered in Orca. */
   answer?: Source['answer']
   #pairing?: Pairing
-  constructor(command: string[], agent = 'claude', pairing?: Pairing) {
+  constructor(command: string[], agent?: string, pairing?: Pairing) {
     this.#command = command
     this.#agent = agent
     this.#pairing = pairing
@@ -103,7 +103,7 @@ export class Orca implements Source {
   }
   async addRepo(path: string) { return (await this.#call(['repo', 'add', '--path', path])).repo.id as string }
 
-  /** The one of the config goes first. */
+  /** The one of the config goes first, or else the one that Orca puts first. */
   async programs() {
     const { agents } = await this.#call(['agent', 'installed'])
     return agents.map((a: any) => ({ id: a.id as string, name: a.name as string })).sort((a: any, b: any) => Number(b.id === this.#agent) - Number(a.id === this.#agent))
@@ -128,6 +128,8 @@ export class Orca implements Source {
   }
 
   async create(repo: string, task: string, { program = this.#agent, model, effort, resume }: Start = {}) {
+    program ??= (await this.programs())[0]?.id
+    if (!program) throw new Error('Orca finds no program to run an agent')
     let launch: any
     try {
       const { launch: result } = await this.#call([

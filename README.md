@@ -56,7 +56,7 @@ On the computer where your agents run, you need:
 - Node 24 or later
 - [Orca](https://github.com/stablyai/orca) or [T3 Code](https://github.com/pingdotgg/t3code), open
 - [Tailscale](https://tailscale.com/download), on this computer and on your phone, with [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) on. For a deck on your own domain, see [Sign-in](docs/configuration.md#sign-in)
-- Optional: [Claude Code](https://claude.com/claude-code), which finds the question inside a long report, and the [GitHub CLI](https://cli.github.com), which brings the pull requests
+- Optional: [Claude Code](https://claude.com/claude-code), which finds the question inside a long report, and the [GitHub CLI](https://cli.github.com), which brings the pull requests with their checks. From GitLab, Gitea or Bitbucket Server the cards have the changes, which come from git
 
 **With Orca**, in one of its terminals:
 
