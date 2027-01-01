@@ -38,4 +38,15 @@ jobs:
       - uses: actions/setup-node@v6
         with: { node-version: 24 }
       - run: npm test
-      - run: node src/cli.ts service | plutil -lint -
+      # As in docs/configuration.md: the service manager starts it, and starts it again.
+      - run: |
+          up() { curl -sf --retry 20 --retry-delay 1 --retry-all-errors http://localhost:4180/api/deck > /dev/null; }
+          mkdir -p ~/.config/palante ~/Library/LaunchAgents
+          echo '{ "origin": "http://localhost:4180" }' > ~/.config/palante/config.json
+          node src/cli.ts service > ~/Library/LaunchAgents/palante.plist
+          plutil -lint ~/Library/LaunchAgents/palante.plist
+          launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/palante.plist
+          up
+          launchctl kickstart -k gui/$(id -u)/palante
+          sleep 1
+          up
