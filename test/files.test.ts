@@ -161,6 +161,11 @@ test('a name in any script, also where no space parts it from the words', () => 
   assert.deepEqual(names('保存しました：画面/図.pngです。'), ['図.png'])
   assert.deepEqual(names('新しいものは画面/図.pngです。'), ['図.png'])
   assert.deepEqual(names('https://example.com/план/схема.png'), [])
+  for (const path of ['map.png', 'out/b.png', '図.png']) put(join(workspace, path))
+  for (const [said, name] of [
+    ['Orcaの画面はmap.pngです。', 'map.png'], ['PNGはout/b.pngです。', 'b.png'], ['2つ目はmap.pngです。', 'map.png'], ['更新了API文档和map.png文件', 'map.png'], ['결과는map.png', 'map.png'],
+    [`Macの場所は${join(workspace, 'map.png')}です。`, 'map.png'], ['Orcaの図.pngです。', '図.png'], ['انظر إلى الصورة وmap.png', 'map.png'],
+  ] as const) assert.deepEqual(names(said), [name], said)
 })
 
 test('never a secret', () => {
