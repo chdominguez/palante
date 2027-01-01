@@ -127,7 +127,7 @@ async function setup(source: Host = 'orca') {
   }
   await start()
   await publish(loadConfig(undefined, false))
-  if (source === 'orca' && await panel()) return console.log('\nIn Orca, press "Connect a phone"')
+  if (source === 'orca' && await panel(settings().orca!.command)) return console.log('\nIn Orca, press "Connect a phone"')
   console.log('Scan this with the app\n')
   pair(false)
 }

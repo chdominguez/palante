@@ -1,3 +1,4 @@
+import { git, mainsOf, remotesOf } from './git.ts'
 import { run } from './run.ts'
 
 export interface Line { kind: 'hunk' | 'add' | 'del' | 'same'; n: number; text: string }
@@ -53,8 +54,31 @@ export function toChecks(rollup: any[]): Check[] {
   }).sort((a, b) => order[a.state] - order[b.state])
 }
 
-/** Reads a pull request with the GitHub CLI, from inside the repository. */
-export async function readPull(path: string, number: number): Promise<Pull> {
+/** Reads a pull request with the GitHub CLI, from inside the repository. Without it, or on another server, git knows less but enough. */
+export const readPull = (path: string, number: number): Promise<Pull> => fromGitHub(path, number).catch(error => fromGit(path, number).catch(() => { throw error }))
+
+/** Where GitLab, Gitea and Bitbucket Server keep the last commit of each request. */
+const HEADS = ['refs/merge-requests/*/head', 'refs/pull/*/head', 'refs/pull-requests/*/from']
+/** The changes of a request whose commit is here, as the one of a workspace is. No checks and no page: git does not know them. */
+async function fromGit(path: string, number: number): Promise<Pull> {
+  for (const remote of await remotesOf(path)) {
+    const head = (await git(path, 'ls-remote', remote, ...HEADS.map(h => h.replace('*', String(number)))).catch(() => '')).split(/\s/)[0]
+    if (!head || !await git(path, 'cat-file', '-e', `${head}^{commit}`).then(() => true, () => false)) continue
+    const [main] = await mainsOf(path)
+    if (!main) break
+    const diff = (...as: string[]) => git(path, 'diff', ...as, `${main}...${head}`)
+    const [title, patch, counts] = await Promise.all([
+      git(path, 'log', '-1', '--format=%s', head), diff('--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/'), diff('--numstat'),
+    ])
+    // It is in the main branch already, and git does not say where it came from.
+    if (!counts) break
+    const files = counts.split('\n').filter(Boolean).map(line => line.split('\t')), sum = (at: number) => files.reduce((n, f) => n + (Number(f[at]) || 0), 0)
+    return { number, title, url: '', files: files.length, add: sum(0), del: sum(1), checks: [], diff: parseDiff(patch) }
+  }
+  throw new Error('no such request')
+}
+
+async function fromGitHub(path: string, number: number): Promise<Pull> {
   const [view, patch] = await Promise.all([
     run(['gh', 'pr', 'view', String(number), '--json', 'number,title,url,additions,deletions,changedFiles,statusCheckRollup'], { cwd: path }),
     // GitHub refuses very large diffs. The rest is still worth showing.

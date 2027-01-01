@@ -19,7 +19,7 @@ export interface Config {
   language: 'en' | 'es'
   undoSeconds: number
   laterMinutes: number
-  orca?: { command: string[]; agent: string; exclude: string[]; maxAgeDays: number }
+  orca?: { command: string[]; agent?: string; exclude: string[]; maxAgeDays: number }
   /** T3 Code on this machine: its command, and the address of its server. */
   t3?: { command: string[]; url: string }
   /** Command that turns a message into a decision. {prompt} and {schema} are replaced; the message goes to stdin. */
@@ -83,7 +83,7 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     language: raw.language === 'es' ? 'es' : 'en',
     undoSeconds: raw.undoSeconds ?? 5,
     laterMinutes: raw.laterMinutes ?? 60,
-    orca: raw.orca && { command: ['orca'], agent: 'claude', exclude: [], maxAgeDays: 7, ...raw.orca },
+    orca: raw.orca && { command: ['orca'], exclude: [], maxAgeDays: 7, ...raw.orca },
     t3: raw.t3 && { command: ['t3'], url: 'http://127.0.0.1:3773', ...raw.t3 },
     extractor: raw.extractor,
     transcriber: raw.transcriber && new URL(raw.transcriber).href,

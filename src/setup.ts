@@ -83,24 +83,24 @@ export async function publish({ origin, port, signIn }: Pick<Config, 'origin' | 
   throw new Error('Tailscale did not take the address. Run this again once it does')
 }
 
-async function orca(...args: string[]) {
-  const reply = await output('orca', 'plugin', ...args, '--json').catch(error => error.stdout || '')
+async function plugin([command, ...first]: string[], ...args: string[]) {
+  const reply = await output(command!, ...first, 'plugin', ...args, '--json').catch(error => error.stdout || '')
   try { return JSON.parse(reply) } catch { return { ok: false, error: { message: 'Orca is not open, or this is not one of its terminals' } } }
 }
 
 /** Adds the panel to Orca and shows it. False when it is not there to press. */
-export async function panel() {
+export async function panel(command: string[]) {
   const load = ['dev', 'load', join(root, 'apps/orca')]
-  let reply = await orca(...load)
+  let reply = await plugin(command, ...load)
   if (reply.error?.code === 'approval_required' && process.stdin.isTTY) {
     const { grants, approvalFingerprint } = reply.error.data
     console.log(`\nThe panel for Orca:\n${[grants.executionDescription, ...grants.capabilities.map((c: any) => c.description)].map(line => `- ${line}`).join('\n')}`)
     const ask = createInterface({ input: process.stdin, output: process.stdout }), said = await ask.question('Add it? [Y/n] ')
     ask.close()
     if (/^n/i.test(said.trim())) return false
-    reply = await orca(...load, '--approve', approvalFingerprint)
+    reply = await plugin(command, ...load, '--approve', approvalFingerprint)
   }
-  if (reply.ok) reply = await orca('open', reply.result.pluginKey)
+  if (reply.ok) reply = await plugin(command, 'open', reply.result.pluginKey)
   if (!reply.ok) console.log(`\nNo panel in Orca: ${reply.error?.message.split('\n')[0]}`)
   return Boolean(reply.ok)
 }

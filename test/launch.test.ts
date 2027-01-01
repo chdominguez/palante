@@ -114,14 +114,22 @@ test('Orca gets the task as one argument', async () => {
   assert.equal(nameOf('修复'), 'task')
 })
 
+const CLAUDE = { program: 'claude' }
 test('Orca says no, or says nothing', async () => {
   const no = orca({ ok: false, error: { code: 'repo_not_found', message: 'No such repo' } }, 1).source
-  await assert.rejects(no.create('r1', 'Hi'), error => !(error instanceof Unsure) && /No such repo/.test((error as Error).message))
+  await assert.rejects(no.create('r1', 'Hi', CLAUDE), error => !(error instanceof Unsure) && /No such repo/.test((error as Error).message))
   const lost = orca({ ok: false, error: { code: 'agent_session_operation_unknown', message: 'Lost', data: { launchOutcome: 'unknown', operationId: 'try-1' } } }, 1).source
-  await assert.rejects(lost.create('r1', 'Hi'), error => error instanceof Unsure && error.resume === 'try-1')
-  await assert.rejects(orca(launched('unconfirmed')).source.create('r1', 'Hi'), Unsure)
+  await assert.rejects(lost.create('r1', 'Hi', CLAUDE), error => error instanceof Unsure && error.resume === 'try-1')
+  await assert.rejects(orca(launched('unconfirmed')).source.create('r1', 'Hi', CLAUDE), Unsure)
   await assert.rejects(new Orca([join(folder, 'none')]).create('r1', 'Hi'), Error)
-  assert.equal(await orca(launched('handed-to-terminal', 'terminal')).source.create('r1', 'Hi'), '', 'a terminal is not in the deck')
+  assert.equal(await orca(launched('handed-to-terminal', 'terminal')).source.create('r1', 'Hi', CLAUDE), '', 'a terminal is not in the deck')
+})
+
+test('without one in the config, the program that Orca puts first starts', async () => {
+  const { source, args } = orca({ ok: true, result: { ...launched('journaled').result, agents: [{ id: 'codex', name: 'Codex' }, { id: 'opencode', name: 'OpenCode' }] } })
+  await source.create('r1', 'Hi')
+  assert.equal(args()[args().indexOf('--agent') + 1], 'codex')
+  await assert.rejects(orca({ ok: true, result: { agents: [] } }).source.create('r1', 'Hi'), /no program/)
 })
 
 test('repos with one name are told apart', async () => {
@@ -243,6 +251,7 @@ test('a new project is made when its agent starts, and a folder that is there is
   assert.equal(started.at(-1)![0], join(projects, 'old'))
   assert.equal((await git('old', 'log', '--format=%s')).trim(), 'One', 'nothing is added to it')
   assert.equal(slug('.git'), 'git')
+  assert.deepEqual(['Año nuevo', '家計簿', 'がんばれ', 'Учёт расходов'].map(slug), ['ano-nuevo', '家計簿', 'がんばれ', 'учёт-расходов'])
 
   const without = deck().engine.launches
   assert.equal(await without.folders(), undefined)

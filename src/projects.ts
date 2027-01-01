@@ -5,7 +5,7 @@ import { run } from './run.ts'
 
 /** Where a project goes, from what somebody wrote. It is one plain word, so it cannot leave the folder it goes in. */
 export const slug = (name: string) =>
-  name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9._]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60)
+  name.normalize('NFD').replace(/(?<=[a-z])\p{M}+/giu, '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}._]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60)
 
 const git = async (path: string, ...args: string[]) => (await run(['git', '-C', path, ...args])).trim()
 const isFolder = (path: string) => stat(path).then(s => s.isDirectory(), () => false)
@@ -28,7 +28,7 @@ export async function folderAt(written: string) {
 /** A folder with git and a first commit, which a workspace needs to start from. Called again, it goes on from where it was cut. */
 export async function makeProject(path: string) {
   await mkdir(path, { recursive: true })
-  if (!await isFolder(join(path, '.git'))) await git(path, 'init', '--quiet', '--initial-branch=main')
+  if (!await isFolder(join(path, '.git'))) await git(path, 'init', '--quiet', `--initial-branch=${await git(path, 'config', 'init.defaultBranch').catch(() => '') || 'main'}`)
   if (await git(path, 'rev-parse', '--verify', '--quiet', 'HEAD').then(() => true, () => false)) return
   const known = await git(path, 'config', 'user.email').catch(() => '')
   await git(path, ...(known ? [] : ['-c', 'user.name=palante', '-c', 'user.email=palante@localhost']), '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '--no-verify', '-m', 'Start')

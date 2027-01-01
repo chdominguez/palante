@@ -250,8 +250,8 @@ const CHECKS = { ok: 'check', failed: 'x', pending: 'hourglass-medium' }
 function drawPull(pull, all) {
   const checks = all ? pull.checks : pull.checks.slice(0, 3)
   return [
-    h(all ? 'a.pr' : '.pr', all ? { href: pull.url, target: '_blank', rel: 'noreferrer' } : {},
-      icon('git-pull-request'), h('b', {}, `#${pull.number}`), h('span', {}, pull.title), all && icon('arrow-square-out')),
+    h(all && pull.url ? 'a.pr' : '.pr', all && pull.url ? { href: pull.url, target: '_blank', rel: 'noreferrer' } : {},
+      icon('git-pull-request'), h('b', {}, `#${pull.number}`), h('span', {}, pull.title), all && pull.url && icon('arrow-square-out')),
     h('.sum', {}, t.files(pull.files), h('ins', {}, `+${pull.add}`), h('del', {}, `-${pull.del}`)),
     checks.map(c => h(`.check.${c.state}`, {}, icon(CHECKS[c.state]), c.name)),
     (all ? pull.diff : pull.diff.slice(0, 3)).map(file => [
