@@ -40,7 +40,8 @@ struct DeckView: View {
         .sheet(item: $model.creating, onDismiss: { Task { await model.refresh() } }) { NewAgentView(box: $0, model: model) }
         .sheet(isPresented: $model.looking, onDismiss: { Task { await model.refresh() } }) { NowView(model: model) }
         .fullScreenCover(item: $model.details, onDismiss: model.closedDetails) { card in
-            DetailView(title: card.question, thread: card.thread, teaching: model.teaching) { try await model.detail(card) }.navigationTransition(.zoom(sourceID: card.id, in: zoom))
+            DetailView(title: card.question, thread: card.thread, files: card.files ?? [], teaching: model.teaching) { try await model.detail(card) }
+                .opens(card.files ?? []) { try await model.service.file($0, of: card.id) }.navigationTransition(.zoom(sourceID: card.id, in: zoom))
         }
         .confirmationDialog(asking, isPresented: Binding { model.confirming != nil } set: { if !$0 { model.confirming = nil } }, titleVisibility: .visible) {
             if let lane = model.confirming { Button(label(lane)) { model.confirming = nil; Task { await model.push(lane) } } }
@@ -83,7 +84,7 @@ struct DeckView: View {
             width = lane?.1 ?? 0
             model.began(vertical: vertical, lane: lane?.0)
         case .moved(let by): model.moved(by, width: width)
-        case .ended(let cancelled): model.ended(cancelled: cancelled)
+        case .ended(let cancelled, let speed): model.ended(cancelled: cancelled, speed: speed)
         }
     }
     @State private var width: CGFloat = 0

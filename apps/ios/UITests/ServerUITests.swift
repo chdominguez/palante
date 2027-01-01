@@ -32,6 +32,10 @@ import XCTest
         let start = element.coordinate(withNormalizedOffset: from)
         start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: dy)), withVelocity: 700, thenHoldForDuration: 0.05)
     }
+    private func swipeUp() {
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.6))
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: 0, dy: -260)), withVelocity: 900, thenHoldForDuration: 0)
+    }
     private func question(_ text: String, line: UInt = #line) {
         let found = app.staticTexts.matching(identifier: "question").matching(NSPredicate(format: "label == %@", text)).firstMatch
         let seen = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: found)
@@ -62,7 +66,7 @@ import XCTest
         drag(app.descendants(matching: .any)["send"].firstMatch, 260, 0)
         question("Red or blue?")
         // Once the reply is in, that card goes before the rest.
-        let back = expectation(for: NSPredicate(format: "value == '5'"), evaluatedWith: app.descendants(matching: .any)["count"].firstMatch)
+        let back = expectation(for: NSPredicate(format: "value == '6'"), evaluatedWith: app.descendants(matching: .any)["count"].firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 15), .completed)
         drag(lane("Blue"), 260, 0)
         question("Merge the parser?")
@@ -73,6 +77,15 @@ import XCTest
         XCTAssert(words.waitForExistence(timeout: 5))
         words.typeText("Field guide")
         drag(app.descendants(matching: .any)["send"].firstMatch, 260, 0)
+        // Options with a picture each, drawn from a file of the server.
+        XCTAssert(app.staticTexts["story-question"].waitForExistence(timeout: 8))
+        for name in ["Side panel", "Top bar", "Bottom sheet"] {
+            swipeUp()
+            XCTAssert(app.descendants(matching: .any)["shot-\(name)"].firstMatch.waitForExistence(timeout: 15), name)
+        }
+        swipeUp()
+        question("Where do the filters go?")
+        drag(lane("Top bar"), 260, 0)
         // Loose ends go last.
         question("2 things left")
         drag(lane("Go on with it"), 260, 0)

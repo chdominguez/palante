@@ -583,4 +583,79 @@ import XCTest
             shot(server)
         }
     }
+
+    // Options with pictures
+
+    private func swipe(_ dy: CGFloat) {
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: dy < 0 ? 0.6 : 0.4))
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: 0, dy: dy)), withVelocity: 900, thenHoldForDuration: 0)
+    }
+    private func seen(_ id: String, line: UInt = #line) {
+        let there = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: any(id))
+        XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 15), .completed, id, line: line)
+    }
+
+    private func feed(_ name: String, _ more: String...) {
+        open(["-taught", "YES", "-server", "story"] + more)
+        seen("story-question")
+        shot("story-\(name)-question")
+        for (i, option) in ["Side panel", "Top bar", "Bottom sheet"].enumerated() {
+            swipe(-260)
+            seen("shot-\(option)")
+            sleep(1)
+            shot("story-\(name)-\(i + 1)")
+        }
+        swipe(-260)
+        question("Where do the filters go?")
+        sleep(1)
+        shot("story-\(name)-lanes")
+    }
+    func testOptionsWithPicturesGoByLikeAFeed() {
+        feed("light")
+        // Back to a picture, and it opens to look closer.
+        swipe(260)
+        seen("shot-Bottom sheet")
+        any("shot-Bottom sheet").tap()
+        seen("zoom")
+        sleep(1)
+        shot("story-zoom")
+        let whole = any("zoom").frame.width
+        any("zoom").doubleTap()
+        sleep(1)
+        shot("story-zoom-closer")
+        XCTAssertGreaterThan(any("zoom").frame.width, whole * 2)
+        any("close-file").tap()
+        seen("shot-Bottom sheet")
+        // Past the lanes comes the next card, and the answer goes from them.
+        swipe(-260)
+        question("Where do the filters go?")
+        swipe(-260)
+        question("Which colour for the button?")
+        swipe(260)
+        question("Where do the filters go?")
+        drag(lane("Top bar"), 260, 0)
+        question("Which colour for the button?")
+    }
+    func testOptionsWithPicturesInTheDark() { feed("dark", "-look", "dark") }
+
+    func testFilesOpenFromTheCard() {
+        open(["-taught", "YES", "-server", "story"])
+        seen("story-question")
+        for (name, kind) in [("filters.html", "page"), ("Filter.swift", "code"), ("plan.md", "guide")] {
+            any("file-\(name)").tap()
+            XCTAssert(app.navigationBars[name].waitForExistence(timeout: 10))
+            if kind == "page" { XCTAssert(app.webViews.staticTexts["Side panel"].waitForExistence(timeout: 20)) }
+            sleep(1)
+            shot("file-\(kind)")
+            any("close-file").tap()
+            seen("story-question")
+        }
+    }
+
+    func testPicturesWithTheLargestText() {
+        open(["-taught", "YES", "-server", "story", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssert(any("shot-Side panel").waitForExistence(timeout: 20))
+        shot("story-largest")
+        XCTAssert(lane("Side panel").exists)
+    }
 }

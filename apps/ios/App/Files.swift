@@ -1,0 +1,352 @@
+import AVKit
+import ImageIO
+import PDFKit
+import SwiftUI
+import WebKit
+
+/// Opens a file of a card, from wherever it is named.
+struct OpenFile {
+    var run: (Attachment) -> Void = { _ in }
+    func callAsFunction(_ file: Attachment) { run(file) }
+}
+extension EnvironmentValues { @Entry var openFile = OpenFile() }
+
+extension View {
+    /// Lets what is inside open the files of a card.
+    func opens(_ files: [Attachment], reading: @escaping (Attachment) async throws -> URL) -> some View { modifier(Opener(files: files, reading: reading)) }
+}
+
+/// A file that is in the phone already.
+struct Opened: Identifiable { let id = UUID(); let file: Attachment; let url: URL }
+
+private struct Opener: ViewModifier {
+    let files: [Attachment]
+    let reading: (Attachment) async throws -> URL
+    @State private var loading: Task<Void, Never>?
+    @State private var page: Opened?
+    @State private var lost = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openFile, OpenFile(run: open))
+            .environment(\.openURL, OpenURLAction { url in
+                guard url.scheme == Attachment.scheme else { return .systemAction }
+                if let file = files.first(where: { $0.link == url }) { open(file) }
+                return .handled
+            })
+            .overlay { if loading != nil { ProgressView().controlSize(.large).padding(24).glassEffect(.regular, in: .rect(cornerRadius: 22)).accessibilityIdentifier("loading") } }
+            .fullScreenCover(item: $page) { FileView(file: $0.file, url: $0.url) }
+            .alert("Not opened", isPresented: $lost) {}
+            .onDisappear { loading?.cancel() }
+    }
+
+    private func open(_ file: Attachment) {
+        guard loading == nil else { return }
+        loading = Task {
+            do {
+                page = Opened(file: file, url: try await reading(file))
+            } catch is CancellationError {} catch { lost = true }
+            loading = nil
+        }
+    }
+}
+
+/// The files of a card, each one tap away. On the card there is room for a few.
+struct FileChips: View {
+    let files: [Attachment]
+    var most = Int.max
+    var more: () -> Void = {}
+    @Environment(\.openFile) private var open
+
+    var body: some View {
+        let shown = files.count > most ? files.prefix(most - 1) : files[...]
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(shown) { file in chip(file.icon, Text(file.name)) { open(file) }.accessibilityIdentifier("file-\(file.name)") }
+            if shown.count < files.count { chip("ellipsis", Text("\(files.count - shown.count) more")) { more() } }
+        }
+    }
+    private func chip(_ icon: String, _ text: Text, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundStyle(.muted).accessibilityHidden(true)
+                text.lineLimit(1).truncationMode(.middle)
+            }
+            .font(.callout).strong().foregroundStyle(.text)
+            .padding(.horizontal, 14).frame(minHeight: 44).background(.raised, in: .rect(cornerRadius: 15)).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A whole screen for a file, with the way to share it.
+struct FileView: View {
+    let file: Attachment
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    private var text: String { (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch file.kind {
+                case "image": ZoomView(url: url, name: file.name).ignoresSafeArea()
+                case "pdf": DocumentView(url: url).ignoresSafeArea(edges: .bottom)
+                case "video", "audio": FilmView(url: url).ignoresSafeArea(edges: .bottom)
+                case "html": PageView(html: text).ignoresSafeArea(edges: .bottom)
+                case "markdown": ScrollView { Prose(text).padding(20).textSelection(.enabled) }
+                default: CodeView(text: text).ignoresSafeArea(edges: .bottom)
+                }
+            }
+            .background(.ink)
+            .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.accessibilityIdentifier("close-file") }
+                ToolbarItem(placement: .primaryAction) { ShareLink(item: url) }
+            }
+        }
+        .tint(.text)
+    }
+}
+
+/// A picture that two fingers make bigger, or two taps.
+private struct ZoomView: UIViewRepresentable {
+    let url: URL
+    let name: String
+    func makeUIView(context: Context) -> Zoomer {
+        let view = Zoomer(), name = name, url = url
+        view.picture.isAccessibilityElement = true
+        view.picture.accessibilityTraits = .image
+        view.picture.accessibilityLabel = name
+        view.picture.accessibilityIdentifier = "zoom"
+        // shortcut: a GIF stays still, until somebody misses it.
+        Task { view.picture.image = try? await Pictures.small(url, side: 4096) }
+        return view
+    }
+    func updateUIView(_ view: Zoomer, context: Context) {}
+
+    final class Zoomer: UIScrollView, UIScrollViewDelegate {
+        let picture = UIImageView()
+        init() {
+            super.init(frame: .zero)
+            picture.contentMode = .scaleAspectFit
+            picture.isUserInteractionEnabled = true
+            addSubview(picture)
+            maximumZoomScale = 8
+            delegate = self
+            contentInsetAdjustmentBehavior = .never
+            showsHorizontalScrollIndicator = false
+            showsVerticalScrollIndicator = false
+            let twice = UITapGestureRecognizer(target: self, action: #selector(closer))
+            twice.numberOfTapsRequired = 2
+            addGestureRecognizer(twice)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard zoomScale == 1, picture.frame.size != bounds.size else { return }
+            picture.frame = CGRect(origin: .zero, size: bounds.size)
+            contentSize = bounds.size
+        }
+        func viewForZooming(in view: UIScrollView) -> UIView? { picture }
+        @objc private func closer(_ tap: UITapGestureRecognizer) {
+            guard zoomScale == 1 else { return setZoomScale(1, animated: true) }
+            let at = tap.location(in: picture), size = CGSize(width: bounds.width / 3, height: bounds.height / 3)
+            zoom(to: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height), animated: true)
+        }
+    }
+}
+
+private struct DocumentView: UIViewRepresentable {
+    let url: URL
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.backgroundColor = .clear
+        view.document = PDFDocument(url: url)
+        view.autoScales = true
+        return view
+    }
+    func updateUIView(_ view: PDFView, context: Context) {}
+}
+
+private struct FilmView: View {
+    @State private var player: AVPlayer
+    init(url: URL) { _player = State(initialValue: AVPlayer(url: url)) }
+    var body: some View { VideoPlayer(player: player).onAppear { player.play() }.onDisappear { player.pause() } }
+}
+
+/// UIKit's, because SwiftUI lays out all of a long text at once.
+private struct CodeView: UIViewRepresentable {
+    let text: String
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
+        view.adjustsFontForContentSizeCategory = true
+        view.textColor = UIColor(.body)
+        view.backgroundColor = .clear
+        view.textContainerInset = .init(top: 16, left: 14, bottom: 40, right: 14)
+        view.text = text
+        return view
+    }
+    func updateUIView(_ view: UITextView, context: Context) {}
+}
+
+private struct PageView: UIViewRepresentable {
+    let html: String
+    @Environment(\.self) private var look
+    func makeCoordinator() -> Cage { Cage() }
+    func makeUIView(context: Context) -> WKWebView { context.coordinator.show(html, look) }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+/// Shows a page that an agent made with nothing of the app within its reach: an origin of its own, no store, no address of the server and no way to another page.
+final class Cage: NSObject, WKNavigationDelegate {
+    private var loaded: CheckedContinuation<Void, Never>?
+    private static let libraries = "https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh"
+    /// The same that the server sends to a browser.
+    private static let policy = "default-src 'none'; script-src 'unsafe-inline' \(libraries); style-src 'unsafe-inline' \(libraries) https://fonts.googleapis.com; font-src data: \(libraries) https://fonts.gstatic.com; img-src data: blob:; base-uri 'none'; form-action 'none'"
+
+    /// The policy has to come before anything else, and after the doctype, or the page is drawn with the old rules.
+    static func caged(_ html: String, _ look: EnvironmentValues) -> String {
+        let hex = { (color: Color) in let c = color.resolve(in: look); return String(format: "#%02x%02x%02x", Int(max(0, min(1, c.red)) * 255), Int(max(0, min(1, c.green)) * 255), Int(max(0, min(1, c.blue)) * 255)) }
+        let tokens = [("background", Color.ink), ("foreground", .text), ("card", .card), ("card-foreground", .text), ("popover", .raised), ("popover-foreground", .text), ("primary", .text), ("primary-foreground", .ink), ("secondary", .raised), ("secondary-foreground", .text), ("muted", .raised), ("muted-foreground", .muted), ("accent", .raised), ("accent-foreground", .text), ("border", .line), ("input", .line), ("ring", .goText)]
+            .map { "--\($0):\(hex($1))" }.joined(separator: ";")
+        let head = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\"><meta name=\"viewport\" content=\"width=device-width\"><style>:root{\(tokens);color-scheme:\(look.colorScheme == .dark ? "dark" : "light")}body{background:var(--background)}</style>"
+        let start = html.prefixMatch(of: /(?i)\s*<!doctype[^>]*>/)?.range.upperBound ?? html.startIndex
+        return "<!doctype html>\(head)\(html[start...])"
+    }
+
+    func show(_ html: String, _ look: EnvironmentValues, in frame: CGRect = .zero) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: frame, configuration: config)
+        view.navigationDelegate = self
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.loadHTMLString(Self.caged(html, look), baseURL: nil)
+        return view
+    }
+    func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        action.navigationType == .other && action.targetFrame?.isMainFrame == true && action.request.url?.absoluteString == "about:blank" ? .allow : .cancel
+    }
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { done() }
+    func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { done() }
+    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { done() }
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) { done() }
+    private func done() { loaded?.resume(); loaded = nil }
+
+    /// A picture of a page, or only of the part that one of its titles heads, as wide as fills the screen best.
+    static func draw(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize) async throws -> UIImage {
+        let cage = Cage(), view = cage.show(html, look, in: CGRect(x: 0, y: 0, width: room.width, height: room.height))
+        // The view does not hold it, and without it the page could go elsewhere.
+        defer { withExtendedLifetime(cage) {} }
+        await withCheckedContinuation { cage.loaded = $0 }
+        // Libraries and charts draw a little after it loads.
+        try await Task.sleep(for: .milliseconds(350))
+        // It runs apart from the scripts of the page.
+        _ = try await view.callAsyncJavaScript(Self.alone, arguments: ["part": part ?? "", "all": all], in: nil, contentWorld: .defaultClient)
+        var best = (fit: 0.0, width: room.width, box: CGRect.zero)
+        for width in [room.width, room.width * 1.5, room.width * 2.2] {
+            view.frame.size.width = width
+            try await Task.sleep(for: .milliseconds(80))
+            guard let box = try await measure(view) else { continue }
+            let fit = min(room.width / box.width, room.height / box.height)
+            // A little bigger is not worth smaller words.
+            if fit > best.fit * 1.05 { best = (fit, width, box) }
+        }
+        view.frame.size = CGSize(width: best.width, height: min(6000, max(room.height, best.box.maxY + 24)))
+        try await Task.sleep(for: .milliseconds(80))
+        guard let box = try await measure(view) else { throw Trouble.failed }
+        let config = WKSnapshotConfiguration()
+        config.rect = box.insetBy(dx: -10, dy: -10).intersection(view.bounds)
+        return try await view.takeSnapshot(configuration: config)
+    }
+    private static func measure(_ view: WKWebView) async throws -> CGRect? {
+        guard let box = try await view.callAsyncJavaScript(Self.box, arguments: [:], in: nil, contentWorld: .defaultClient) as? [Double], box.count == 4, box[2] > 1, box[3] > 1 else { return nil }
+        return CGRect(x: box[0], y: box[1], width: box[2], height: box[3])
+    }
+
+    /// Leaves on the page only what the title heads, without the title, which the screen has in its own words.
+    private static let alone = """
+    // Over the screen of the app, and not in a box of its colour. A page with a colour of its own keeps it.
+    const probe = document.createElement('i')
+    probe.style.background = 'var(--background)'
+    document.body.append(probe)
+    const plain = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    for (const e of [document.documentElement, document.body]) if (getComputedStyle(e).backgroundColor === plain) e.style.setProperty('background', 'transparent', 'important')
+    const tidy = t => t.replace(/\\s+/g, ' ').trim(), body = document.body
+    const find = words => {
+      const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), found = []
+      while (walk.nextNode()) if (tidy(walk.currentNode.data) === words && !walk.currentNode.parentElement.closest('script,style')) found.push(walk.currentNode.parentElement)
+      return found.find(e => e.closest('h1,h2,h3,h4,h5,h6'))?.closest('h1,h2,h3,h4,h5,h6') ?? found[0]
+    }
+    const head = part && find(part)
+    if (!head) return
+    const others = all.filter(x => x !== part).map(find).filter(Boolean)
+    let box = head
+    while (box !== body && !others.some(o => box.parentElement.contains(o))) box = box.parentElement
+    if (box === head) {
+      // Titles and what follows them, all side by side.
+      const next = []
+      for (let e = head.nextElementSibling; e && !others.some(o => e.contains(o)); e = e.nextElementSibling) next.push(e)
+      box = document.createElement('div')
+      head.before(box)
+      box.append(...next)
+    }
+    for (let e = box; e !== body; e = e.parentElement) for (const s of e.parentElement.children) if (s !== e && !/^(STYLE|SCRIPT|LINK)$/.test(s.tagName)) s.style.setProperty('display', 'none', 'important')
+    const top = head.closest('header')
+    const title = top && box.contains(top) && top !== box && tidy(top.textContent).length < 300 ? top : head
+    if (title !== box) title.style.setProperty('display', 'none', 'important')
+    """
+    /// Around what can be seen, and not the empty space at its side.
+    private static let box = """
+    let l = Infinity, t = Infinity, r = 0, b = 0
+    for (const e of document.body.querySelectorAll('*')) {
+      const s = getComputedStyle(e)
+      if (s.visibility === 'hidden' || e.ownerSVGElement) continue
+      const paint = !/^(rgba\\(.*, 0\\)|transparent)$/.test(s.backgroundColor) || parseFloat(s.borderTopWidth) > 0 || /^(svg|canvas|img)$/i.test(e.tagName)
+      const words = [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())
+      if (!paint && !words) continue
+      let q = e.getBoundingClientRect()
+      if (!paint) { const all = document.createRange(); all.selectNodeContents(e); q = all.getBoundingClientRect() }
+      if (!q.width || !q.height) continue
+      let out = false
+      for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflow !== 'visible') { out = true; break }
+      if (out) continue
+      l = Math.min(l, q.left); t = Math.min(t, q.top + scrollY); r = Math.max(r, q.right); b = Math.max(b, q.bottom + scrollY)
+    }
+    return r > l ? [l, t, r - l, b - t] : null
+    """
+}
+
+/// The pictures of the cards, ready to be opened as files too. Each one is made once.
+@Observable final class Pictures {
+    struct Picture { let image: UIImage, url: URL }
+    private let reading: (String, Attachment) async throws -> URL
+    @ObservationIgnored private var made: [String: Task<Picture, Error>] = [:]
+    init(reading: @escaping (String, Attachment) async throws -> URL) { self.reading = reading }
+
+    func picture(_ shot: Shot, of card: Card, look: EnvironmentValues, room: CGSize) async throws -> Picture {
+        guard let file = card.files?.first(where: { $0.id == shot.file }) else { throw Trouble.closed }
+        let key = "\(card.id)/\(shot.file)/\(shot.mark ?? "")/\(look.colorScheme)"
+        if made.count > 60 { made = [:] }
+        let task = made[key] ?? Task {
+            let url = try await reading(card.id, file)
+            guard file.kind == "html" else { return Picture(image: try await Self.small(url, side: max(room.width, room.height) * look.displayScale), url: url) }
+            let image = try await Cage.draw(String(decoding: Data(contentsOf: url), as: UTF8.self), part: shot.mark, of: card.story.filter { $0.file == shot.file }.compactMap(\.mark), look: look, room: room)
+            let name = (shot.mark ?? file.name).replacing("/", with: "-")
+            let picture = url.deletingLastPathComponent().appending(path: "\(name)-\(look.colorScheme == .dark ? "dark" : "light").png")
+            try image.pngData()?.write(to: picture)
+            return Picture(image: image, url: picture)
+        }
+        made[key] = task
+        do { return try await task.value } catch { made[key] = nil; throw error }
+    }
+    /// Never the whole of a big photo in memory.
+    @concurrent nonisolated static func small(_ url: URL, side: CGFloat) async throws -> UIImage {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { throw Trouble.failed }
+        return UIImage(cgImage: image)
+    }
+}

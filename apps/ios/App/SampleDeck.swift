@@ -58,6 +58,17 @@ final class SampleDeck: DeckService {
             ])]))
     }
 
+    func file(_ file: Attachment, of card: String) async throws -> URL {
+        #if DEBUG
+        if let text = Self.texts[file.id] {
+            let place = URL.temporaryDirectory.appending(path: file.name)
+            try Data(text.utf8).write(to: place)
+            return place
+        }
+        #endif
+        throw Trouble.closed
+    }
+
     func now() async throws -> Now {
         if let broken { throw broken }
         return work
@@ -158,6 +169,20 @@ final class SampleDeck: DeckService {
 }
 
 #if DEBUG
+extension SampleDeck {
+    static let texts = [
+        "page": """
+        <!doctype html><style>main{display:flex;flex-wrap:wrap;gap:40px}.phone{width:240px;height:480px;border-radius:30px;background:#eef;border:1px solid #99a;overflow:hidden;position:relative}
+        .bar{position:absolute;background:#2f6f5e}</style><main>
+        <section><header><h2>Side panel</h2><p>It slides in from the left.</p></header><div class="phone"><div class="bar" style="inset:0 40% 0 0"></div></div></section>
+        <section><header><h2>Top bar</h2><p>Always in sight.</p></header><div class="phone"><div class="bar" style="inset:0 0 82% 0"></div></div></section>
+        <section><header><h2>Bottom sheet</h2><p>One thumb is enough.</p></header><div class="phone"><div class="bar" style="inset:55% 0 0 0"></div></div></section></main>
+        <script>document.title = (() => { try { return String(localStorage.length) } catch { return 'caged' } })(); fetch('https://example.com').catch(() => document.title += ' offline'); location.href = 'https://example.com'</script>
+        """,
+        "code": "struct Filter {\n    var from: Date?\n    var to: Date?\n}\n",
+        "plan": "# Filters\n\n- **Side panel** keeps the list in view\n- `Filter.swift` holds the dates\n",
+    ]
+}
 extension Now {
     static func sample(late: Bool) -> Now {
         let now = Date.now.timeIntervalSince1970 * 1000, minute = 60_000.0
@@ -177,6 +202,16 @@ extension Card {
             Ask(question: "Which format do I export?", options: [.init(label: "CSV"), .init(label: "Excel")]),
             Ask(question: "Which columns go in?", options: [.init(label: "Date"), .init(label: "Customer"), .init(label: "Total")], several: true),
             Ask(question: "Where does the button go?", options: [.init(label: "At the top"), .init(label: "In the menu")]),
+        ])
+    /// Options with a picture each.
+    static let story = Card(
+        id: "story", title: "date-filter", repo: "sample", branch: "filters", question: "Where do the filters go?", why: "All three work with one hand",
+        options: [.init(label: "Side panel", sub: "It slides in from the left, and the list stays in view."), .init(label: "Top bar", sub: "Always in sight, and it takes a row from the list."), .init(label: "Bottom sheet", sub: "One thumb is enough. It covers half of the list while it is open.")],
+        recommended: 2, files: [.init(id: "page", name: "filters.html", kind: "html", at: "filters.html"), .init(id: "code", name: "Filter.swift", kind: "text", at: "Filter.swift"), .init(id: "plan", name: "plan.md", kind: "markdown", at: "plan.md")],
+        shots: [
+            .init(file: "page", label: "Side panel", sub: "It slides in from the left, and the list stays in view.", mark: "Side panel"),
+            .init(file: "page", label: "Top bar", sub: "Always in sight, and it takes a row from the list.", mark: "Top bar"),
+            .init(file: "page", label: "Bottom sheet", sub: "One thumb is enough. It covers half of the list while it is open.", star: true, mark: "Bottom sheet"),
         ])
     /// Options that do not fit.
     static let crowd = Card(

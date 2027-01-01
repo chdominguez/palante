@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One finger over the whole card. UIKit's recognizer tells a cancelled touch from a finished one, which SwiftUI's does not.
 struct CardPan: UIGestureRecognizerRepresentable {
-    enum Phase { case began(vertical: Bool, at: CGPoint), moved(CGSize), ended(cancelled: Bool) }
+    enum Phase { case began(vertical: Bool, at: CGPoint), moved(CGSize), ended(cancelled: Bool, speed: CGFloat = 0) }
     /// Up and down belong to a scroll: always, or where the finger landed.
     var sideways = false
     var scrolls: (CGPoint) -> Bool = { _ in false }
@@ -32,7 +32,8 @@ struct CardPan: UIGestureRecognizerRepresentable {
             handle(.began(vertical: abs(by.y) >= abs(by.x), at: pan.start))
             handle(.moved(CGSize(width: by.x, height: by.y)))
         case .changed: handle(.moved(CGSize(width: by.x, height: by.y)))
-        case .ended: handle(.ended(cancelled: false))
+        // Up and down, in points a second.
+        case .ended: handle(.ended(cancelled: false, speed: pan.velocity(in: nil).y))
         case .cancelled, .failed: handle(.ended(cancelled: true))
         default: break
         }

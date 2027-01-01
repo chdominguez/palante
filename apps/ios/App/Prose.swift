@@ -31,11 +31,15 @@ nonisolated enum Block: Equatable {
         return blocks
     }
 
-    /// `code`, **bold** and links to the web. Any other link is only its words.
-    @MainActor static func inline(_ text: String) -> AttributedString {
+    /// `code`, **bold** and links to the web, and the files of the card where they are named. Any other link is only its words.
+    @MainActor static func inline(_ text: String, _ files: [Attachment] = []) -> AttributedString {
         guard var styled = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(text) }
         for run in styled.runs {
-            if let link = run.link, link.scheme != "https" { styled[run.range].link = nil }
+            let words = String(styled[run.range].characters)
+            if let link = run.link ?? run.imageURL, link.scheme != "https" {
+                styled[run.range].link = files.first { $0.at == link.absoluteString.removingPercentEncoding }?.link
+                styled[run.range].imageURL = nil
+            } else if let file = files.first(where: { $0.at == words || words.hasPrefix("\($0.at):") }) { styled[run.range].link = file.link }
             if run.inlinePresentationIntent?.contains(.code) == true {
                 styled[run.range].swiftUI.font = .code(.subheadline)
                 styled[run.range].swiftUI.backgroundColor = .raised
@@ -47,25 +51,26 @@ nonisolated enum Block: Equatable {
 
 struct Prose: View {
     let blocks: [Block]
-    init(_ markdown: String) { blocks = Block.parse(markdown) }
+    let files: [Attachment]
+    init(_ markdown: String, files: [Attachment] = []) { blocks = Block.parse(markdown); self.files = files }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
-                case .title(let text): Text(Block.inline(text)).font(.headline).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
-                case .text(let text): Text(Block.inline(text))
+                case .title(let text): Text(Block.inline(text, files)).font(.headline).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
+                case .text(let text): Text(Block.inline(text, files))
                 case .item(let text, let mark):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(mark).foregroundStyle(.muted).monospacedDigit()
-                        Text(Block.inline(text))
+                        Text(Block.inline(text, files))
                     }
                 case .code(let text):
                     Text(text).font(.code(.footnote)).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.card, in: .rect(cornerRadius: 12))
                 case .row(let cells):
                     HStack(alignment: .top, spacing: 8) {
                         ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                            Text(Block.inline(cell)).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(Block.inline(cell, files)).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     Divider()

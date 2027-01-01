@@ -4,12 +4,14 @@ import SwiftUI
     static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
     static let version = Bundle.main.object(forInfoDictionaryKey: "AppVersion") as? String ?? ""
 
-    #if DEBUG
     init() {
+        // What was opened the last time.
+        try? FileManager.default.removeItem(at: Server.files)
+        #if DEBUG
         // For the tests: as if it had just been installed.
         if CommandLine.arguments.contains("-fresh") { UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!) }
+        #endif
     }
-    #endif
 
     private var look: ColorScheme? {
         #if DEBUG
@@ -57,6 +59,7 @@ struct RootView: View {
             let deck = SampleDeck()
             deck.work = .sample(late: server == "late")
             return deck
+        case "story": return SampleDeck([.story, SampleDeck.colour])
         case "few":
             let deck = SampleDeck()
             deck.year = .few
