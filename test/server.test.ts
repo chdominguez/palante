@@ -201,3 +201,27 @@ test('palante close, and palante ask that stops waiting', async () => {
   await run('close', card.id)
   await assert.rejects(waiting, { code: 1, stderr: 'Closed without an answer\n' })
 })
+
+test('the feed goes with the deck for who asks for it, without paths, and keeps what was seen', async () => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'palante-server-feed-')))
+  after(() => rmSync(folder, { recursive: true, force: true }))
+  writeFileSync(join(folder, 'hill.png'), 'a hill')
+  const place = host.place
+  host.place = { path: folder }
+  host.say('walk', 'The walk is drawn.\n\n![The hill](hill.png)')
+  await engine.tick()
+  await engine.feed.idle()
+  host.place = place
+  assert.equal((await call('GET', '/api/deck', owner)).json.feed, undefined, 'an app from before gets what it knows')
+  const { json } = await call('GET', '/api/deck?feed', owner)
+  const post = json.posts.find((p: any) => p.title === 'The hill')
+  assert.ok(json.feed.items.some((i: any) => i.post === post.id))
+  assert.deepEqual([post.seen, post.agent, post.file.kind, 'path' in post.file, 'session' in post], [false, 'walk', 'image', false, false])
+  assert.equal((await call('GET', `/api/posts/${post.id}/files/${post.file.id}`, owner)).status, 200)
+  assert.equal((await call('GET', `/api/posts/${post.id}/files/other`, owner)).status, 404)
+  assert.equal((await call('GET', `/api/posts/${post.id}/files/${post.file.id}`, { authorization: 'Bearer abc123' })).status, 403, 'not for programs')
+  assert.equal((await call('POST', '/api/seen', owner, { posts: [post.id, 'none', 7] })).status, 200)
+  assert.equal((await call('POST', '/api/seen', owner, {})).status, 400)
+  const now = (await call('GET', '/api/deck?feed', owner)).json
+  assert.deepEqual([now.feed.items.some((i: any) => i.post === post.id), now.feed.seen.includes(post.id)], [false, true])
+})

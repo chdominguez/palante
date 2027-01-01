@@ -19,7 +19,8 @@
 | `t3.url` | Address of the server of [T3 Code](t3-code.md). |
 | `extractor` | Command that finds the decision, or what is left undone, in a message. |
 | `screens` | Command that chooses what a card shows before its options, like the one of `extractor`. By default that same one, if it has `{prompt}` in it, and `false` leaves it to fixed rules. |
-| `modelSeconds` | How long a model may take for either of them. 120 by default. |
+| `feed` | What agents make while they work, see [below](#feed). |
+| `modelSeconds` | How long a model may take for each of them. 120 by default. |
 | `limits` | What a card takes of the files that an agent names: `{ "fileMB": 500, "textMB": 2, "pageMB": 20, "files": 24, "screens": 10 }`. Write only the ones you change. |
 | `work` | What runs on your machines, for the [Now](guide.md#now) list. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
@@ -30,6 +31,25 @@
 Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Palante only finds plain questions near the end of a message. `npm run measure` runs yours on made-up messages and counts how often it tells a question, loose ends and finished work apart.
 
 When an agent leaves pictures, films or pages with its question, the command is asked a second time for that card: which of them the answer needs, and in what order. A card with nothing to show costs no second call, and `"screens": false` saves them all. It gets a list of what was found, with the captions, sizes and titles, and picks by number, so it cannot bring any other file. If it fails, fixed rules choose. `npm run measure:screens` counts how often yours is right, how long it takes and what it uses.
+
+## Feed
+
+The feed of the app has what your agents make while they work, also when they ask nothing. All of these are optional:
+
+```json
+"feed": { "everySeconds": 60, "wordsMinutes": 15, "days": 3, "changed": true, "perFolder": 6 }
+```
+
+| Key | Meaning |
+|---|---|
+| `feed.command` | Command that chooses what is worth a screen, with its title and its order, like the one of `screens`. The same one by default, and `false` leaves it to fixed rules: what an agent puts in sight, and how each task ended. |
+| `feed.everySeconds` | How often an agent that is at work is looked at. |
+| `feed.wordsMinutes` | How long its words wait for something to see, or for the end of the task, before the command reads them alone. Less tells you sooner and asks the model more often. |
+| `feed.days` | What is older leaves the feed. |
+| `feed.changed` | Also offers pictures, films, pages and documents that changed in the workspace and that the agent does not name. Git says which, so what it ignores stays out, and so does a workspace that several agents share. |
+| `feed.perFolder` | How many files of one folder are offered at a time, the newest: more of them are often the frames of a film. |
+
+The command gets what the agent said, its task, the titles of its last screens and a list of the files, and picks them by number. It never sees the files themselves. `npm run measure:feed` counts how often yours is right, how long it takes and what it costs.
 
 ## By hand
 
