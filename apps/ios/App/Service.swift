@@ -22,6 +22,7 @@ protocol DeckService: AnyObject {
     func now() async throws -> Now
     /// The last message of an agent.
     func said(_ agent: String) async throws -> Detail
+    func recap(_ year: String) async throws -> Recap
     func act(_ id: String, _ action: Action) async throws
     func hear(_ sound: Data, card: String?) async throws -> Heard
     /// The words so far of a phrase that is still being said.
@@ -79,6 +80,11 @@ final class Server: DeckService {
 
     func now() async throws -> Now { try await get("api/now") }
     func said(_ agent: String) async throws -> Detail { try await get("api/now/\(agent)") }
+
+    func recap(_ year: String) async throws -> Recap {
+        let zone = TimeZone.current.identifier.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return try await get("api/recap?period=\(year)&zone=\(zone)")
+    }
 
     func act(_ id: String, _ action: Action) async throws {
         struct Body: Encodable { var option: Int?; var text: String?; var replies: [Choice]? }

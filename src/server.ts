@@ -176,7 +176,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
         ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
         done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
         working: now.view().rows.length,
-        launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible,
+        launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible, recaps: store.years(),
         undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn || who === 'device',
       }
     }

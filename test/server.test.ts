@@ -98,6 +98,8 @@ test('the record knows the device and what was said, and only the owner reads it
   const { json } = await recap('?zone=Asia/Tokyo')
   assert.deepEqual([json.period, json.zone, json.replied], [year, 'Asia/Tokyo', 2])
   assert.equal((await recap('?period=2001-02')).json.decisions, 0)
+  assert.deepEqual((await call('GET', '/api/deck', owner)).json.recaps, store.years())
+  assert.match(store.years().join(), /^20\d\d$/)
   for (const bad of ['?period=2026-13', '?period=soon', '?zone=Nowhere']) assert.equal((await recap(bad)).status, 400, bad)
   assert.equal((await recap('', { authorization: 'Bearer abc123' })).status, 403)
 })

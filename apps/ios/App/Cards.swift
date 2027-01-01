@@ -90,6 +90,8 @@ nonisolated struct Deck: Codable, Equatable, Sendable {
     /// Nil in the servers from before the list of what runs now.
     var working: Int?
     var kept: Int?
+    /// The years with a recap, newest first.
+    var recaps: [String]?
 
     var waiting: Int {
         guard let working else { return asked + (launches ?? []).filter { $0.state != .on && $0.state != .failed }.count }

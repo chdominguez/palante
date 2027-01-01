@@ -176,6 +176,28 @@
           }
         }
       }
+    },
+    "Change the logo?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cambio el logo?"
+          }
+        }
+      }
+    },
+    "No, leave it as it is": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No, déjalo como está"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -13,6 +13,7 @@ final class SampleDeck: DeckService {
     private var used: [String] = []
     private var chosen: [Brain] = []
     var work = Now()
+    var year = Recap.sample
     /// Fails like a server that went away.
     var broken: Trouble?
 
@@ -37,7 +38,7 @@ final class SampleDeck: DeckService {
         let open = all.filter { card in asked[card.id] == nil && !held.contains { $0.card.id == card.id } }
         return Deck(
             cards: open.filter { !put.contains($0.id) }, later: open.filter { put.contains($0.id) }, asked: asked.count,
-            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true, working: work.rows.count)
+            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true, working: work.rows.count, recaps: [year.period])
     }
 
     func detail(_ id: String) async throws -> Detail {
@@ -61,6 +62,7 @@ final class SampleDeck: DeckService {
         if let broken { throw broken }
         return work
     }
+    func recap(_ year: String) async throws -> Recap { self.year }
     func said(_ agent: String) async throws -> Detail { Detail(text: work.rows.first { $0.agent == agent }?.said ?? "") }
 
     func act(_ id: String, _ action: Action) async throws {
@@ -201,3 +203,16 @@ extension Card {
         recommended: 1, blocks: "the release and two more agents", thread: [Exchange(q: "How often does it happen?", a: "Eleven times in the last month, always between two and four in the morning, when the bank restarts its servers.")])
 }
 #endif
+
+extension Recap {
+    /// A made-up year. Their sum is 1,284, in an order that looks like none.
+    static let sample = Recap(
+        period: "2026", decisions: 1284, accepted: 861, denied: 164, chosen: 188, replied: 71, asked: 97, recommended: .init(offered: 1012, taken: 729),
+        flock: (0..<1284).map { let i = $0 * 7919 % 1284; return i < 861 ? .accept : i < 1025 ? .deny : i < 1213 ? .choose : .reply },
+        month: .init(at: "2026-11", decisions: 224, from: 858), day: .init(at: "2026-11-17", decisions: 31), hour: 23,
+        no: .init(at: 1_794_916_800_000, repo: "web-shop", question: String(localized: "Change the logo?", table: "Sample"), answer: String(localized: "No, leave it as it is", table: "Sample")))
+    /// One that has just begun.
+    static let few = Recap(
+        period: "2027", decisions: 2, accepted: 2, asked: 1, recommended: .init(offered: 2, taken: 2), flock: [.accept, .accept],
+        month: .init(at: "2027-01", decisions: 2, from: 0), day: .init(at: "2027-01-01", decisions: 2), hour: 1)
+}
