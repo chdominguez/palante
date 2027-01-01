@@ -88,9 +88,11 @@ export interface Deps {
   pull?: (path: string, number: number) => Promise<Pull>
   transcribe?: Transcriber
   signIn?: SignIn
+  /** How long a deck without news is waited for. An app waits a little more before it takes the server for gone. */
+  patience?: number
 }
 
-export function createApp({ config, store, engine, token, web, pull = readPull, transcribe, signIn }: Deps): Server {
+export function createApp({ config, store, engine, token, web, pull = readPull, transcribe, signIn, patience = 25_000 }: Deps): Server {
   const files = loadFiles(web)
   const host = new URL(config.origin).host
   const logins = new Set(config.logins.map(l => l.toLowerCase()))
@@ -149,6 +151,35 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     return device ? { who: 'device', device: device.id, name: device.name } : { who: 'owner', login }
   }
 
+  function look(who: string) {
+    const { cards, later, done, ...rest } = engine.view()
+    // The deck does not wait for the machines: the next look has them.
+    void now.look()
+    const deck = {
+      ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
+      done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
+      working: now.view().rows.length,
+      launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible, recaps: store.years(),
+      undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn || who === 'device', push: who === 'device' && !!config.push,
+    }
+    return { ...deck, tag: createHash('sha256').update(JSON.stringify(deck)).digest('base64url').slice(0, 16) }
+  }
+
+  /** At once, or, for who says which one it has, when there is another. Null when there was none for a while. */
+  async function deck(who: string, after: string | null, req: IncomingMessage) {
+    for (const until = Date.now() + patience; ;) {
+      // A phone that is removed meanwhile hears nothing more.
+      identify(req)
+      const { version } = store, at = Date.now(), now = look(who)
+      if (now.tag !== after) return now
+      // What goes by the clock, and not by a change, is seen every few seconds.
+      while (store.version === version && Date.now() - at < 4000) {
+        if (Date.now() >= until || req.socket.destroyed) return null
+        await new Promise(resolve => setTimeout(resolve, 250))
+      }
+    }
+  }
+
   const find = (id: string) => engine.find(id) ?? (() => { throw new HttpError(404, 'No such card') })()
 
   async function api(req: IncomingMessage, path: string): Promise<unknown> {
@@ -179,17 +210,14 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     }
     if (who === 'program') throw new HttpError(403, 'Not allowed')
 
-    if (route === 'GET deck') {
-      const { cards, later, done, ...rest } = engine.view()
-      // The deck does not wait for the machines: the next look has them.
-      void now.look()
-      return {
-        ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
-        done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
-        working: now.view().rows.length,
-        launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible, recaps: store.years(),
-        undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn || who === 'device',
-      }
+    if (route === 'GET deck') return deck(who, new URL(req.url!, config.origin).searchParams.get('after'), req)
+    // The address of a phone at Apple, or none when it wants no notices.
+    if (route === 'POST push') {
+      const { token } = await readBody(req)
+      if (!device || !config.push) throw new HttpError(404, 'No notices')
+      if (token !== null && !/^[0-9a-f]{64,400}$/i.test(token)) throw new HttpError(400, 'Bad address')
+      devices.setPush(device, token ?? undefined)
+      return {}
     }
     if (route === 'GET cards/:id/detail') {
       const card = find(id)
@@ -252,7 +280,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     if (group === 'devices') {
       // A phone cannot let others in, or it would outlive its own removal.
       if (who !== 'owner') throw new HttpError(403, 'Not allowed')
-      if (route === 'GET devices') return devices.list().map(({ login, ...rest }) => rest)
+      if (route === 'GET devices') return devices.list().map(({ login, push, ...rest }) => rest)
       if (route === 'POST devices') {
         const offer = devices.offer(login), code = qr(offer.url)
         return { ...offer, size: code.length, path: draw(code) }
@@ -330,7 +358,9 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       return sendFile(req, res, find(file[1]!), file[2]!, url.searchParams.has('raw'))
     }
     if (path.startsWith('/api/')) {
-      const body = JSON.stringify(await api(req, path))
+      const found = await api(req, path)
+      if (found === null) return void res.writeHead(304, { ...HEADERS, 'cache-control': 'no-store' }).end()
+      const body = JSON.stringify(found)
       res.writeHead(200, { ...HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body)
       return
     }

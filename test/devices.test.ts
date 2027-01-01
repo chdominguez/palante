@@ -12,8 +12,9 @@ import { setup } from './helpers.ts'
 const origin = 'https://deck.example.com'
 const { store, engine } = setup()
 const app = createApp({
-  config: { origin, logins: ['me@example.com'], undoSeconds: 1, language: 'en', port: 0, owner: '', laterMinutes: 1, stateDir: '' },
-  store, engine, token: 'abc123', web: join(import.meta.dirname, '../web'),
+  config: { origin, logins: ['me@example.com'], undoSeconds: 1, language: 'en', port: 0, owner: '', laterMinutes: 1, stateDir: '',
+    push: { key: '', keyId: '', teamId: '', topic: '' } },
+  store, engine, token: 'abc123', web: join(import.meta.dirname, '../web'), patience: 600,
 })
 await new Promise<void>(resolve => app.listen(0, '127.0.0.1', resolve))
 after(() => { engine.stop(); app.close() })
@@ -26,7 +27,7 @@ async function call(method: string, path: string, headers: Record<string, string
     }, async res => {
       let text = ''
       for await (const chunk of res) text += chunk
-      resolve({ status: res.statusCode!, json: JSON.parse(text) })
+      resolve({ status: res.statusCode!, json: text && JSON.parse(text) })
     }).on('error', reject)
     req.end(method === 'POST' ? JSON.stringify(body ?? {}) : undefined)
   })
@@ -94,4 +95,39 @@ test('the QR code is the one other encoders make', () => {
   const sum = (text: string) => createHash('sha256').update(qr(text).map(r => r.map(Number).join('')).join('\n')).digest('hex').slice(0, 16)
   assert.deepEqual([5, 30, 55, 110, 180].map(n => sum(`https://deck.example.com/#pair=${'aZ09-_xYq'.repeat(30)}`.slice(0, n))), ['c8ea1fc8dc95ba65', '26c66fd938c43abc', 'e64a7110ebddb080', 'fbd990b2a9ba54cf', '5bf53eac55b5c6cc'])
   assert.throws(() => qr('x'.repeat(181)))
+})
+
+test('a phone that has the deck waits for the next one', async () => {
+  const phone = as((await pair(await offer())).json.token)
+  const { json: first } = await call('GET', '/api/deck', phone)
+  assert.equal((await call('GET', '/api/deck?after=another', phone)).json.tag, first.tag, 'at once when it has an old one')
+  let began = Date.now()
+  assert.equal((await call('GET', `/api/deck?after=${first.tag}`, phone)).status, 304)
+  assert.ok(Date.now() - began >= 500)
+  began = Date.now()
+  const waiting = call('GET', `/api/deck?after=${first.tag}`, phone)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  engine.post({ question: 'Which region?', options: ['Frankfurt', 'Paris'] })
+  const { status, json } = await waiting
+  assert.ok(status === 200 && json.tag !== first.tag && Date.now() - began < 500)
+  assert.ok(json.cards.some((c: any) => c.question === 'Which region?'))
+  // Taken out while it waits: it hears nothing more.
+  const out = call('GET', `/api/deck?after=${json.tag}`, phone)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  const id = store.all<{ id: string; since: number }>('device:').map(([, d]) => d).sort((a, b) => b.since - a.since)[0]!.id
+  await call('POST', `/api/devices/${id}/remove`, owner)
+  assert.equal((await out).status, 401)
+})
+
+test('a phone says where Apple finds it, and takes it back', async () => {
+  const phone = as((await pair(await offer())).json.token), address = 'ab'.repeat(32), pushed = () => new Devices(store, origin, ['me@example.com']).pushed().map(d => d.push)
+  assert.equal((await call('GET', '/api/deck', phone)).json.push, true)
+  assert.equal((await call('GET', '/api/deck', owner)).json.push, false)
+  assert.equal((await call('POST', '/api/push', owner, { token: address })).status, 404)
+  assert.equal((await call('POST', '/api/push', phone, { token: '../x' })).status, 400)
+  assert.equal((await call('POST', '/api/push', phone, { token: address })).status, 200)
+  assert.deepEqual(pushed(), [address])
+  assert.ok(!JSON.stringify((await call('GET', '/api/devices', owner)).json).includes(address), 'nobody else needs it')
+  await call('POST', '/api/push', phone, { token: null })
+  assert.deepEqual(pushed(), [])
 })
