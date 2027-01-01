@@ -79,35 +79,44 @@ struct TileView: View {
     }
 
     var body: some View {
-        Group { if post.isPicture { seen } else { told } }
-            .frame(width: model.stage.width, height: model.stage.height)
-            .clipped()
-            .modifier(Named(post: post, model: model, paused: isFilm ? paused : nil, tap: post.file == nil ? nil : tap))
+        whole
             .fullScreenCover(item: $open) { FileView(file: $0.file, url: $0.url) }
             .task(id: "\(tile.ready)\(look.colorScheme)\(again)\(post.v ?? "")") { await load() }
-            .onChange(of: tile.main, initial: true) {
-                paused = !(tile.main && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
-                if !tile.main {
-                    film?.rewind()
-                    down = false
-                }
-            }
-            .onChange(of: plays) {
-                if plays { film?.play() } else { film?.pause() }
-                model.sound(post.id, plays)
-            }
+            .task(id: roams) { await roam() }
+            .onChange(of: tile.main, initial: true) { turned() }
+            .onChange(of: plays) { sound() }
             // Who opens the microphone wants to be heard.
             .onChange(of: model.voice.listening) { if model.voice.listening, plays { paused = true } }
-            .task(id: tile.main && fit?.travel ?? 0 > 0) {
-                guard tile.main, let travel = fit?.travel, travel > 0, !model.calm, !UIAccessibility.isVoiceOverRunning else { return }
-                try? await Task.sleep(for: .seconds(1))
-                // Slow enough to read it, and never so long that nobody waits for the end.
-                if !Task.isCancelled { withAnimation(.easeInOut(duration: min(14, max(2, travel / 130)))) { down = true } }
-            }
             .onDisappear {
                 film?.rewind()
                 model.sound(post.id, false)
             }
+    }
+    private var whole: some View {
+        Group { if post.isPicture { seen } else { told } }
+            .frame(width: model.stage.width, height: model.stage.height)
+            .clipped()
+            .modifier(Named(post: post, model: model, paused: isFilm ? paused : nil, opens: post.file != nil, tap: tap))
+    }
+
+    private func turned() {
+        paused = !(tile.main && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
+        guard !tile.main else { return }
+        film?.rewind()
+        down = false
+    }
+    private func sound() {
+        if plays { film?.play() } else { film?.pause() }
+        model.sound(post.id, plays)
+    }
+    private var roams: Bool { tile.main && (fit?.travel ?? 0) > 0 }
+    private func roam() async {
+        guard roams, let travel = fit?.travel, !model.calm, !UIAccessibility.isVoiceOverRunning else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled else { return }
+        // Slow enough to read it, and never so long that nobody waits for the end.
+        let time: Double = min(14, max(2, Double(travel) / 130))
+        withAnimation(.easeInOut(duration: time)) { down = true }
     }
 
     private func load() async {
@@ -252,16 +261,17 @@ struct TileView: View {
         let model: DeckModel
         /// Nothing for what is not a film.
         let paused: Bool?
-        let tap: (() -> Void)?
+        let opens: Bool
+        let tap: () -> Void
         func body(content: Content) -> some View {
             content
                 .contentShape(.rect)
-                .onTapGesture { tap?() }
+                .onTapGesture { if opens { tap() } }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(label)
                 .accessibilityValue(paused.map { $0 ? Text("Paused") : Text("Playing") } ?? Text(verbatim: ""))
-                .accessibilityAddTraits(tap == nil ? .isStaticText : .isButton)
-                .accessibilityAction { tap?() }
+                .accessibilityAddTraits(opens ? .isButton : .isStaticText)
+                .accessibilityAction { if opens { tap() } }
                 .accessibilityActions { Swipes(model: model) }
                 .accessibilityIdentifier("post-\(post.title)")
         }
