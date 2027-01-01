@@ -18,7 +18,7 @@ jobs:
       - run: brew install xcodegen
       - run: xcodegen generate
         working-directory: apps/ios
-      # GitHub's Macs are slow at times, and then a test gives up waiting for the screen: only what fails runs again.
+      # Some tests fail now and then. What fails runs again, and the log keeps every try: look there, it can be a bug of the app.
       - run: >-
           xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS Simulator,name=iPhone 17'
           -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 3 CODE_SIGN_IDENTITY=-
