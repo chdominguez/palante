@@ -76,6 +76,8 @@ palante ask "Which region?" --option "Frankfurt" --option "Paris" --recommend 1
 palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two breaking changes"
 ```
 
+With `--no-wait`, `ask` prints the id of the card, and `palante close <id>` takes it away when the question no longer matters, or with `--answer "Paris"` when you answered somewhere else, which your record then keeps as a decision of yours.
+
 ## Now
 
 Tap the count for the agents that are at work and for how long. With a queue of jobs, it also says when each one ends, who goes over and who waits:

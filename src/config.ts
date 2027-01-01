@@ -81,7 +81,7 @@ export function loadConfig(path = configPath(), secrets = true): Config {
   }
 }
 
-/** Token for programs on this machine that post questions. It cannot answer them. */
+/** Token for programs on this machine that post questions, and close them. It opens nothing else. */
 export function inboxToken(stateDir: string): string {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   const path = join(stateDir, 'inbox-token')

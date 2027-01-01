@@ -141,6 +141,15 @@ test('up puts a card off and down brings it back', async () => {
   assert.equal(world.engine.view().later.length, 0)
 })
 
+test('a card that its program closes leaves the screen of who is looking at it', async () => {
+  const { id } = world.engine.post({ question: 'Which region?', blocks: 'the release', options: [{ label: 'Frankfurt' }, { label: 'Paris' }] })
+  await open(COLOUR)
+  await title('Which region?')
+  world.engine.close(id, 'Paris')
+  await title('Red or blue?')
+  assert.equal(await page.locator('h1', { hasText: 'Which region?' }).count(), 0)
+})
+
 test('every answer in the window can be taken back, not just the newest', async () => {
   await open(MERGE, COLOUR, ['name', 'Q: Call it Deck? | Yes | No'])
   await drag('.lane', 340, 0)

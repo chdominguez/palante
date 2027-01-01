@@ -342,6 +342,23 @@ export class Engine {
     return this.#store.save({ ...card, ...this.#with(card, [card.text], { workspace: card.path }) })
   }
 
+  /** The program that posted a card takes it away. With an answer, it is one that the owner gave somewhere else. */
+  close(id: string, answer?: unknown): Card {
+    if (this.#store.get(id)?.session) throw new Conflict('Only a card that a program posted can be closed')
+    const card = this.#open(id)
+    if (answer === undefined) return this.#store.save({ ...card, state: 'gone' })
+    const text = typeof answer === 'string' ? answer.trim().slice(0, 4000) : ''
+    if (!text) throw new Conflict('Empty answer')
+    const closed: Card = { ...card, state: 'answered', error: '', answer: text, choice: card.options.findIndex(o => o.label === toLabel(text)) }
+    // The script says that it is the answer, so words like "what you said" are no question back.
+    const kind = kindOf(closed)
+    this.#store.together(() => {
+      this.#store.save(closed)
+      this.#store.record(toAct(closed, kind === 'ask' ? 'reply' : kind, Date.now()))
+    })
+    return closed
+  }
+
   // Owner
 
   find(id: string): Card | undefined {
@@ -400,8 +417,8 @@ export class Engine {
   #back(id: string): Card {
     if (isFinished(id)) return this.closings.later(id, 0)
     const card = this.#store.get(id)
-    // Written again while it was put off.
-    const now = card?.state === 'gone' ? this.#store.live().find(c => c.session === card.session && c.state === 'open')?.id : undefined
+    // Written again while it was put off. One that a program closed has no chat to find it by.
+    const now = card?.state === 'gone' && card.session ? this.#store.live().find(c => c.session === card.session && c.state === 'open')?.id : undefined
     return this.#store.save({ ...this.#open(now ?? id), laterUntil: 0 })
   }
 
