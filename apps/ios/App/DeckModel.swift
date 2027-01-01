@@ -41,6 +41,9 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// Another screen is over the deck.
     var away = false
     @ObservationIgnored private var told: Set<String> = []
+    @ObservationIgnored private var loads = 0
+    /// The card of a notice, until it is on screen.
+    @ObservationIgnored private var wanted: Notice?
     var details: Card?
     /// The list of what runs now is open.
     var looking = false
@@ -105,7 +108,40 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         tell()
     }
 
+    /// Waits for news and shows them.
+    func follow() async {
+        // An older server and the sample cannot wait, and what came may have no place on screen yet.
+        guard let tag = deck?.tag, trouble == nil, !busy, settled else {
+            try? await Task.sleep(for: .seconds(3))
+            return Task.isCancelled ? () : await refresh()
+        }
+        let turn = loads
+        do {
+            // An action may have brought a newer one meanwhile.
+            guard let fresh = try await service.deck(after: tag), turn == loads, !busy else { return }
+            deck = fresh
+            settle()
+            tell()
+        } catch {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { await refresh() }
+        }
+    }
+    private var settled: Bool {
+        guard let deck else { return false }
+        return wanted == nil && shown == current(in: deck) && news == nil
+    }
+
+    /// From its notice.
+    func open(_ notice: Notice) async {
+        wanted = notice
+        details = nil
+        looking = false
+        await refresh()
+    }
+
     private func load() async {
+        loads += 1
         do {
             let fresh = try await service.deck()
             if fresh != deck { deck = fresh }
@@ -117,10 +153,14 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         } catch {}
     }
 
+    /// The one on screen, also after its agent wrote it again with another id.
+    private func current(in deck: Deck) -> Card? { shown.flatMap { Notice(id: $0.id, place: $0.notice).card(in: deck) } ?? deck.cards.first }
+
     /// Puts the right card on screen, unless somebody is in the middle of something.
     private func settle() {
         guard let deck, !busy, composer == nil, creating == nil, !looking, !holding, confirming == nil else { return }
-        let now = deck.cards.first { $0.id == shown?.id } ?? deck.cards.first
+        let now = wanted?.card(in: deck) ?? current(in: deck)
+        if trouble == nil { wanted = nil }
         if now != shown {
             if now?.id != shown?.id, offset == .zero, !calm { withAnimation(.smooth(duration: 0.25)) { shown = now } } else { shown = now }
         }
@@ -419,15 +459,18 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     func loadPrograms() async { if let new = try? await service.programs() { programs = new } }
     /// Says that a new agent is running, or opens the box again for one that is not.
     private func tell() {
-        guard let launches = deck?.launches, !away, !busy, !holding, creating == nil, composer == nil, details == nil, !looking, confirming == nil, toast?.step == nil else { return }
-        if let failed = launches.first(where: { $0.state == .failed && !told.contains("\($0.id)\($0.releaseAt)") }) {
-            told.insert("\(failed.id)\(failed.releaseAt)")
+        guard let launch = news, !away, !busy, !holding, creating == nil, composer == nil, details == nil, !looking, confirming == nil, toast?.step == nil else { return }
+        if launch.state == .failed {
+            told.insert("\(launch.id)\(launch.releaseAt)")
             Haptics.failed()
-            creating = NewAgent(self, back: failed)
-        } else if let on = launches.first(where: { $0.state == .on && !told.contains($0.id) }) {
-            told.insert(on.id)
-            say(String(localized: "\(on.name) is running"), running: on.name)
+            creating = NewAgent(self, back: launch)
+        } else {
+            told.insert(launch.id)
+            say(String(localized: "\(launch.name) is running"), running: launch.name)
         }
+    }
+    private var news: Launch? {
+        deck?.launches?.first { $0.state == .failed && !told.contains("\($0.id)\($0.releaseAt)") } ?? deck?.launches?.first { $0.state == .on && !told.contains($0.id) }
     }
 
     // Notices

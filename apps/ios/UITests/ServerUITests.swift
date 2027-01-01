@@ -7,11 +7,11 @@ import XCTest
 
     override func setUp() async throws { continueAfterFailure = false }
 
-    private func connect(_ name: String, code: Bool = false) async throws {
+    private func connect(_ name: String, code: Bool = false, alerts: Bool = false) async throws {
         guard var address = ProcessInfo.processInfo.environment[name] else { throw XCTSkip("no \(name)") }
         if code { address = try await ask(address, "pair") }
         app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-fresh", "-taught", "YES", "-alerts", "NO"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-fresh", "-taught", "YES"] + (alerts ? [] : ["-alerts", "NO"])
         app.launch()
         type(address)
     }
@@ -66,7 +66,7 @@ import XCTest
         drag(app.descendants(matching: .any)["send"].firstMatch, 260, 0)
         question("Red or blue?")
         // Once the reply is in, that card goes before the rest.
-        let back = expectation(for: NSPredicate(format: "value == '6'"), evaluatedWith: app.descendants(matching: .any)["count"].firstMatch)
+        let back = expectation(for: NSPredicate(format: "value BEGINSWITH '6'"), evaluatedWith: app.descendants(matching: .any)["count"].firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 15), .completed)
         drag(lane("Blue"), 260, 0)
         question("Merge the parser?")
@@ -125,5 +125,64 @@ import XCTest
         app.buttons["settings"].tap()
         app.buttons["Disconnect"].tap()
         XCTAssert(app.buttons["other"].waitForExistence(timeout: 10))
+    }
+
+    /// With Apple in between: PUSH=<file> scripts/mac.sh demo, and PUSH_ENTITLEMENTS in Local.xcconfig.
+    /// That a notice goes when its card is answered elsewhere needs a phone: a simulator never hands a quiet notice to its app.
+    func testNoticesFromTheServer() async throws {
+        guard let demo = ProcessInfo.processInfo.environment["DEMO"], try await ask(demo, "push") != "no" else { throw XCTSkip("no PUSH") }
+        try await connect("DEMO", code: true, alerts: true)
+        // A new simulator can take a minute to ask. The button is in the language of the phone.
+        let allow = system.alerts.buttons.element(boundBy: 1)
+        if allow.waitForExistence(timeout: 90) { allow.tap() }
+        var phones = ""
+        for _ in 0..<150 where phones != "phones: 1" { sleep(1); phones = try await ask(demo, "push") }
+        XCTAssertEqual(phones, "phones: 1", "the server knows where to send them")
+        sleep(3)
+        XCUIDevice.shared.press(.home)
+        func say(_ agent: String, _ text: String) async throws { try await ask(demo, "say?id=\(agent)&text=\(text.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)") }
+        func notice(_ text: String) -> XCUIElement { system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        func picture(_ name: String) { let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot) }
+
+        // Answered from its button.
+        try await say("lamp", "Both lamps fit.\n\nQ: Which lamp? | *Tall | Small")
+        XCTAssert(notice("Which lamp?").waitForExistence(timeout: 30), "it arrives")
+        picture("notice")
+        notice("Which lamp?").press(forDuration: 1.5)
+        let small = system.buttons["Small"].firstMatch
+        XCTAssert(small.waitForExistence(timeout: 10), "a button for each option")
+        picture("notice-buttons")
+        small.tap()
+        var heard = ""
+        for _ in 0..<20 where !heard.contains("Small") { sleep(1); heard = try await ask(demo, "heard?id=lamp") }
+        XCTAssert(heard.contains("Small"), "the agent got \(heard)")
+
+        // Too late: somebody answered it meanwhile, and it says so.
+        try await say("chair", "Both chairs fit.\n\nQ: Which chair? | *Oak | Pine")
+        XCTAssert(notice("Which chair?").waitForExistence(timeout: 30))
+        notice("Which chair?").press(forDuration: 1.5)
+        let pine = system.buttons["Pine"].firstMatch
+        XCTAssert(pine.waitForExistence(timeout: 10))
+        try await ask(demo, "answer?id=chair")
+        pine.tap()
+        let late = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'No longer open' OR label CONTAINS %@", "Ya no está abierta")).firstMatch
+        XCTAssert(late.waitForExistence(timeout: 20), "the answer did not get through")
+        picture("notice-late")
+        heard = try await ask(demo, "heard?id=chair")
+        XCTAssertFalse(heard.contains("Pine"), heard)
+        sleep(8)
+
+        // A tap opens its card, also when the agent wrote it again.
+        try await say("table", "Both tables fit.\n\nQ: Which table? | *Round | Square")
+        XCTAssert(notice("Which table?").waitForExistence(timeout: 30))
+        try await say("table", "Both tables fit, and the shop has them.\n\nQ: Which table? | *Round | Square")
+        sleep(2)
+        notice("Which table?").tap()
+        question("Which table?")
+        sleep(5)
+        question("Which table?")
+        picture("notice-opened")
+        // The other tests find the deck as it was.
+        try await ask(demo, "answer?id=table")
     }
 }

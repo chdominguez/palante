@@ -103,6 +103,8 @@ nonisolated struct Card: Codable, Equatable, Identifiable, Sendable {
     /// How many workspaces are finished, on their card, and how many more could not be closed.
     var finished: Int?
     var kept: Int?
+    /// Where its notices go. It stays when the card is written again with another id. Not in older servers.
+    var notice: String?
 
     var unfinished: [String] { left ?? [] }
     var story: [Shot] { screens ?? shots ?? [] }
@@ -131,6 +133,10 @@ nonisolated struct Deck: Codable, Equatable, Sendable {
     var kept: Int?
     /// The years with a recap, newest first.
     var recaps: [String]?
+    /// Names this deck, to wait for the next one. Not in older servers.
+    var tag: String?
+    /// The server sends its own notices.
+    var push: Bool?
 
     var waiting: Int {
         guard let working else { return asked + (launches ?? []).filter { $0.state != .on && $0.state != .failed }.count }

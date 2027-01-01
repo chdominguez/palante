@@ -4,6 +4,7 @@ import { createServer } from 'node:https'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Devices } from '../src/devices.ts'
+import { apple, Pusher, type PushConfig } from '../src/push.ts'
 import { createApp } from '../src/server.ts'
 import { SignIn, type Provider } from '../src/signin.ts'
 import { httpTranscriber } from '../src/voice.ts'
@@ -12,6 +13,7 @@ import { answersOnScreen, closes, creates, EXPORT, fakeExtract, setup, thinks } 
 /**
  * A deck with made-up agents, to try a client without touching a real one: npm run demo
  * ORIGIN is the address the client opens. SIGN_IN=1 asks for an account and accepts anyone. TRANSCRIBER adds auto voice.
+ * PUSH, a file with the `push` block of a config, sends notices to the phones that connect.
  * TLS, a folder with key.pem and cert.pem, serves ORIGIN over https too.
  */
 const port = Number(process.env.PORT ?? 4190)
@@ -41,12 +43,13 @@ console.log(JSON.stringify({ machines: { desk: {}, rack: {}, lap: late ? null : 
   { name: 'build', session: 'mail', state: 'running', machine: 'rack', started: now - 900, min: 49 },
   { name: 'film', session: 'filters', state: 'running', machine: 'desk', started: now - 1200, min: late ? 12 : 32 },
   { name: 'tests', session: 'questions', state: 'waiting' }] }))`
+const push = process.env.PUSH ? JSON.parse(readFileSync(process.env.PUSH, 'utf8')) as PushConfig : undefined
 const provider: Provider = { authorize: `${origin}/demo/authorize`, token: `http://127.0.0.1:${port}/demo/token`, user: `http://127.0.0.1:${port}/demo/user`, scope: '', names: () => ['demo'] }
 const app = createApp({
   config: {
     // Made-up machines: WORK=late goes over its time, and one of them does not answer.
     work: { command: ['node', '-e', WORK, process.env.WORK ?? ''], machines: { desk: 'Desktop', rack: 'Server', lap: 'Laptop' }, here: 'rack' },
-    origin, port, logins: ['me@example.com', 'github:demo'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: '' },
+    origin, port, logins: ['me@example.com', 'github:demo'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: '', push },
   store, engine, token: 'demo', web: join(import.meta.dirname, '../web'),
   transcribe: process.env.TRANSCRIBER ? httpTranscriber(process.env.TRANSCRIBER, 'en') : undefined,
   signIn: process.env.SIGN_IN ? new SignIn(store, origin, ['github:demo'], { github: { id: 'demo', secret: 'demo' } }, { github: provider }) : undefined,
@@ -81,7 +84,14 @@ const demo = (req: IncomingMessage, res: ServerResponse) => {
   }
   if (url.pathname === '/demo/pair') return res.end(devices.offer().url)
   if (url.pathname === '/demo/remove') return res.end(String(devices.list().filter(d => devices.remove(d.id)).length))
+  // For the tests of the notices: an agent speaks, what it heard back, and an answer from another screen.
+  const id = url.searchParams.get('id') ?? ''
+  if (url.pathname === '/demo/push') return res.end(push ? `phones: ${devices.pushed().length}` : 'no')
+  if (url.pathname === '/demo/say') return res.end(String(host.say(id, url.searchParams.get('text')!)))
+  if (url.pathname === '/demo/heard') return res.end(host.sent.findLast(s => s.id === id)?.text ?? '')
+  if (url.pathname === '/demo/answer') return res.end(engine.answer(engine.view().cards.find(c => c.session?.endsWith(id))!.id, { option: 0 }).id)
   if (url.pathname.startsWith('/demo/')) return res.end('{"access_token":"demo"}')
+  if (url.pathname === '/api/push') console.log('a phone asks for notices')
   req.headers['tailscale-user-login'] = 'me@example.com'
   handle!(req, res)
 }
@@ -106,3 +116,11 @@ closes(host)
 for (const id of ['header', 'search-index', 'invoices', 'api-questions']) host.say(id, 'Merged and live. Nothing is left.')
 engine.tick()
 setInterval(() => engine.tick(), 1000)
+if (push) {
+  const send = apple(push), pusher = new Pusher(store, devices, async note => {
+    const said = await send(note)
+    console.log(`notice, ${note.type}: ${said.status} ${said.reason}`)
+    return said
+  })
+  setInterval(() => { const { cards, later } = engine.view(); void pusher.look(cards, later) }, 1000)
+}

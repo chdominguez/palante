@@ -59,10 +59,7 @@ struct DeckView: View {
             guard phase == .active else { return model.voice.hush() }
             await model.refresh()
             if model.playing == nil { model.voice.resume() }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3))
-                if !Task.isCancelled { await model.refresh() }
-            }
+            while !Task.isCancelled { await model.follow() }
         }
         .onDisappear {
             model.voice.hush()

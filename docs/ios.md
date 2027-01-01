@@ -19,7 +19,7 @@ The name of the app is in [`name.xcconfig`](../name.xcconfig). The steps to conn
 
 ## Connect it
 
-The [QR code or its address](#the-code) connects the app. The address of the deck alone is enough behind Tailscale, or with [Sign-in](configuration.md#sign-in). New cards arrive as notifications when iOS lets the app look for them in the background, which it decides by itself.
+The [QR code or its address](#the-code) connects the app. The address of the deck alone is enough behind Tailscale, or with [Sign-in](configuration.md#sign-in). New cards arrive as notifications, with a button for each option: what is risky opens its card instead. They come when iOS lets the app look for them in the background, which it decides by itself, or [at once](configuration.md#notices) with a key of your own.
 
 ### The code
 
