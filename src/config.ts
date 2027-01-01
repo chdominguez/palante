@@ -102,7 +102,7 @@ const SETTINGS: Record<string, Check> = {
   extractor: words(1), screens: [v => v === false || words(1)[0](v), 'has to be a list of texts, or false'], modelSeconds: between(1, 3600),
   limits: group, 'limits.fileMB': between(0), 'limits.textMB': between(0), 'limits.pageMB': between(0), 'limits.files': between(0, 1000, true), 'limits.screens': between(0, 100, true),
   feed: group, 'feed.command': [v => v === false || words(1)[0](v), 'has to be a list of texts, or false'],
-  'feed.everySeconds': between(0), 'feed.wordsMinutes': between(0), 'feed.days': between(0), 'feed.changed': [v => typeof v === 'boolean', 'has to be true or false'], 'feed.perFolder': between(0, 1000, true),
+  'feed.everySeconds': between(0), 'feed.wordsMinutes': between(0), 'feed.days': between(0), 'feed.changed': [v => typeof v === 'boolean', 'has to be true or false'], 'feed.perFolder': between(0, 1000, true), 'feed.ageHours': between(1), 'feed.seen': between(0, 1000, true),
   transcriber: address, projects: folder, stateDir: folder, push: group,
   work: group, 'work.command': words(1), 'work.machines': group, 'work.here': text,
 }

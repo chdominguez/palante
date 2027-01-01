@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import type { FeedOptions, News, Telling } from '../src/feed.ts'
-import { setup } from './helpers.ts'
+import { answersOnScreen, setup } from './helpers.ts'
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'palante-feed-')))
 process.on('exit', () => rmSync(base, { recursive: true, force: true }))
@@ -40,8 +40,7 @@ test('what an agent shows while it works is there before it asks, and its questi
   host.say('mail', 'And the other.\n\n![A lake](two.png)\n\nQ: Send it? | Send | Wait')
   await look()
   const { lines, items } = read()
-  assert.deepEqual([lines[0], lines.at(-1)], ['A hill', 'Send it?'])
-  assert.ok(lines.includes('A lake'))
+  assert.deepEqual(lines, ['And the other', 'A hill', 'A lake', 'Send it?'])
   assert.ok((items.at(-1) as any).about.length, 'it knows what it asks about')
 })
 
@@ -112,7 +111,7 @@ test('agents take turns, and a question that blocks comes first with only what i
     await look()
   }
   const { lines } = read()
-  assert.match(lines.join(' '), /^(a1 b1 a2 b2|b1 a1 b2 a2)$/)
+  assert.match(lines.join(' '), /^(a2 b2 a1 b1|b2 a2 b1 a1)$/)
   put('work/c.png')
   host.say('c', '![c](c.png)\n\nQ: Pay for it? | Pay | Wait')
   await look()
@@ -202,4 +201,61 @@ test('a page with a part for each option is a screen for each part', async () =>
   assert.equal((items.at(-1) as any).about.length, 2)
   await look()
   assert.equal(read().posts.length, posts.length)
+})
+
+test('the newest of an agent comes first, and its question with what it is about', async () => {
+  const { host, put, look, read } = world()
+  for (const i of [1, 2, 3]) {
+    put(`work/p${i}.png`)
+    host.chats.get('a')?.entries.push({ kind: 'message', role: 'user', text: `Task ${i}` })
+    host.say('a', `![p${i}](p${i}.png)`, 'working')
+    host.chats.get('a')!.entries.push({ kind: 'tool' })
+    await look()
+  }
+  assert.deepEqual(read().lines, ['p3', 'p2', 'p1'])
+  host.say('a', 'Ready.\n\nQ: Publish it? | Publish | Wait')
+  await look()
+  const { lines, items, posts } = read()
+  assert.deepEqual(lines, ['Ready', 'p3', 'Publish it?', 'p2', 'p1'])
+  assert.deepEqual((items[2] as any).about.map((id: string) => posts.find(p => p.id === id)!.title), ['p3'])
+})
+
+test('without a model a picture that is only named is shown when it is the only one of its message', async () => {
+  const { host, put, look, read } = world()
+  for (const name of ['one', 'two', 'three']) put(`work/${name}.png`)
+  host.say('a', 'It is in `one.png`.')
+  await look()
+  assert.deepEqual(read().posts.flatMap(p => p.file?.name ?? []), ['one.png'])
+  host.say('b', 'They are in `two.png` and `three.png`.')
+  await look()
+  assert.deepEqual(read().posts.flatMap(p => p.file?.name ?? []), ['one.png'])
+})
+
+test('what nobody named in a main checkout is of the project', async () => {
+  const { host, put, look, read } = world({ tell: async ({ things }) => things.map((t, i) => told(t.file.name, { id: i + 1 })) })
+  host.place = { ...host.place, repo: 'garden', name: 'agent', fixed: true } as any
+  host.say('a', 'At it.', 'working')
+  await look()
+  put('work/mine.png'); put('work/its.png'); put('own/drawn.png')
+  host.say('a', 'I made `its.png`.')
+  await look()
+  const by = Object.fromEntries(read().posts.map(p => [p.title, p.agent]))
+  assert.equal(by['mine.png'], 'garden')
+  assert.notEqual(by['its.png'], 'garden')
+  assert.notEqual(by['drawn.png'], 'garden')
+})
+
+test('a question asked with a tool comes after the rest of its task too', async () => {
+  const { host, put, look, read } = world(), { ask } = answersOnScreen(host)
+  put('work/old.png'); put('work/new.png')
+  host.say('a', '![old](old.png)', 'working')
+  host.chats.get('a')!.entries.push({ kind: 'tool' })
+  await look()
+  host.chats.get('a')!.entries.push({ kind: 'message', role: 'user', text: 'Now another' })
+  host.say('a', '![new](new.png)', 'working')
+  host.chats.get('a')!.entries.push({ kind: 'tool' })
+  await look()
+  ask('a', 'One thing first.', [{ question: 'Publish it?', options: ['Publish', 'Wait'] }])
+  await look()
+  assert.deepEqual(read().lines, ['One thing first', 'new', 'Publish it?', 'old'])
 })
