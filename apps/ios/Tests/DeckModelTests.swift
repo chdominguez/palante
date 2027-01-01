@@ -37,6 +37,19 @@ import WebKit
         #expect(service.log.suffix(2) == ["colour undone", "merge back"])
     }
 
+    @Test func aNoticePutAwayLeavesItsAnswerToTakeBack() async {
+        await model.push(.option(0))
+        model.hideToast()
+        #expect(model.toast == nil && model.canGoBack)
+        await model.back()
+        #expect(model.shown?.id == "colour")
+        // The tutorial asks for a tap on it.
+        model.gate = { _ in true }
+        await model.push(.option(0))
+        model.hideToast()
+        #expect(model.toast?.step != nil)
+    }
+
     @Test func aRemovedPhoneKeepsNothingOnScreen() async {
         service.broken = .unreachable
         await model.refresh()

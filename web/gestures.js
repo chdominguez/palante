@@ -5,9 +5,9 @@ const PUSH_RISKY = 0.9
 
 /**
  * One finger, one direction. Across a lane pushes it (right) or asks about it (left).
- * Up puts the card off, down goes back.
+ * Up puts the card off, down goes back, both after `away` pixels.
  */
-export function swipes(root, { lane, ask, up, down, tap }) {
+export function swipes(root, { lane, ask, up, down, tap, away = AWAY }) {
   let g
 
   const reset = () => {
@@ -38,7 +38,7 @@ export function swipes(root, { lane, ask, up, down, tap }) {
     }
     if (g.axis === 'y') {
       root.style.setProperty('--y', `${dy}px`)
-      root.dataset.to = dy < -AWAY ? 'up' : dy > AWAY ? 'down' : ''
+      root.dataset.to = dy < -away ? 'up' : dy > away ? 'down' : ''
     } else if (g.lane) {
       const need = 'risky' in g.lane.dataset ? PUSH_RISKY : PUSH
       const share = dx / (g.width - 60)

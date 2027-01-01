@@ -314,8 +314,31 @@ private struct ToastView: View {
             .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
             .padding(.horizontal, 12).padding(.top, 2)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .modifier(SwipeUp(calm: model.calm, done: model.hideToast))
             .id(toast.id)
             .transition(.move(edge: .top).combined(with: .opacity))
         }
+    }
+}
+
+/// Follows the finger up, and goes back to its place after a short swipe.
+private struct SwipeUp: ViewModifier {
+    let calm: Bool
+    let done: () -> Void
+    @State private var lift: CGFloat = 0
+    func body(content: Content) -> some View {
+        content
+            .offset(y: lift)
+            .gesture(CardPan { phase in
+                switch phase {
+                case .began: break
+                case .moved(let by): lift = min(0, by.height)
+                case .ended(let cancelled, _):
+                    if !cancelled, lift < -20 { done() }
+                    // Also after it is done: the tutorial keeps the notice.
+                    withAnimation(calm ? nil : .snappy) { lift = 0 }
+                }
+            })
+            .accessibilityAction(.escape, done)
     }
 }

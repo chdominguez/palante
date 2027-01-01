@@ -178,6 +178,22 @@ test('the undo button takes back its own answer after another card was put off',
   assert.equal(world.engine.view().later.length, 1)
 })
 
+test('the notice goes away with a swipe up, and the answer can still be taken back', async () => {
+  await open(MERGE, COLOUR)
+  await drag('.lane', 340, 0)
+  await title('Red or blue?')
+  const undo = page.getByRole('button', { name: 'Undo' })
+  await drag('.toast', 0, -12)
+  assert.equal(await undo.count(), 1, 'a short one leaves it')
+  await drag('.toast button', 0, -34)
+  assert.equal(await undo.count(), 0)
+  await title('Red or blue?')
+  await drag('.media', 0, 180)
+  await title('Merge the parser?')
+  await page.waitForTimeout(3300)
+  assert.equal(world.host.sent.length, 0)
+})
+
 test('asking sends the card away and it returns with the reply', async () => {
   await open(MERGE)
   await drag('.lane', -150, 0, false)
