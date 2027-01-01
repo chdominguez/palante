@@ -155,6 +155,49 @@ import XCTest
         XCTAssert(any("running").waitForExistence(timeout: 15))
     }
 
+    func testARepoFromItsAddress() {
+        openDeck("-fresh", "-clone", "40")
+        any("new").tap()
+        XCTAssert(any("task").waitForExistence(timeout: 5))
+        any("task").typeText("Add a compact mode")
+        app.buttons["repo"].tap()
+        XCTAssert(any("new-project").waitForExistence(timeout: 5))
+        app.searchFields.firstMatch.tap()
+        app.searchFields.firstMatch.typeText("https:shop")
+        app.buttons["clone"].tap()
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Not the address of a repo'")).firstMatch.waitForExistence(timeout: 5))
+        shot("clone-wrong")
+        app.searchFields.buttons.firstMatch.tap() // clears it
+        app.searchFields.firstMatch.typeText("https://git.example.com/acme/lost-shop")
+        shot("clone-pasted")
+        app.buttons["clone"].tap()
+        XCTAssert(any("reason").waitForExistence(timeout: 40))
+        shot("clone-failed")
+        app.buttons["repo"].tap()
+        XCTAssert(app.buttons["clone"].waitForExistence(timeout: 5), "its address is there to try again")
+        app.buttons["Close"].firstMatch.tap()
+
+        app.buttons["repo"].tap()
+        XCTAssert(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        app.searchFields.buttons.firstMatch.tap()
+        any("new-project").tap()
+        XCTAssert(any("project-name").waitForExistence(timeout: 5))
+        any("project-name").tap() // on a slow Mac it does not get the focus by itself when it comes from the search
+        any("project-name").typeText("git@git.example.com:acme/garden-shop.git\n")
+        XCTAssert(app.buttons["cloning"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["create"].isEnabled)
+        shot("clone-running")
+        // It goes on with the box closed.
+        app.buttons["close-new"].tap()
+        XCTAssert(any("task").waitForNonExistence(timeout: 5))
+        any("new").tap()
+        let chosen = expectation(for: NSPredicate(format: "exists == true AND value == 'garden-shop'"), evaluatedWith: app.buttons["repo"])
+        XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 90), .completed)
+        shot("clone-chosen")
+        app.buttons["create"].tap()
+        XCTAssert(any("running").waitForExistence(timeout: 15))
+    }
+
     func testANewAgentThatDoesNotStart() {
         openDeck("-fresh")
         any("new").tap()

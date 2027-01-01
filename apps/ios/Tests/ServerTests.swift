@@ -122,6 +122,22 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         #expect(seen == ["/api/repos", "/api/hear", "/api/programs", "/api/projects", "/api/launches", "/api/launches/l/undo", "/api/launches/l/retry"])
     }
 
+    @Test func aRepoIsBroughtFromItsAddress() async throws {
+        nonisolated(unsafe) var seen: [String] = []
+        Stub.reply = { request, body in
+            seen.append("\(request.httpMethod!) \(request.url!.path())")
+            if request.url!.path() == "/api/repos" { return (200, #"{"repos":[],"recent":[],"clones":[{"id":"c","url":"https://git.example.com/a/shop","host":"git.example.com","name":"shop","state":"failed","percent":3,"error":"offline"}]}"#) }
+            if request.url!.path().hasSuffix("/cancel") { return (200, "{}") }
+            #expect(request.httpMethod == "GET" || (try? JSONDecoder().decode([String: String].self, from: body)) == ["url": "a/shop"])
+            return (200, #"{"id":"c","url":"https://github.com/a/shop","host":"github.com","name":"shop","state":"running","percent":42}"#)
+        }
+        #expect(try await server.repos().clones?.first.map(Say.notCloned)?.contains("git.example.com") == true)
+        #expect(try await server.clone("a/shop").percent == 42)
+        #expect(try await server.cloned("c").state == .running)
+        try await server.cancelClone("c")
+        #expect(seen == ["GET /api/repos", "POST /api/clones", "GET /api/clones/c", "POST /api/clones/c/cancel"])
+    }
+
     @Test func answersCarryTheOriginTheServerAsksFor() async throws {
         nonisolated(unsafe) var seen: [(String, String?, String)] = []
         Stub.reply = { request, body in seen.append((request.url!.path(), request.value(forHTTPHeaderField: "Origin"), String(decoding: body, as: UTF8.self))); return (200, "{}") }

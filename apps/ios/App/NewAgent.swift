@@ -9,6 +9,11 @@ import SwiftUI
     private(set) var repo: String?
     /// A place that is not in the lists yet.
     private var extra: Repo?
+    /// On its way. It is chosen once it is there.
+    private(set) var cloning: Clone?
+    /// Of a repo that did not come, to try again.
+    private(set) var address = ""
+    @ObservationIgnored private var picks = 0
     private(set) var brain: Brain?
     private(set) var sending = false
     private(set) var trouble: String?
@@ -61,6 +66,9 @@ import SwiftUI
         if let new { extra = new }
         byHand = true
         picking = false
+        picks += 1
+        cloning = nil
+        if !address.isEmpty { (address, trouble) = ("", nil) }
     }
     /// With the effort that it had the last time.
     func choose(_ program: Program, _ thinker: Model?) {
@@ -68,6 +76,59 @@ import SwiftUI
         thinking = false
     }
     func push(_ effort: String?) { brain?.effort = effort }
+    /// Anything that can only be the address of a repo. The server reads it.
+    func clones(_ text: String) -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.repos?.clones != nil && !text.hasPrefix("~") && !text.contains(where: \.isWhitespace) && text.firstIndex { ":/".contains($0) }.map { $0 > text.startIndex } ?? false
+    }
+    /// Back to the task while the repo comes, or the reason why it cannot.
+    func bring(_ text: String) async -> String? {
+        do {
+            let before = picks, clone = try await model.service.clone(text)
+            // Another one was chosen meanwhile: this one only goes to the list.
+            guard picks == before, !done else { return nil }
+            switch clone.state {
+            case .failed: return Say.notCloned(clone)
+            case .done: if let id = clone.repo { choose(id, new: Repo(id: id, name: clone.name)) }
+            case .running: (cloning, address, trouble, picking) = (clone, "", nil, false)
+            }
+            return nil
+        } catch { return Say.trouble(error) }
+    }
+    /// Until it is there, or the box closes. The server goes on without it.
+    func follow() async {
+        guard let id = cloning?.id else { return }
+        while true {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled, cloning?.id == id else { return }
+            let now: Clone
+            do { now = try await model.service.cloned(id) } catch Trouble.closed { now = Clone(state: .failed) } catch { continue }
+            guard !Task.isCancelled, cloning?.id == id else { return }
+            guard now.state != .running else { cloning = now; continue }
+            cloning = nil
+            // Cancelled somewhere else, it has nothing to say.
+            if now.state == .failed, !now.id.isEmpty { tell(now) }
+            guard let new = now.repo else { return }
+            extra = Repo(id: new, name: now.name)
+            (repo, byHand) = (new, true)
+            Haptics.nudge()
+            AccessibilityNotification.Announcement(now.name).post()
+            // Not in this task, which ends with the clone.
+            Task { [model] in _ = await model.loadRepos() }
+            return
+        }
+    }
+    func cancel() {
+        guard let id = cloning?.id else { return }
+        cloning = nil
+        Task { [service = model.service] in try? await service.cancelClone(id) }
+    }
+    /// Said once: then the server puts it away.
+    private func tell(_ clone: Clone) {
+        (address, trouble) = (clone.url, Say.notCloned(clone))
+        Haptics.failed()
+        Task { [service = model.service] in try? await service.cancelClone(clone.id) }
+    }
     func look(for name: String) async throws -> Found { try await model.service.project(name) }
     func loadPrograms() async {
         await model.loadPrograms()
@@ -77,6 +138,9 @@ import SwiftUI
     func load() async {
         guard await model.loadRepos() else { return trouble = String(localized: "Offline") }
         if known == nil { repo = model.repos?.recent.first }
+        // One that was left on its way when the box was closed.
+        guard !byHand, cloning == nil, let left = model.repos?.clones?.last else { return }
+        if left.state == .running { cloning = left } else { tell(left) }
     }
     /// A repo named aloud is only proposed, and never over one chosen by hand.
     func hear(_ said: Dictated) {
@@ -89,7 +153,7 @@ import SwiftUI
     }
 
     func submit() async {
-        guard !sending else { return }
+        guard !sending, cloning == nil else { return }
         sending = true
         defer { sending = false }
         trouble = nil
@@ -151,6 +215,7 @@ struct NewAgentView: View {
         .onAppear { if !model.voice.listening { writing = true } }
         .task { await box.load() }
         .task { await box.loadPrograms() }
+        .task(id: box.cloning?.id) { await box.follow() }
     }
 
     private var head: some View {
@@ -222,12 +287,33 @@ struct NewAgentView: View {
         }
     }
 
-    private var place: some View {
-        Button { box.picking = true } label: {
-            pill(box.repo?.hasPrefix("new:") == true ? "folder.badge.plus" : "arrow.triangle.branch", box.place ?? String(localized: "Repo"), height: 52)
+    @ViewBuilder private var place: some View {
+        if let clone = box.cloning {
+            // One shape no wider than the one it takes the place of, or the box would grow and shrink.
+            HStack(spacing: 0) {
+                Button { box.picking = true } label: {
+                    Text(clone.name).lineLimit(1).truncationMode(.middle).frame(minWidth: 40)
+                        .strong().foregroundStyle(.text).padding(.leading, 16).frame(minHeight: 52).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cloning \(clone.name)").accessibilityValue((Double(clone.percent) / 100).formatted(.percent)).accessibilityIdentifier("cloning")
+                Button { box.cancel() } label: {
+                    Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.text).frame(width: 44).frame(minHeight: 52).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Cancel").accessibilityIdentifier("cancel-clone")
+            }
+            .background(alignment: .leading) {
+                GeometryReader { Color.go.opacity(0.35).frame(width: $0.size.width * Double(clone.percent) / 100) }
+            }
+            .background(.knob).clipShape(.rect(cornerRadius: 52 / 3))
+            .animation(model.calm ? nil : .linear(duration: 0.6), value: clone.percent)
+        } else {
+            Button { box.picking = true } label: {
+                pill(box.repo?.hasPrefix("new:") == true ? "folder.badge.plus" : "arrow.triangle.branch", box.place ?? String(localized: "Repo"), height: 52)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Repo").accessibilityValue(box.place ?? "").accessibilityIdentifier("repo")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Repo").accessibilityValue(box.place ?? "").accessibilityIdentifier("repo")
     }
 
     @ViewBuilder private var ear: some View {
@@ -248,23 +334,42 @@ struct NewAgentView: View {
         Button { Task { await box.submit() } } label: {
             Text(box.again ? "Retry" : "Create").font(.title3).strong().lineLimit(1).fixedSize()
                 .foregroundStyle(.ink).padding(.horizontal, 20).frame(minHeight: 52).background(.text, in: .rect(cornerRadius: 18))
-                .opacity(box.sending ? 0.4 : 1)
+                .opacity(box.sending || box.cloning != nil ? 0.4 : 1)
         }
-        .buttonStyle(.plain).disabled(box.sending).accessibilityIdentifier("create")
+        .buttonStyle(.plain).disabled(box.sending || box.cloning != nil).accessibilityIdentifier("create")
     }
 }
 
 private struct RepoPicker: View {
     let box: NewAgent
     let model: DeckModel
-    @State private var search = ""
+    @State private var search: String
+    /// Why what is in the search cannot be cloned.
+    @State private var wrong: String?
+    @State private var asking = false
     @Environment(\.dismiss) private var dismiss
+
+    init(box: NewAgent, model: DeckModel) {
+        (self.box, self.model) = (box, model)
+        _search = State(initialValue: box.address)
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 if let repos = model.repos {
-                    if repos.folders != nil {
+                    if box.clones(search) {
+                        Button { Task { await clone() } } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Clone")
+                                    if let wrong { Text(wrong).font(.subheadline).fontWeight(.medium).foregroundStyle(.caution) }
+                                }
+                            } icon: { Image(systemName: "square.and.arrow.down") }
+                                .strong().foregroundStyle(.text).frame(minHeight: 36).opacity(asking ? 0.4 : 1)
+                        }
+                        .disabled(asking).listRowBackground(Color.clear).accessibilityIdentifier("clone")
+                    } else if repos.folders != nil {
                         NavigationLink { NewProject(box: box, name: search) } label: { Label("New project", systemImage: "folder.badge.plus").strong().foregroundStyle(.text).frame(minHeight: 36) }
                             .listRowBackground(Color.clear).accessibilityIdentifier("new-project")
                     }
@@ -280,12 +385,24 @@ private struct RepoPicker: View {
             .background(.raised)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
             .autocorrectionDisabled().textInputAutocapitalization(.never)
+            .onSubmit(of: .search) { if box.clones(search) { Task { await clone() } } }
+            .onChange(of: search) { wrong = nil }
             .navigationTitle("Repo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
         .presentationBackground(.raised)
         .task { if model.repos == nil { await box.load() } }
+    }
+
+    private func clone() async {
+        guard !asking else { return }
+        asking = true
+        defer { asking = false }
+        let asked = search, said = await box.bring(asked)
+        guard let said, asked == search else { return }
+        wrong = said
+        AccessibilityNotification.Announcement(said).post()
     }
 
     private func matches(_ name: String) -> Bool {
@@ -375,7 +492,14 @@ private struct NewProject: View {
         looking = true
         defer { looking = false }
         do {
-            let asked = name, new = try await box.look(for: asked)
+            let asked = name
+            if box.clones(asked) {
+                guard let said = await box.bring(asked), asked == name else { return }
+                trouble = said
+                writing = true
+                return AccessibilityNotification.Announcement(said).post()
+            }
+            let new = try await box.look(for: asked)
             guard asked == name else { return }
             if new.state == .new, let id = new.id { return box.choose(id, new: Repo(id: id, name: new.name)) }
             found = new

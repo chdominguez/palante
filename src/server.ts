@@ -254,10 +254,17 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       return heard
     }
 
-    if (route === 'GET repos') return { ...await engine.launches.repos(), folders: await engine.launches.folders() }
+    if (route === 'GET repos') return { ...await engine.launches.repos(), folders: await engine.launches.folders(), clones: engine.launches.cloning }
     if (route === 'GET programs') return engine.launches.programs.list()
     // Only looks: the folder is made when the agent starts.
     if (route === 'POST projects') return engine.launches.find((await readBody(req)).name)
+    // It goes on by itself, and whoever asked comes back to see how far it is.
+    if (route === 'POST clones') return engine.launches.clone((await readBody(req)).url)
+    if (route === 'GET clones/:id') return engine.launches.clones.find(id) ?? (() => { throw new HttpError(404, 'No such clone') })()
+    if (route === 'POST clones/:id/cancel') {
+      await engine.launches.clones.cancel(id)
+      return {}
+    }
     if (route === 'POST launches') {
       const { repo, task, ...choice } = await readBody(req)
       return publicLaunch(await engine.launches.add(repo, task, choice))

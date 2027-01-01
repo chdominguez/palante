@@ -11,6 +11,8 @@ final class SampleDeck: DeckService {
     private(set) var log: [String] = []
     private var launches: [Launch] = []
     private var used: [String] = []
+    private var clones: [(clone: Clone, since: ContinuousClock.Instant)] = []
+    private var brought: [Repo] = []
     private var chosen: [Brain] = []
     var work = Now()
     var year = Recap.sample
@@ -34,6 +36,14 @@ final class SampleDeck: DeckService {
         if asked > 0 { return asked }
         #endif
         return 5
+    }
+    /// The same for how long a clone takes, with `-clone`.
+    private var cloning: Duration {
+        #if DEBUG
+        let asked = UserDefaults.standard.double(forKey: "clone")
+        if asked > 0 { return .seconds(asked) }
+        #endif
+        return patience * 5
     }
 
     init(_ cards: [Card] = [colour, merge], undoSeconds: Double = undo, patience: Duration = .seconds(1.6)) {
@@ -119,7 +129,7 @@ final class SampleDeck: DeckService {
 
     func repos() async throws -> Repos {
         if let broken { throw broken }
-        return Repos(repos: ["api", "blog", "catalog", "infrastructure-and-deployment-scripts", "mobile", "sample", "web", "web-shop"].map { Repo(id: $0, name: $0) }, recent: used, hidden: [Repo(id: "old-shop", name: "old-shop")], folders: [Repo(id: "folder:/old-site", name: "old-site")])
+        return Repos(repos: ["api", "blog", "catalog", "infrastructure-and-deployment-scripts", "mobile", "sample", "web", "web-shop"].map { Repo(id: $0, name: $0) } + brought, recent: used, hidden: [Repo(id: "old-shop", name: "old-shop")], folders: [Repo(id: "folder:/old-site", name: "old-site")], clones: clones.map { look($0) })
     }
     func programs() async throws -> Programs {
         if let broken { throw broken }
@@ -134,6 +144,33 @@ final class SampleDeck: DeckService {
         if let broken { throw broken }
         let slug = name.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
         return slug.isEmpty ? Found(state: .invalid, name: "") : slug == "old-site" ? Found(state: .there, id: "folder:/old-site", name: slug) : Found(state: .new, id: "new:\(slug)", name: slug)
+    }
+    /// One whose name has "lost" in it does not come.
+    func clone(_ address: String) async throws -> Clone {
+        if let broken { throw broken }
+        let parts = address.split { ":/@".contains($0) }.map(String.init)
+        guard parts.count > 2, let name = parts.last?.replacing(".git", with: "") else { return Clone(state: .failed, error: "address") }
+        clones.append((Clone(id: UUID().uuidString, url: address, host: parts[1], name: name, state: .running), .now))
+        return clones.last!.clone
+    }
+    func cloned(_ id: String) async throws -> Clone {
+        if let broken { throw broken }
+        guard let i = clones.firstIndex(where: { $0.clone.id == id }) else { throw Trouble.closed }
+        let clone = look(clones[i])
+        if let repo = clone.repo {
+            clones.remove(at: i)
+            brought.append(Repo(id: repo, name: clone.name))
+            used.insert(repo, at: 0)
+        }
+        return clone
+    }
+    func cancelClone(_ id: String) async throws { clones.removeAll { $0.clone.id == id } }
+    private func look(_ one: (clone: Clone, since: ContinuousClock.Instant)) -> Clone {
+        var clone = one.clone
+        clone.percent = min(100, Int((ContinuousClock.now - one.since) / cloning * 100))
+        if clone.percent > 30, clone.name.contains("lost") { (clone.state, clone.error) = (.failed, "missing") }
+        else if clone.percent == 100 { (clone.state, clone.repo) = (.done, clone.name) }
+        return clone
     }
     func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch {
         if let broken { throw broken }

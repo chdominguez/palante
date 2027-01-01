@@ -200,6 +200,9 @@ textarea::placeholder { color: var(--muted) }
 .foot { display: flex; gap: 10px; align-items: center }
 .repo { display: flex; align-items: center; gap: 8px; min-width: 0; height: 52px; padding: 0 16px; border-radius: 18px; background: var(--knob); font-weight: 600 }
 .repo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .repo .i { font-size: 16px; color: var(--muted) }
+@property --done { syntax: '<percentage>'; inherits: false; initial-value: 0% }
+.coming { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 32%, var(--knob)) var(--done), transparent 0) var(--knob); transition: --done .6s linear }
+.halt { background: var(--knob) } .halt[hidden], .error[hidden] { display: none } .halt + .go { margin-left: auto }
 .ear { width: 52px; height: 52px; border-radius: 50%; background: var(--knob); display: grid; place-items: center; font-size: 22px; flex: none; margin-left: auto }
 .ear[aria-pressed=true] { background: var(--accent); color: var(--on-accent) } .ear[aria-pressed=true] .i { scale: 1 calc(1 + var(--level, 0)) }
 .go { height: 52px; padding: 0 22px; border-radius: 18px; background: var(--text); color: var(--ink); font-size: 19px; font-weight: 700; flex: none }
@@ -218,7 +221,7 @@ textarea::placeholder { color: var(--muted) }
 .repos h2 { font-size: 14px; font-weight: 600; color: var(--muted); padding: 14px 4px 6px } .repos h2:first-child { padding-top: 2px }
 .repos button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 4px; text-align: left; font-weight: 600 }
 .repos button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .repos .i { color: var(--accent); font-size: 20px } .repos .fresh .i { color: var(--muted) }
-.repos small { display: block; font-size: 14px; color: var(--muted); font-weight: 500 } .repos > p { padding: 14px 4px; color: var(--muted) }
+.repos .fresh small { color: var(--amber); white-space: normal; overflow-wrap: anywhere } .repos small { display: block; font-size: 14px; color: var(--muted); font-weight: 500 } .repos > p { padding: 14px 4px; color: var(--muted) }
 .repos button:focus-visible { outline-offset: -2px }
 
 @media (max-width: 350px) { .repo .i:first-child { display: none } .go { padding: 0 14px; font-size: 17px } .foot { gap: 8px } .repo { padding: 0 12px } }

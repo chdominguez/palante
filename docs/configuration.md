@@ -15,7 +15,7 @@
 | `orca.exclude` | Workspace names or session ids to leave out. |
 | `orca.maxAgeDays` | Chats quiet for longer are left out. |
 | `orca.agent` | Which agent starts until you choose another: an id from `orca agent installed`. The first of that list by default. |
-| `projects` | Folder where new projects go, like `~/Projects`. Without it, only repos that are already in Orca can be chosen. |
+| `projects` | Folder where new projects and the repos you clone go, like `~/Projects`. Without it, only repos that are already in Orca can be chosen. |
 | `t3.url` | Address of the server of [T3 Code](t3-code.md). |
 | `extractor` | Command that finds the decision, or what is left undone, in a message. |
 | `screens` | Command that chooses what a card shows before its options, like the one of `extractor`. By default that same one, if it has `{prompt}` in it, and `false` leaves it to fixed rules. |

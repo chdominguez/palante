@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createSite } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -11,6 +11,7 @@ import { createApp } from '../src/server.ts'
 import { SignIn } from '../src/signin.ts'
 import type { Pull } from '../src/pull.ts'
 import { answersOnScreen, closes, creates, EXPORT, setup, thinks } from '../test/helpers.ts'
+import { sshTo } from '../test/ssh.ts'
 
 const name = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit'
 const SHOTS = process.env.SHOTS
@@ -603,6 +604,67 @@ test('a new project gets its agent, and a folder that is there is offered', asyn
   await title('Red or blue?')
   await plus().click()
   await page.getByRole('button', { name: 'Repo: corner-shop' }).waitFor()
+})
+
+test('the address of a repo clones it where projects go, and it is chosen once it is there', async () => {
+  const projects = join(folder, 'cloned'), ssh = sshTo(folder, join(folder, 'hosts')), place = (name: string) => page.getByRole('button', { name, exact: true })
+  for (const name of ['acme/garden-shop', 'acme/tools']) await ssh.make(name)
+  await start(false, undefined, projects)
+  const search = page.getByRole('searchbox', { name: 'Search' }), clone = page.getByRole('button', { name: 'Clone' })
+  const started = creates(world.host, REPOS)
+  await open(COLOUR)
+  await plus().click()
+  await task().fill('Add a compact mode')
+  await place('Repo').click()
+  await search.fill('https:example')
+  await clone.click()
+  await page.getByText('Not the address of a repo').waitFor()
+  await shot('clone-wrong')
+
+  ssh.wait(30)
+  await search.fill('git@git.example.com:acme/garden-shop.git')
+  await shot('clone-pasted')
+  await search.press('Enter')
+  await place('Cloning garden-shop, 0%').waitFor()
+  assert.equal(await go().isDisabled(), true)
+  const { clones } = world.engine.launches, find = clones.find.bind(clones)
+  clones.find = id => ({ ...find(id)!, percent: 42 })
+  await place('Cloning garden-shop, 42%').waitFor()
+  await shot('clone-running')
+  clones.find = find
+  // The box closed, it goes on, and the next one takes it up.
+  await page.getByRole('button', { name: 'Close' }).click()
+  await page.reload()
+  await plus().click()
+  await place('Cloning garden-shop, 0%').waitFor()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await place('Repo').waitFor()
+  while (readdirSync(projects).length) await page.waitForTimeout(50)
+
+  ssh.wait(0)
+  ssh.say('ERROR: Repository not found.')
+  await place('Repo').click()
+  await page.getByRole('button', { name: 'New project' }).click()
+  await page.getByRole('textbox', { name: 'Name or path' }).fill('git@git.example.com:acme/garden-shop.git')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByText("garden-shop doesn't exist or is private").waitFor()
+  await shot('clone-failed')
+  ssh.say('')
+  await place('Repo').click()
+  assert.equal(await search.inputValue(), 'git@git.example.com:acme/garden-shop.git', 'ready to try again')
+  await clone.click()
+  await place('Repo: garden-shop').waitFor()
+  await shot('clone-chosen')
+  assert.equal(await page.getByRole('alert').isVisible(), false)
+
+  await place('Repo: garden-shop').click()
+  await search.fill('https://git.example.com/acme/garden-shop/tree/main')
+  await clone.click()
+  await place('Repo: garden-shop').waitFor()
+  assert.deepEqual(readdirSync(projects), ['garden-shop'], 'not twice')
+  await go().click()
+  await runs()
+  assert.deepEqual(started.map(s => s[0]), ['garden-shop'])
 })
 
 test('an agent that does not start opens the box again with its words and the reason', async () => {

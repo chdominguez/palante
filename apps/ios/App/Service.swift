@@ -34,6 +34,11 @@ protocol DeckService: AnyObject {
     func programs() async throws -> Programs
     /// What a name for a project, or the path of a folder, would give. Nothing is made yet.
     func project(_ name: String) async throws -> Found
+    /// Brings the repo of an address. It comes back at once, and `cloned` says how far it is.
+    func clone(_ address: String) async throws -> Clone
+    func cloned(_ id: String) async throws -> Clone
+    /// Also puts away one that failed.
+    func cancelClone(_ id: String) async throws
     func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch
     func undoLaunch(_ id: String) async throws -> Launch
     func retryLaunch(_ id: String) async throws -> Launch
@@ -134,6 +139,9 @@ final class Server: DeckService {
     func repos() async throws -> Repos { try await decode(send(request("api/repos", timeout: 45))) }
     func programs() async throws -> Programs { try await decode(send(request("api/programs", timeout: 45))) }
     func project(_ name: String) async throws -> Found { try await decode(post("api/projects", ["name": name], timeout: 45)) }
+    func clone(_ address: String) async throws -> Clone { try await decode(post("api/clones", ["url": address], timeout: 45)) }
+    func cloned(_ id: String) async throws -> Clone { try await get("api/clones/\(id)") }
+    func cancelClone(_ id: String) async throws { _ = try await post("api/clones/\(id)/cancel", [String: String]()) }
     func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch {
         try await decode(post("api/launches", ["repo": repo, "task": task, "program": brain?.program, "model": brain?.model, "effort": brain?.effort].compactMapValues(\.self), timeout: 45))
     }

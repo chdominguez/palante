@@ -1938,6 +1938,127 @@
           }
         }
       }
+    },
+    "Clone": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clonar"
+          }
+        }
+      }
+    },
+    "Cloning %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clonando %@"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar"
+          }
+        }
+      }
+    },
+    "Not the address of a repo": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No es la dirección de un repo"
+          }
+        }
+      }
+    },
+    "Another %@ is there already": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya hay otro %@"
+          }
+        }
+      }
+    },
+    "%@ doesn't exist or is private": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no existe o es privado"
+          }
+        }
+      }
+    },
+    "No access to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin acceso a %@"
+          }
+        }
+      }
+    },
+    "No space left on the server": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No queda sitio en el servidor"
+          }
+        }
+      }
+    },
+    "The server doesn't know the SSH key of %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor no conoce la clave SSH de %@"
+          }
+        }
+      }
+    },
+    "%@ was cut off halfway": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ se ha quedado a medias"
+          }
+        }
+      }
+    },
+    "%@ not cloned": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no se ha clonado"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -599,6 +599,19 @@ enum Say {
         default: String(localized: "Not sent")
         }
     }
+    static func notCloned(_ clone: Clone) -> String {
+        switch clone.error {
+        case "address": String(localized: "Not the address of a repo")
+        case "taken": String(localized: "Another \(clone.name) is there already")
+        case "missing": String(localized: "\(clone.name) doesn't exist or is private")
+        case "denied": String(localized: "No access to \(clone.name)")
+        case "offline": String(localized: "\(clone.host) not answering")
+        case "full": String(localized: "No space left on the server")
+        case "host": String(localized: "The server doesn't know the SSH key of \(clone.host)")
+        case "cut": String(localized: "\(clone.name) was cut off halfway")
+        default: String(localized: "\(clone.name) not cloned")
+        }
+    }
     static func effort(_ value: String) -> String {
         switch value {
         case "none": String(localized: "None")
