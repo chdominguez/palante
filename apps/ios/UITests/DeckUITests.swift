@@ -674,8 +674,8 @@ import XCTest
 
     // Options with pictures
 
-    private func swipe(_ dy: CGFloat) {
-        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: dy < 0 ? 0.6 : 0.4))
+    private func swipe(_ dy: CGFloat, at y: CGFloat? = nil) {
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: y ?? (dy < 0 ? 0.6 : 0.4)))
         start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: 0, dy: dy)), withVelocity: 900, thenHoldForDuration: 0)
     }
     private func seen(_ id: String, line: UInt = #line) {
@@ -684,39 +684,123 @@ import XCTest
     }
 
     private func feed(_ name: String, _ more: String...) {
-        open(["-taught", "YES", "-server", "story"] + more)
-        seen("story-question")
-        shot("story-\(name)-question")
-        for (i, option) in ["Side panel", "Top bar", "Bottom sheet"].enumerated() {
+        open(["-taught", "YES", "-server", "feed"] + more)
+        for (i, title) in ["The hill goes on top", "The lake, in the middle", "The whole letter"].enumerated() {
+            seen("post-\(title)")
+            sleep(2)
+            shot("feed-\(name)-\(i + 1)")
             swipe(-260)
-            seen("shot-\(option)")
-            sleep(1)
-            shot("story-\(name)-\(i + 1)")
         }
-        swipe(-260)
-        question("Where do the filters go?")
+        question("When do I send it?")
         sleep(1)
-        shot("story-\(name)-lanes")
+        shot("feed-\(name)-question")
     }
-    func testOptionsWithPicturesGoByLikeAFeed() {
+    /// Over a question, from side to side.
+    private func side(_ dx: CGFloat) {
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: dx < 0 ? 0.8 : 0.2, dy: 0.25))
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: 0)), withVelocity: 900, thenHoldForDuration: 0)
+    }
+
+    func testTheFeed() {
         feed("light")
-        // Back to a picture, and it opens to look closer.
-        swipe(260)
-        seen("shot-Bottom sheet")
-        any("shot-Bottom sheet").tap()
-        seen("zoom")
+        XCTAssert(any("post-The whole letter").exists, "what it is about stays over it")
+        side(200)
+        seen("post-The lake, in the middle")
+        question("When do I send it?")
         sleep(1)
-        shot("story-zoom")
+        shot("feed-side")
+        // Down, and it is only the picture, which opens to look closer.
+        swipe(260)
+        XCTAssertFalse(lane("Today").exists && lane("Today").isHittable)
+        any("post-The lake, in the middle").tap()
+        seen("zoom")
         let whole = any("zoom").frame.width
         any("zoom").doubleTap()
         sleep(1)
-        shot("story-zoom-closer")
         XCTAssertGreaterThan(any("zoom").frame.width, whole * 2)
         any("close-file").tap()
-        seen("shot-Bottom sheet")
-        // Past the lanes comes the next card, and the answer goes from them.
         swipe(-260)
+        question("When do I send it?")
+        // Your own words, with the picture in sight.
+        lane("other").tap()
+        XCTAssert(any("words").waitForExistence(timeout: 5))
+        any("words").typeText("On Friday")
+        sleep(1)
+        shot("feed-words")
+        drag(any("send"), 260, 0)
+        // A film, which goes on under its question.
+        seen("post-Ad of two seconds")
+        film("Ad of two seconds", "Playing")
+        XCTAssertFalse(any("settings").isHittable, "the title of a film is up there")
+        shot("feed-film")
+        any("post-Ad of two seconds").tap()
+        film("Ad of two seconds", "Paused")
+        seen("settings")
+        any("post-Ad of two seconds").tap()
+        film("Ad of two seconds", "Playing")
+        swipe(-260)
+        question("Publish the ad?")
+        film("Ad of two seconds", "Playing")
+        seen("settings")
+        sleep(1)
+        shot("feed-film-question")
+        drag(lane("Publish it"), 330, 0)
+        // Nothing to see with this one.
+        question("Which colour for the button?")
+        shot("feed-alone")
+        swipe(-260)
+        question("Which of these banks does the importer have to go on reading after the change, even if some of their files arrive late?")
+        shot("feed-many")
+        let low = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.2))
+        low.press(forDuration: 0.02, thenDragTo: low.withOffset(.init(dx: 0, dy: -150)), withVelocity: 900, thenHoldForDuration: 0)
+        for (i, title) in ["Search is almost five times faster", "Two words with an accent find nothing", "The plan for the index", "The filter by dates"].enumerated() {
+            seen("post-\(title)")
+            sleep(1)
+            shot("feed-words-\(i + 1)")
+            swipe(-260)
+        }
+        seen("all-clear")
+        sleep(1)
+        shot("feed-end")
+        app.swipeUp()
+        sleep(1)
+        shot("feed-end-down")
+        any("seen-The hill goes on top").tap()
+        seen("post-The hill goes on top")
+        swipe(-260)
+        // It is where it was left, and from its top a swipe goes back.
+        seen("seen-The hill goes on top")
+        // It is there, out of sight, all the time.
+        for _ in 0..<4 where !(any("post-The hill goes on top").exists && any("post-The hill goes on top").isHittable) { swipe(260); sleep(1) }
+        seen("post-The hill goes on top")
+    }
+    func testTheFeedInTheDark() { feed("dark", "-look", "dark") }
+    func testTheFeedWithTheLargestText() {
+        feed("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
+        XCTAssert(lane("Today").exists)
+        side(200)
+        seen("post-The lake, in the middle")
+        swipe(260, at: 0.12)
+        seen("post-The lake, in the middle")
+        shot("feed-largest-down")
+    }
+    private func film(_ title: String, _ value: String, line: UInt = #line) {
+        let now = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: any("post-\(title)"))
+        XCTAssertEqual(XCTWaiter.wait(for: [now], timeout: 10), .completed, value, line: line)
+    }
+
+    /// With a server from before the feed.
+    func testThePicturesOfACardComeBeforeIt() {
+        open(["-taught", "YES", "-server", "story"])
+        for option in ["Side panel", "Top bar", "Bottom sheet"] {
+            seen("post-\(option)")
+            sleep(1)
+            shot("story-\(option)")
+            swipe(-260)
+        }
         question("Where do the filters go?")
+        sleep(1)
+        shot("story-question")
         swipe(-260)
         question("Which colour for the button?")
         swipe(260)
@@ -726,12 +810,10 @@ import XCTest
     }
     func testALongPageIsReadAtItsSize() {
         open(["-taught", "YES", "-server", "letter"])
-        seen("story-question")
-        swipe(-260)
-        seen("shot-The letter")
-        sleep(1)
+        seen("post-The letter")
+        sleep(2)
         shot("letter")
-        any("shot-The letter").tap()
+        any("post-The letter").tap()
         XCTAssert(any("close-file").waitForExistence(timeout: 8))
         XCTAssert(app.webViews.staticTexts["The spring letter"].waitForExistence(timeout: 20))
         sleep(1)
@@ -741,73 +823,22 @@ import XCTest
         XCTAssertLessThan(last.frame.maxY, bottom, "the rest of the page is out of reach")
         shot("letter-further")
         any("close-file").tap()
-        seen("shot-The letter")
+        seen("post-The letter")
         swipe(-260)
         question("Send the letter?")
     }
-    func testOptionsWithPicturesInTheDark() { feed("dark", "-look", "dark") }
-
-    func testAFilmFillsItsScreenAndPlaysOnlyThere() {
-        open(["-taught", "YES", "-server", "film"])
-        seen("story-question")
-        func film(_ value: String, line: UInt = #line) {
-            let now = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: any("shot-Ad"))
-            XCTAssertEqual(XCTWaiter.wait(for: [now], timeout: 10), .completed, value, line: line)
-        }
-        sleep(1)
-        swipe(-260)
-        seen("shot-Ad")
-        film("Playing")
-        XCTAssertGreaterThan(any("shot-Ad").frame.height, app.windows.firstMatch.frame.height * 0.8)
-        sleep(1)
-        XCTAssertFalse(any("settings").isHittable, "the title of a film is up there")
-        shot("film")
-        any("shot-Ad").tap()
-        film("Paused")
-        seen("settings")
-        shot("film-paused")
-        any("shot-Ad").tap()
-        film("Playing")
-        swipe(-260)
-        seen("shot-Cover")
-        sleep(1)
-        XCTAssertFalse(any("new").exists, "the title of a tall photo is up there")
-        shot("film-cover")
-        any("shot-Cover").tap()
-        seen("zoom")
-        any("close-file").tap()
-        // It starts by itself each time it comes.
-        swipe(260)
-        seen("shot-Ad")
-        film("Playing")
-        swipe(-260)
-        swipe(-260)
-        question("Publish the ad?")
-        shot("film-lanes")
-    }
-
     func testFilesOpenFromTheCard() {
         open(["-taught", "YES", "-server", "story"])
-        seen("story-question")
-        for (name, kind) in [("filters.html", "page"), ("Filter.swift", "code"), ("plan.md", "guide")] {
+        for option in ["Side panel", "Top bar", "Bottom sheet"] { seen("post-\(option)"); swipe(-260) }
+        for (name, kind) in [("Filter.swift", "code"), ("plan.md", "guide")] {
+            question("Where do the filters go?")
+            if !any("file-\(name)").exists { any("details").tap() }
             any("file-\(name)").tap()
             XCTAssert(app.navigationBars[name].waitForExistence(timeout: 10))
-            if kind == "page" { XCTAssert(app.webViews.staticTexts["Side panel"].waitForExistence(timeout: 20)) }
             sleep(1)
             shot("file-\(kind)")
             any("close-file").tap()
-            seen("story-question")
+            if any("close").waitForExistence(timeout: 2) { any("close").tap() }
         }
-    }
-
-    func testPicturesWithTheLargestText() {
-        open(["-taught", "YES", "-server", "story", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        XCTAssert(any("shot-Side panel").waitForExistence(timeout: 20))
-        shot("story-largest")
-        XCTAssert(lane("Side panel").exists)
-        open(["-taught", "YES", "-server", "film", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        XCTAssert(any("shot-Ad").waitForExistence(timeout: 20))
-        XCTAssertEqual(any("shot-Ad").value as? String, "Paused", "in a long page it waits")
-        shot("film-largest")
     }
 }

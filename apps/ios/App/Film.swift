@@ -19,7 +19,7 @@ final class Film {
 
     /// What a tall picture leaves free under it, from side to side of the screen: nothing when it can cover it all losing 2 % of a side at most.
     /// Nil for one that has to be seen some other way: it is not tall, it does not fit, or it leaves less than the words need.
-    static func under(_ size: CGSize, on screen: CGSize, least: CGFloat) -> CGFloat? {
+    nonisolated static func under(_ size: CGSize, on screen: CGSize, least: CGFloat) -> CGFloat? {
         guard size.width > 0, screen.height > 0 else { return nil }
         let high = screen.width * size.height / size.width
         if min(high / screen.height, screen.height / high) >= 0.96 { return 0 }

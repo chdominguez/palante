@@ -236,7 +236,7 @@ final class Cage: NSObject, WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) { done() }
     private func done() { loaded?.resume(); loaded = nil }
 
-    /// A picture of a page, or only of the part that one of its titles heads, as wide as fills the screen best. Of a page too long to be read that way, only its start, at its size.
+    /// A picture of a page, as wide as the screen, or only of the part that one of its titles heads, as wide as fills it best. Of a page that is very long, only its start.
     static func draw(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize) async throws -> (image: UIImage, more: Bool) {
         let cage = Cage(), view = cage.show(html, look, in: CGRect(x: 0, y: 0, width: room.width, height: room.height))
         // The view does not hold it, and without it the page could go elsewhere.
@@ -246,28 +246,28 @@ final class Cage: NSObject, WKNavigationDelegate {
         try await Task.sleep(for: .milliseconds(350))
         // It runs apart from the scripts of the page.
         _ = try await view.callAsyncJavaScript(Self.alone, arguments: ["part": part ?? "", "all": all], in: nil, contentWorld: .defaultClient)
-        var best = (fit: 0.0, width: room.width, box: CGRect.zero), first: CGRect?
-        for width in [room.width, room.width * 1.5, room.width * 2.2] {
+        var best = (fit: 0.0, width: room.width, box: CGRect.zero)
+        // A whole page goes by at its size, with nothing out of reach at its side.
+        if part == nil, let box = try await measure(view) { best = (1, max(room.width, box.maxX, box.width), box) }
+        for width in part == nil ? [] : [room.width, room.width * 1.5, room.width * 2.2] {
             view.frame.size.width = width
             try await Task.sleep(for: .milliseconds(80))
             guard let box = try await measure(view) else { continue }
-            first = first ?? box
             let fit = min(room.width / box.width, room.height / box.height)
             // A little bigger is not worth smaller words.
             if fit > best.fit * 1.05 { best = (fit, width, box) }
         }
-        // Words at less than half their size are not for reading.
-        let long = part == nil && best.fit < 0.5
-        if long, let first { best = (0, max(room.width, first.maxX, first.width), first) }
-        // Only what will be seen: drawing thousands of points can stop the process that does it.
-        let tall = long ? best.box.minY + best.width * room.height / room.width : best.box.maxY
-        view.frame.size = CGSize(width: best.width, height: min(6000, max(room.height, tall + 24)))
+        // Drawing many thousands of points can stop the process that does it.
+        let most = part == nil ? min(3000, best.width * room.height * 3 / room.width) : 6000
+        view.frame.size = CGSize(width: best.width, height: max(room.height, min(best.box.maxY, best.box.minY + most) + 24))
         try await Task.sleep(for: .milliseconds(80))
         guard let box = try await measure(view) else { throw Trouble.failed }
         let config = WKSnapshotConfiguration()
         config.rect = box.insetBy(dx: -10, dy: -10).intersection(view.bounds)
-        let high = config.rect.width * room.height / room.width, more = long && box.height > high
-        if more { config.rect.size.height = high }
+        let more = box.height > most
+        if more { config.rect.size.height = min(config.rect.height, most) }
+        // A long one has more points than can be told apart.
+        if config.rect.height > room.height * 1.5, look.displayScale > 2 { config.snapshotWidth = NSNumber(value: config.rect.width * 2 / look.displayScale) }
         return (try await view.takeSnapshot(configuration: config), more)
     }
     private static func measure(_ view: WKWebView) async throws -> CGRect? {
@@ -329,45 +329,79 @@ final class Cage: NSObject, WKNavigationDelegate {
     """
 }
 
-/// The pictures of the cards, ready to be opened as files too. Each one is made once.
-@Observable final class Pictures {
+/// The pictures of the feed, ready to be opened as files too. Each one is made once.
+final class Pictures {
     struct Picture {
         let image: UIImage, url: URL, behind: UIImage?
         /// It is only the start of a page, which is what opens.
         var more = false
     }
-    private let reading: (String, Attachment) async throws -> URL
-    @ObservationIgnored private var made: [String: Task<Picture, Error>] = [:]
-    @ObservationIgnored private var coming: [String: Task<URL, Error>] = [:]
-    init(reading: @escaping (String, Attachment) async throws -> URL) { self.reading = reading }
+    private let reading: (Post) async throws -> URL
+    private var made: [String: Task<Picture, Error>] = [:]
+    private var coming: [String: Task<URL, Error>] = [:]
+    /// What is in the phone already.
+    private var here: [String: URL] = [:]
+    private var small: [String: UIImage] = [:]
+    init(reading: @escaping (Post) async throws -> URL) { self.reading = reading }
 
+    private func key(_ post: Post) -> String { "\(post.id)/\(post.v ?? "")" }
     /// Goes on when its screen is passed by, so that a long film is not fetched from the start each time.
-    func url(_ file: Attachment, of card: String) async throws -> URL {
-        let key = "\(card)/\(file.id)", task = coming[key] ?? Task { try await reading(card, file) }
+    func url(_ post: Post) async throws -> URL {
+        let key = key(post), task = coming[key] ?? Task { try await reading(post) }
         coming[key] = task
         defer { coming[key] = nil }
-        return try await task.value
+        let url = try await task.value
+        here[key] = url
+        return url
     }
-    func picture(_ shot: Shot, of card: Card, look: EnvironmentValues, room: CGSize, screen: CGSize? = nil) async throws -> Picture {
-        guard let file = card.files?.first(where: { $0.id == shot.file }) else { throw Trouble.closed }
-        let key = "\(card.id)/\(shot.file)/\(shot.mark ?? "")/\(look.colorScheme)"
-        if made.count > 60 { made = [:] }
+    private func key(_ post: Post, _ look: EnvironmentValues) -> String { key(post) + (post.file?.kind == "html" ? "/\(look.colorScheme)" : "") }
+    /// `parts` are the titles that the page has for the others.
+    func picture(_ post: Post, parts: [String] = [], look: EnvironmentValues, room: CGSize) async throws -> Picture {
+        guard let file = post.file else { throw Trouble.closed }
+        let key = key(post, look)
+        // A long page takes some 30 MB.
+        if made.count > 24 { made = [:] }
         let task = made[key] ?? Task {
-            let url = try await self.url(file, of: card.id)
-            let back = screen ?? room
-            guard file.kind == "html" else {
+            let url = try await self.url(post)
+            switch file.kind {
+            case "html":
+                let (image, more) = try await Cage.draw(String(decoding: Data(contentsOf: url), as: UTF8.self), part: post.shot?.mark, of: parts, look: look, room: room)
+                let name = (post.shot?.mark ?? file.name).replacing("/", with: "-")
+                let place = url.deletingLastPathComponent().appending(path: "\(name)-\(look.colorScheme == .dark ? "dark" : "light").png")
+                if post.shot?.mark != nil { try image.pngData()?.write(to: place) }
+                return Picture(image: image, url: place, behind: await Self.blurred(image, filling: room), more: more)
+            case "pdf":
+                guard let page = PDFDocument(url: url)?.page(at: 0) else { throw Trouble.failed }
+                let size = page.bounds(for: .cropBox).size, wide = room.width * look.displayScale
+                let image = page.thumbnail(of: CGSize(width: wide, height: wide * size.height / max(1, size.width)), for: .cropBox)
+                return Picture(image: image, url: url, behind: await Self.blurred(image, filling: room))
+            default:
                 let image = try await Self.small(url, side: max(room.width, room.height) * 1.5 * look.displayScale)
-                return Picture(image: image, url: url, behind: await Self.blurred(image, filling: back))
+                return Picture(image: image, url: url, behind: await Self.blurred(image, filling: room))
             }
-            let (image, more) = try await Cage.draw(String(decoding: Data(contentsOf: url), as: UTF8.self), part: shot.mark, of: card.story.filter { $0.file == shot.file }.compactMap(\.mark), look: look, room: room)
-            if more { return Picture(image: image, url: url, behind: await Self.blurred(image, filling: back), more: true) }
-            let name = (shot.mark ?? file.name).replacing("/", with: "-")
-            let picture = url.deletingLastPathComponent().appending(path: "\(name)-\(look.colorScheme == .dark ? "dark" : "light").png")
-            try image.pngData()?.write(to: picture)
-            return Picture(image: image, url: picture, behind: await Self.blurred(image, filling: back))
         }
         made[key] = task
         do { return try await task.value } catch { made[key] = nil; throw error }
+    }
+    /// A small one of what was seen. Pages and films only when they are here: for that alone they are too much.
+    func thumb(_ post: Post, look: EnvironmentValues) async -> UIImage? {
+        let key = key(post, look)
+        if let known = small[key] { return known }
+        let image: UIImage? = switch post.file?.kind {
+        case "image": if let place = try? await url(post) { try? await Self.small(place, side: 420) } else { nil }
+        case "html", "pdf": if let whole = try? await made[key]?.value.image { await whole.byPreparingThumbnail(ofSize: CGSize(width: 180, height: 180 * whole.size.height / max(1, whole.size.width))) } else { nil }
+        case "video": if let place = here[self.key(post)] { await Self.frame(place) } else { nil }
+        default: nil
+        }
+        if small.count > 200 { small = [:] }
+        small[key] = image
+        return image
+    }
+    private static func frame(_ url: URL) async -> UIImage? {
+        let camera = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        camera.appliesPreferredTrackTransform = true
+        camera.maximumSize = CGSize(width: 420, height: 420)
+        return try? await UIImage(cgImage: camera.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image)
     }
     /// What goes behind it, blurred once and not at every frame of a swipe. Small, as nothing in it is sharp.
     @concurrent nonisolated static func blurred(_ image: UIImage, filling room: CGSize) async -> UIImage? {

@@ -1,24 +1,53 @@
 import SwiftUI
 
-/// Nothing left to decide.
+/// Nothing left to see: who is at work, what waits and what went by.
 struct EndView: View {
     let model: DeckModel
     let spots: Spots
+    @State private var now: Now?
+    @State private var open: Now.Row?
+
+    private var active: Bool { model.here == nil && !model.covered }
+    private var rows: [Now.Row] { (now?.rows ?? []).filter { $0.state != .waiting } }
 
     var body: some View {
         ViewThatFits(in: .vertical) {
             list.frame(maxHeight: .infinity, alignment: .top)
             ScrollView { list }
-                .onAppear { spots.scrolling.insert("end") }
-                .onDisappear { spots.scrolling.remove("end") }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 1 } action: { spots.high = $1; model.browsing = !$1 }
+                .onAppear {
+                    spots.mark("end", scrolls: true)
+                    // A new one starts at its top, wherever the one before was left.
+                    spots.high = true
+                }
+                .onDisappear {
+                    spots.mark("end", scrolls: false)
+                    model.browsing = false
+                }
+        }
+        .fullScreenCover(item: $open) { row in DetailView(title: row.name) { try await model.service.said(row.agent) } }
+        .task(id: active) {
+            guard !model.teaching else { return }
+            while active, !Task.isCancelled {
+                if let new = try? await model.service.now() { now = new }
+                try? await Task.sleep(for: .seconds(5))
+            }
         }
     }
 
     private var list: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            RamView(scene: .clear).frame(maxWidth: 260).frame(maxWidth: .infinity)
-            Text("All clear").font(.largeTitle).fontWeight(.semibold).tracking(-0.8).foregroundStyle(.text).padding(.top, 20)
+        let history = model.history
+        return VStack(alignment: .leading, spacing: 0) {
+            if rows.isEmpty, history.isEmpty { RamView(scene: .clear).frame(maxWidth: 260).frame(maxWidth: .infinity).padding(.bottom, 20) }
+            Text("All clear").font(.largeTitle).fontWeight(.semibold).tracking(-0.8).foregroundStyle(.text)
                 .accessibilityAddTraits(.isHeader).accessibilityActions { Swipes(model: model) }.accessibilityIdentifier("all-clear")
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { row in
+                    if row.agent.isEmpty { NowRow(row: row) } else { Button { open = row } label: { NowRow(row: row) }.buttonStyle(.plain).accessibilityIdentifier("row-\(row.name)") }
+                    Divider().overlay(Color.line)
+                }
+            }
+            .padding(.top, 8)
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(model.deck?.later ?? []) { card in
                     Button { Task { await model.bring(card.id) } } label: { row("clock", card.question, card.title, .muted).contentShape(.rect) }.buttonStyle(.plain)
@@ -26,9 +55,12 @@ struct EndView: View {
                 if let kept = model.deck?.kept, kept > 0 { KeptButton(count: kept) { model.openKept() } }
                 ForEach((model.deck?.done ?? []).prefix(5)) { row("checkmark", $0.answer, $0.title, .goText) }
             }
-            .padding(.top, 16)
+            .padding(.top, 12)
+            if !history.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) { ForEach(history.prefix(32)) { Thumb(post: $0, model: model) } }.padding(.top, 22)
+            }
         }
-        .padding(.horizontal, 28).padding(.top, 96).padding(.bottom, 24)
+        .padding(.horizontal, 20).padding(.top, 92).padding(.bottom, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

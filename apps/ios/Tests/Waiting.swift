@@ -13,6 +13,8 @@ final class Waiting: DeckService {
     func deck(after tag: String) async throws -> Deck? { waited.append(tag); return try await withCheckedThrowingContinuation { news = $0 } }
     func detail(_ id: String) async throws -> Detail { Detail(text: "") }
     func file(_ file: Attachment, of card: String) async throws -> URL { throw Trouble.closed }
+    func file(of post: Post) async throws -> URL { throw Trouble.closed }
+    func see(_ posts: [String]) async throws {}
     func now() async throws -> Now { Now() }
     func said(_ agent: String) async throws -> Detail { Detail(text: "") }
     func recap(_ year: String) async throws -> Recap { try await sample.recap(year) }

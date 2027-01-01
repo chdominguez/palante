@@ -17,7 +17,11 @@ nonisolated enum Spot: Hashable { case lane(LaneID, card: String), list(card: St
     /// What a card that scrolls has to bring into view.
     var seek: Seek?
     /// Cards whose text is too big for the screen: they scroll, and their swipes up and down become buttons.
-    var scrolling: Set<String> = []
+    /// One is there twice when a new view of it comes before the old one is gone.
+    private(set) var scrolling: [String] = []
+    func mark(_ id: String, scrolls on: Bool) {
+        if on { scrolling.append(id) } else if let i = scrolling.firstIndex(of: id) { scrolling.remove(at: i) }
+    }
     func lane(of card: String?, at point: CGPoint) -> (LaneID, CGFloat)? {
         let here = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
         let list = card.flatMap { frames[.list(card: $0)] }
@@ -28,9 +32,11 @@ nonisolated enum Spot: Hashable { case lane(LaneID, card: String), list(card: St
         }
         return nil
     }
-    /// Up and down belong to the scroll there. With no card, that is the end.
-    func scrolls(_ card: String?, at point: CGPoint) -> Bool {
-        guard let card else { return scrolling.contains("end") }
+    /// The end is scrolled as far up as it goes.
+    var high = true
+    /// Up and down belong to the scroll there. With no card, that is the end, which still goes down from its top.
+    func scrolls(_ card: String?, at point: CGPoint, down: Bool = false) -> Bool {
+        guard let card else { return scrolling.contains("end") && !(high && down) }
         return scrolling.contains(card) || frames[.list(card: card)]?.contains(CGPoint(x: point.x - origin.x, y: point.y - origin.y)) == true
     }
 }
@@ -49,9 +55,12 @@ extension View {
 struct Swipes: View {
     let model: DeckModel
     var body: some View {
-        if model.canTurn(1) { Button("Next") { model.turn(by: 1) } }
-        if model.canTurn(-1) { Button("Previous") { model.turn(by: -1) } }
-        if model.shown != nil { Button("Not now") { Task { await model.later() } } }
+        if let card = model.shown {
+            let count = model.about(card.id).count, at = model.strip(card.id)
+            if at + 1 < count { Button("Next") { model.turn(by: 1) } }
+            if at > 0, count > 0 { Button("Previous") { model.turn(by: -1) } }
+            Button("Not now") { Task { await model.later() } }
+        } else if model.here != nil { Button("Next") { model.forward() } }
         if model.canGoBack { Button("Back") { Task { await model.back() } } }
     }
 }
@@ -65,17 +74,15 @@ struct CardView: View {
     /// Room for the buttons over the card.
     let head: CGFloat
     let zoom: Namespace.ID
+    var insets = EdgeInsets()
     @State private var detail: Detail?
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         // The lanes have to be on screen, so the text around them gives way first.
-        Group {
-            if model.last(card) > 0 { Story(card: card, model: model, top: top, head: head) { fitting }.matchedTransitionSource(id: card.id, in: zoom) } else { fitting }
-        }
-        .background(.ink)
+        fitting
+        .background { if about.isEmpty { Color.ink.ignoresSafeArea() } }
         .opens(card.files ?? []) { [model, card] in try await model.service.file($0, of: card.id) }
-        .onChange(of: size.isAccessibilitySize, initial: true) { model.large = size.isAccessibilitySize }
         .task(id: card.detailKey) {
             detail = model.known(card)
             while detail == nil, !Task.isCancelled {
@@ -95,13 +102,20 @@ struct CardView: View {
         }
     }
 
+    /// What it is about is over it, and then this is a sheet. Otherwise it has the whole screen, with what the agent said.
+    private var about: [Post] { model.about(card.id) }
+    /// The least that is left for that.
+    private var peek: CGFloat { max(head + 70, spots.size.height * (size.isAccessibilitySize ? 0.2 : 0.3)) }
+    private var window: some View { Color.clear.allowsHitTesting(false) }
+
     private enum Room { case roomy, tight, bare }
     private var half: Half? { model.half(card) }
     private var place: String { model.place(card) }
 
     private func layout(_ room: Room) -> some View {
         VStack(spacing: 0) {
-            media.frame(minHeight: head + 96, idealHeight: head + 96, maxHeight: .infinity)
+            if about.isEmpty { media.frame(minHeight: head + 96, idealHeight: head + 96, maxHeight: .infinity) }
+            else { window.frame(minHeight: peek, idealHeight: peek, maxHeight: .infinity) }
             words(room).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -109,13 +123,28 @@ struct CardView: View {
     /// For questions whose options do not fit: only they scroll.
     private var long: some View {
         VStack(spacing: 0) {
-            media.frame(height: head + (size.isAccessibilitySize ? 44 : 96))
+            if about.isEmpty { media.frame(height: head + (size.isAccessibilitySize ? 44 : 96)) } else { window.frame(height: peek) }
             words(.bare, scrolls: true)
         }
     }
 
     /// For the largest text sizes.
-    private var tall: some View {
+    @ViewBuilder private var tall: some View {
+        if about.isEmpty {
+            // Under the buttons, or the text would go by behind them.
+            reading.padding(.top, head)
+                .onAppear { spots.mark(card.id, scrolls: true) }
+                .onDisappear { spots.mark(card.id, scrolls: false) }
+        } else {
+            VStack(spacing: 0) {
+                window.frame(height: peek)
+                reading.padding(.top, 14).modifier(Paper(card: card.id, model: model, insets: insets))
+                    .spot(.list(card: place), in: spots)
+                    .onDisappear { [place] in spots.frames[.list(card: place)] = nil }
+            }
+        }
+    }
+    private var reading: some View {
         ScrollViewReader { reader in
             scroll.onChange(of: spots.seek, initial: true) {
                 guard top, let seek = spots.seek else { return }
@@ -124,22 +153,18 @@ struct CardView: View {
                 withAnimation(.smooth) { reader.scrollTo(seek.spot, anchor: .center) }
             }
         }
-        // Under the buttons, or the text would go by behind them.
-        .padding(.top, head)
         .tint(.text)
-        .onAppear { spots.scrolling.insert(card.id) }
-        .onDisappear { spots.scrolling.remove(card.id) }
     }
     private var scroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                words(.roomy)
+                words(.roomy, inside: true)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) { moves }
                     VStack(alignment: .leading, spacing: 10) { moves }
                 }
                 .buttonStyle(.bordered).tint(.text).padding(.horizontal, 20).padding(.bottom, 12)
-                Button { model.openDetails() } label: { Label("Details", systemImage: "doc.text.magnifyingglass").frame(minHeight: 44) }.spot(.media(card: card.id), in: spots).padding(.horizontal, 20).padding(.bottom, 64)
+                if about.isEmpty { Button { model.openDetails() } label: { Label("Details", systemImage: "doc.text.magnifyingglass").frame(minHeight: 44) }.spot(.media(card: card.id), in: spots).padding(.horizontal, 20).padding(.bottom, 64) }
             }
         }
     }
@@ -167,7 +192,7 @@ struct CardView: View {
             .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 56) } }
             .contentShape(.rect)
             .onTapGesture { model.openDetails() }
-            .modifier(Source(id: model.last(card) > 0 ? nil : card.id, zoom: zoom))
+            .matchedTransitionSource(id: card.id, in: zoom)
             .spot(.media(card: card.id), in: spots)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Details")
@@ -177,11 +202,28 @@ struct CardView: View {
             .accessibilityIdentifier(top ? "media" : "")
     }
 
-    private func words(_ room: Room, scrolls: Bool = false) -> some View {
+    @ViewBuilder private func words(_ room: Room, scrolls: Bool = false, inside: Bool = false) -> some View {
+        if about.isEmpty || inside { text(room, scrolls: scrolls) } else { text(room, scrolls: scrolls).padding(.top, 4).modifier(Paper(card: card.id, model: model, insets: insets)) }
+    }
+    private func text(_ room: Room, scrolls: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let first = about.first {
+                Dots(count: about.count, at: model.strip(card.id)).padding(.bottom, room == .roomy ? 8 : 2)
+                HStack(spacing: 9) {
+                    Badge(by: first.by, name: card.title)
+                    Text(card.title).font(.subheadline).strong().foregroundStyle(.text).lineLimit(1)
+                    if !card.blocks.isEmpty { Fact(icon: "lock.fill", text: Text("Blocks \(card.blocks)")) }
+                    Spacer(minLength: 0)
+                    Button { model.openDetails() } label: { Image(systemName: "doc.text.magnifyingglass").font(.body.weight(.semibold)).foregroundStyle(.muted).frame(width: 44, height: 44).contentShape(.rect) }
+                        .buttonStyle(.plain).accessibilityLabel("Details").accessibilityIdentifier(top ? "details" : "")
+                        .matchedTransitionSource(id: card.id, in: zoom).spot(.media(card: card.id), in: spots).padding(.trailing, -10)
+                }
+            }
             if !card.unfinished.isEmpty { Label("Unfinished", systemImage: "hourglass").font(.callout).strong().foregroundStyle(.caution).padding(.bottom, 4).accessibilityIdentifier("unfinished") }
-            if !card.title.isEmpty { Text(card.title).font(.callout).strong().foregroundStyle(.text).lineLimit(1) }
-            if room != .bare, card.finished == nil { facts.padding(.top, 6) }
+            if about.isEmpty {
+                if !card.title.isEmpty { Text(card.title).font(.callout).strong().foregroundStyle(.text).lineLimit(1) }
+                if room != .bare, card.finished == nil { facts.padding(.top, 6) }
+            }
             if half == nil { question(card.question, room) }
             if !card.unfinished.isEmpty {
                 VStack(alignment: .leading, spacing: room == .roomy ? 8 : 5) {
@@ -202,14 +244,10 @@ struct CardView: View {
             } else if room != .bare, card.unfinished.isEmpty, !card.why.isEmpty {
                 Text(card.why).font(.body).foregroundStyle(.muted).padding(.top, 6)
             }
-            if half == nil, room != .bare, model.last(card) == 0, let files = card.files, !files.isEmpty { FileChips(files: files, most: room == .roomy ? 2 : 1) { model.openDetails() }.padding(.top, 12) }
+            if half == nil, room != .bare, !files.isEmpty { FileChips(files: files, most: room == .roomy ? 2 : 1) { model.openDetails() }.padding(.top, 12) }
             if !card.error.isEmpty {
                 Label(card.error == "changed" ? "The agent said more" : "Not sent", systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).strong().foregroundStyle(.caution).padding(.top, 8)
-            }
-            if size.isAccessibilitySize {
-                // One after another: here the text scrolls.
-                ForEach(Array(card.story.enumerated()), id: \.offset) { ShotPage(card: card, shot: $1, model: model, head: 0, near: true, here: top).frame(height: max(480, spots.size.height * 0.8)).padding(.horizontal, -20).padding(.top, 14) }
             }
             if let half {
                 steps(half, room, scrolls: scrolls)
@@ -232,6 +270,9 @@ struct CardView: View {
         .padding(.bottom, 22)
         .contentShape(.rect)
     }
+
+    /// Without what is over the question already.
+    private var files: [Attachment] { (card.files ?? []).filter { file in !about.contains { $0.file?.id == file.id } } }
 
     private func question(_ text: String, _ room: Room) -> some View {
         Text(text)
@@ -309,11 +350,16 @@ struct CardView: View {
     }
 }
 
-/// Where the details grow from, when it is not the whole card.
-private struct Source: ViewModifier {
-    let id: String?
-    let zoom: Namespace.ID
-    func body(content: Content) -> some View { if let id { content.matchedTransitionSource(id: id, in: zoom) } else { content } }
+/// The sheet of a question, over what it is about.
+private struct Paper: ViewModifier {
+    let card: String
+    let model: DeckModel
+    let insets: EdgeInsets
+    func body(content: Content) -> some View {
+        content
+            .background { UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34).fill(.ink).shadow(color: .black.opacity(0.35), radius: 24).ignoresSafeArea(edges: .bottom) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.measured(card, $0 + insets.bottom) }
+    }
 }
 
 /// The workspaces that would lose something, with the reason one tap away.
@@ -387,7 +433,7 @@ private struct CardLane: View {
         LaneView(
             label: heard.isEmpty ? (id == .other ? String(localized: "Something else") : label) : heard,
             sub: sub, look: id == .other ? .other : .option, risky: risky, star: star,
-            push: mine ? model.push : 0, ready: mine && model.ready, sent: top && model.sent == id,
+            push: mine ? model.push : 0, ready: mine && model.ready, sent: model.sent == .lane(id, card: card),
             said: !heard.isEmpty, typed: typed && live.isEmpty, tick: tick, chosen: chosen, nudges: model.nudged[id] ?? 0, lines: lines)
             .opacity(off ? 0.45 : 1)
             .contentShape(.rect)

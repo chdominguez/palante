@@ -11,9 +11,55 @@ extension Card {
         screens: [.init(file: "ad", label: "Ad", sub: "Two seconds, with sound."), .init(file: "cover", label: "Cover")])
 }
 
+extension Card {
+    /// A question about all that was made for it.
+    static let spring = Card(
+        id: "letter", title: "spring-letter", repo: "sample", branch: "letter", question: "When do I send it?",
+        options: [.init(label: "Today", risky: true), .init(label: "On Tuesday", risky: true), .init(label: "Change a picture")], recommended: 1)
+}
+extension Post {
+    /// One of each kind.
+    static let samples: [Post] = {
+        let now = Date.now.timeIntervalSince1970 * 1000
+        func file(_ id: String, _ name: String, _ kind: String) -> Attachment { Attachment(id: id, name: name, kind: kind, at: name) }
+        func post(_ id: String, _ by: String, _ agent: String, _ minutes: Double, _ title: String, _ text: String = "", figure: String = "", again: Bool = false, file: Attachment? = nil) -> Post {
+            Post(id: id, by: by, agent: agent, repo: "sample", at: now - minutes * 60_000, batch: by, title: title, text: text, figure: figure, again: again, file: file, shot: file.map { Shot(file: $0.id, label: title) }, v: "1")
+        }
+        return [
+            post("hill", "letter", "spring-letter", 9, "The hill goes on top", file: file("hill", "hill.png", "image")),
+            post("lake", "letter", "spring-letter", 9, "The lake, in the middle", again: true, file: file("lake", "lake.png", "image")),
+            post("mail", "letter", "spring-letter", 8, "The whole letter", "As it looks on a phone", file: file("mail", "letter.html", "html")),
+            post("ad", "film", "summer-ad", 6, "Ad of two seconds", file: file("ad", "ad.mp4", "video")),
+            post("fast", "search", "search", 5, "Search is almost five times faster", "It was 1.4 s with the same words", figure: "0.3 s"),
+            post("rule", "search", "search", 5, "Two words with an accent find nothing", "It happens since the last change of the index"),
+            post("plan", "search", "search", 4, "The plan for the index", file: file("plan", "plan.md", "markdown")),
+            post("code", "search", "search", 4, "The filter by dates", file: file("code", "Filter.swift", "text")),
+        ]
+    }()
+}
+
 extension SampleDeck {
+    /// A landscape in flat colours.
+    private static func view(_ size: CGSize, _ sky: UIColor, _ land: UIColor, peak: CGFloat) -> Data {
+        UIGraphicsImageRenderer(size: size).pngData { page in
+            sky.setFill()
+            page.fill(CGRect(origin: .zero, size: size))
+            UIColor.white.withAlphaComponent(0.9).setFill()
+            page.cgContext.fillEllipse(in: CGRect(x: size.width * 0.66, y: size.height * 0.12, width: size.width * 0.16, height: size.width * 0.16))
+            for (n, shade) in [0.55, 0.8, 1].enumerated() {
+                land.withAlphaComponent(shade).setFill()
+                let base = size.height * (peak + 0.16 * CGFloat(n)), path = UIBezierPath()
+                path.move(to: CGPoint(x: 0, y: size.height))
+                for x in stride(from: 0, through: size.width, by: 4) { path.addLine(to: CGPoint(x: x, y: base + sin(x / size.width * 7 + CGFloat(n) * 2) * size.height * 0.06)) }
+                path.addLine(to: CGPoint(x: size.width, y: size.height))
+                path.fill()
+            }
+        }
+    }
     static func media(_ id: String) -> Data? {
         switch id {
+        case "hill": view(CGSize(width: 540, height: 960), .systemTeal, .systemGreen, peak: 0.4)
+        case "lake": view(CGSize(width: 960, height: 640), .systemIndigo, .systemBlue, peak: 0.5)
         // Two seconds of a white box that comes and goes, and a low tone.
         case "ad": Data(base64Encoded: adFilm, options: .ignoreUnknownCharacters)
         case "cover":

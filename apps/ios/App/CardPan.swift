@@ -2,10 +2,10 @@ import SwiftUI
 
 /// One finger over the whole card. UIKit's recognizer tells a cancelled touch from a finished one, which SwiftUI's does not.
 struct CardPan: UIGestureRecognizerRepresentable {
-    enum Phase { case began(vertical: Bool, at: CGPoint), moved(CGSize), ended(cancelled: Bool, speed: CGFloat = 0) }
+    enum Phase { case began(vertical: Bool, at: CGPoint), moved(CGSize), ended(cancelled: Bool, speed: CGPoint = .zero) }
     /// Up and down belong to a scroll: always, or where the finger landed.
     var sideways = false
-    var scrolls: (CGPoint) -> Bool = { _ in false }
+    var scrolls: (_ at: CGPoint, _ down: Bool) -> Bool = { _, _ in false }
     /// A finger is on it, moving or not.
     var touched: (Bool) -> Void = { _ in }
     let handle: (Phase) -> Void
@@ -15,13 +15,13 @@ struct CardPan: UIGestureRecognizerRepresentable {
         let pan = Pan()
         pan.maximumNumberOfTouches = 1
         pan.delegate = context.coordinator
-        context.coordinator.scrolls = { sideways || scrolls($0) }
+        context.coordinator.scrolls = { sideways || scrolls($0, $1) }
         pan.touched = touched
         pan.handle = handle
         return pan
     }
     func updateUIGestureRecognizer(_ pan: Pan, context: Context) {
-        context.coordinator.scrolls = { sideways || scrolls($0) }
+        context.coordinator.scrolls = { sideways || scrolls($0, $1) }
         pan.touched = touched
         pan.handle = handle
     }
@@ -36,7 +36,7 @@ struct CardPan: UIGestureRecognizerRepresentable {
         var touched: (Bool) -> Void = { _ in }
         var handle: (Phase) -> Void = { _ in }
         private var told = State.possible
-        private var finished: (by: CGSize, speed: CGFloat)?
+        private var finished: (by: CGSize, speed: CGPoint)?
 
         // The window's coordinates: SwiftUI's .global ones.
         private var by: CGSize { let now = location(in: nil); return CGSize(width: now.x - start.x, height: now.y - start.y) }
@@ -46,8 +46,8 @@ struct CardPan: UIGestureRecognizerRepresentable {
             switch state {
             case .began: begin(by)
             case .changed: handle(.moved(by))
-            // Up and down, in points a second.
-            case .ended: handle(.ended(cancelled: false, speed: velocity(in: nil).y))
+            // In points a second.
+            case .ended: handle(.ended(cancelled: false, speed: velocity(in: nil)))
             case .cancelled, .failed: handle(.ended(cancelled: true))
             default: break
             }
@@ -64,7 +64,7 @@ struct CardPan: UIGestureRecognizerRepresentable {
         }
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
             super.touchesEnded(touches, with: event)
-            if state == .ended { finished = (by, velocity(in: nil).y) }
+            if state == .ended { finished = (by, velocity(in: nil)) }
         }
         override func reset() {
             super.reset()
@@ -80,11 +80,14 @@ struct CardPan: UIGestureRecognizerRepresentable {
     }
 
     final class Judge: NSObject, UIGestureRecognizerDelegate {
-        var scrolls: (CGPoint) -> Bool = { _ in false }
+        var scrolls: (CGPoint, Bool) -> Bool = { _, _ in false }
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? Pan, scrolls(pan.start) else { return true }
+            guard let pan = recognizer as? Pan else { return true }
             let speed = pan.velocity(in: pan.view)
+            guard scrolls(pan.start, speed.y > 0) else { return true }
             return abs(speed.x) > abs(speed.y)
         }
+        /// A scroll waits to hear that the finger is for it.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other.view is UIScrollView && other is UIPanGestureRecognizer }
     }
 }

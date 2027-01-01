@@ -40,6 +40,47 @@ nonisolated struct Shot: Codable, Equatable, Sendable {
     var mark: String?
 }
 
+/// Something that an agent made or found, with a screen of its own in the feed.
+nonisolated struct Post: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    /// The same for all that comes from one agent.
+    var by = ""
+    var agent = ""
+    var repo = ""
+    var at = 0.0
+    /// What was told at once goes together.
+    var batch = ""
+    var title = ""
+    var text = ""
+    /// The one number that tells it.
+    var figure = ""
+    /// Another version of it was seen before.
+    var again = false
+    var file: Attachment?
+    var shot: Shot?
+    /// Which version of the file it shows.
+    var v: String?
+    /// The card that it was taken out of, with a server from before the feed.
+    var card: String?
+
+    /// Drawn from side to side. The rest is told with words.
+    var isPicture: Bool { ["image", "html", "video", "pdf"].contains(file?.kind) }
+    var age: Duration { .seconds(max(60, Date.now.timeIntervalSince1970 - at / 1000)) }
+}
+/// The order of what is not seen yet, each question after what it is about.
+nonisolated struct Feed: Codable, Equatable, Sendable {
+    struct Item: Codable, Equatable, Sendable {
+        var post: String?
+        var card: String?
+        var about: [String]?
+        var screen: Screen? { post.map(Screen.post) ?? card.map(Screen.card) }
+    }
+    var items: [Item]
+    /// Newest first.
+    var seen: [String]
+}
+nonisolated enum Screen: Hashable, Sendable { case post(String), card(String) }
+
 /// One of several questions that are answered together.
 nonisolated struct Ask: Codable, Equatable, Sendable {
     var question: String
@@ -111,7 +152,13 @@ nonisolated struct Card: Codable, Equatable, Identifiable, Sendable {
     var notice: String?
 
     var unfinished: [String] { left ?? [] }
-    var story: [Shot] { screens ?? shots ?? [] }
+    /// What it shows, as the feed has it.
+    var made: [Post] {
+        (screens ?? shots ?? []).enumerated().compactMap { n, shot in
+            guard let file = files?.first(where: { $0.id == shot.file }) else { return nil }
+            return Post(id: "\(id)/\(n)", by: id, agent: title, repo: repo, at: since, batch: id, title: shot.label, text: shot.sub ?? "", file: file, shot: shot, card: id)
+        }
+    }
     var place: String { [repo, branch].filter { !$0.isEmpty }.joined(separator: "/") }
     var age: Duration { .seconds(max(60, Date.now.timeIntervalSince1970 - since / 1000)) }
     /// Changes when there is something new to read in the detail.
@@ -144,6 +191,18 @@ nonisolated struct Deck: Codable, Equatable, Sendable {
     var tag: String?
     /// The server sends its own notices.
     var push: Bool?
+    // Not in the servers from before the feed.
+    var feed: Feed?
+    var posts: [Post]?
+
+    /// With a feed in any case: without one from the server, each card comes after its own pictures.
+    var fed: Deck {
+        guard feed == nil else { return self }
+        var deck = self
+        deck.posts = (cards + later).flatMap(\.made)
+        deck.feed = Feed(items: cards.flatMap { card in card.made.map { Feed.Item(post: $0.id) } + [Feed.Item(card: card.id, about: card.made.map(\.id))] }, seen: [])
+        return deck
+    }
 
     var waiting: Int {
         guard let working else { return asked + (launches ?? []).filter { $0.state != .on && $0.state != .failed }.count }

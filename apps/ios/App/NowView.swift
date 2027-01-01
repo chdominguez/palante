@@ -22,8 +22,8 @@ struct NowView: View {
                 if now?.failed == true { away(String(localized: "Queue not answering")) }
                 ForEach(now?.rows ?? []) { row in
                     if row.id != now?.rows.first?.id { Divider().overlay(Color.line) }
-                    if row.agent.isEmpty { RowView(row: row) } else {
-                        Button { open = row } label: { RowView(row: row) }.buttonStyle(.plain).accessibilityIdentifier("row-\(row.name)")
+                    if row.agent.isEmpty { NowRow(row: row) } else {
+                        Button { open = row } label: { NowRow(row: row) }.buttonStyle(.plain).accessibilityIdentifier("row-\(row.name)")
                     }
                 }
             }
@@ -51,7 +51,7 @@ struct NowView: View {
     }
 }
 
-private struct RowView: View {
+struct NowRow: View {
     let row: Now.Row
     @Environment(\.dynamicTypeSize) private var size
 
