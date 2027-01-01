@@ -1,0 +1,51 @@
+# Contributing
+
+Bugs and ideas go in the [issues](https://github.com/chdominguez/palante/issues). For a large change, open one first, so the work is not done twice. A security problem goes [in private](SECURITY.md).
+
+## Set up
+
+```bash
+npm ci
+npm run demo                       # a deck of made-up agents on http://localhost:4190
+npm run typecheck && npm test
+npx playwright install chromium && npm run e2e
+```
+
+You need Node 24 or later. Neither Orca, T3 Code nor Tailscale is needed: the demo and the tests bring their own agents. Node runs the TypeScript as it is, so there is nothing to build.
+
+The app, on a Mac with Xcode 27 and XcodeGen:
+
+```bash
+cd apps/ios
+xcodegen generate
+xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO CODE_SIGN_IDENTITY=-
+```
+
+## Where things are
+
+| Folder | What |
+|---|---|
+| `src` | The server: agents, cards, answers, sign-in |
+| `web` | The web page, in plain JavaScript |
+| `apps/ios` | The app |
+| `apps/orca` | The panel for Orca |
+| `deploy` | Services for Linux, and the speech server |
+| `test`, `e2e` | Tests, the demo deck and its made-up agents |
+
+## What a pull request needs
+
+- One change, with a test that fails without it.
+- No runtime dependencies and no build step.
+- Code, comments and docs in English. Words on screen in English and Spanish: [`web/strings.js`](web/strings.js) and the string catalogs of the app.
+- Only made-up people, projects and addresses in tests and pictures.
+- Nothing of your own machine in the repository. It goes in the settings.
+
+What the rules in [SECURITY.md](SECURITY.md#how-it-is-built) promise has to hold after your change.
+
+## Another program that runs agents
+
+Write a class with the interface `Source` in [`src/source.ts`](src/source.ts): list the agents, read a chat and send a message. Starting agents, answering on-screen questions and closing workspaces are optional. [`src/t3.ts`](src/t3.ts) is an example, and [its notes](docs/t3-code.md) say how it maps.
+
+## License
+
+What you send is under the [MIT license](LICENSE) of the project.

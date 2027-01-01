@@ -22,7 +22,7 @@ async function tailscale() {
       break
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') break }
   }
-  throw new Error('Tailscale is not on. Install it from https://tailscale.com/download, turn it on and run this again. For a deck without it, see Sign-in in README.md')
+  throw new Error('Tailscale is not on. Install it from https://tailscale.com/download, turn it on and run this again. For a deck without it, see Sign-in in docs/configuration.md')
 }
 /** The ports `tailscale serve` has in use. */
 const taken = async (command: string) => Object.keys(JSON.parse(await output(command, 'serve', 'status', '--json')).TCP ?? {}).map(Number)

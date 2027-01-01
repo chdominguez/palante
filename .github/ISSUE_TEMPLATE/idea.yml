@@ -1,0 +1,13 @@
+name: An idea
+description: Something Palante could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: moment
+    attributes:
+      label: What were you doing when you missed it?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: How would it work?

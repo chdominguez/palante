@@ -9,11 +9,24 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    # Only on your own machine: set the variable RUNNER, and there the Mac that builds (see apps/ios/scripts/mac.sh).
-    # It waits for the Mac when others use it. So that it holds up nothing else, give it a runner of its own: a second
-    # one on that machine with a label, and the label in the variable MAC_RUNNER.
-    # Runners of your own are for a private repository: in a public one, anybody's pull request runs on your machine.
-    if: vars.RUNNER
+    if: ${{ !github.event.repository.private }}
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - run: brew install xcodegen
+      - run: xcodegen generate
+        working-directory: apps/ios
+      - run: >-
+          xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS Simulator,name=iPhone 17'
+          -parallel-testing-enabled NO CODE_SIGN_IDENTITY=-
+        working-directory: apps/ios
+  # In a private copy, on a Mac of your own that is reached over SSH (see apps/ios/scripts/mac.sh): set the variable RUNNER.
+  # It waits for the Mac when others use it. So that it holds up nothing else, give it a runner of its own: a second
+  # one on that machine with a label, and the label in the variable MAC_RUNNER.
+  # Take those runners out before you make the repository public: a pull request can change this file.
+  own-mac:
+    if: github.event.repository.private && vars.RUNNER
     runs-on: ${{ vars.MAC_RUNNER || vars.RUNNER }}
     # Most of it is that wait. MAC_TURN can put its own limit on the build.
     timeout-minutes: 1440

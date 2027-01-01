@@ -52,7 +52,7 @@ test('without a session there is a sign-in page and no data', async () => {
   assert.match((await call('/')).text, /signin\.js/)
   assert.equal((await call('/api/deck')).status, 401)
   assert.equal((await call('/api/deck', { 'tailscale-user-login': 'me@example.com' })).status, 401, 'anyone can send that header here')
-  assert.equal((await call('/api/deck', { cookie: '__Host-decklane=' })).status, 401)
+  assert.equal((await call('/api/deck', { cookie: '__Host-palante=' })).status, 401)
   assert.equal((await call('/', { host: 'evil.example' })).status, 421)
   assert.equal((await call('/auth')).text, '["github","google"]')
   for (const path of ['/auth/other', '/auth/constructor', '/auth/github/x']) assert.equal((await call(path)).status, 404, path)
@@ -63,7 +63,7 @@ test('the owner signs in once, and signing out ends it', async () => {
   assert.equal(query.get('redirect_uri'), `${origin}/auth/github/callback`)
   const done = await call(back, { cookie })
   assert.equal(done.location, '/')
-  assert.match(done.cookie, /^__Host-decklane=[\w-]{43}; Path=\/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax$/)
+  assert.match(done.cookie, /^__Host-palante=[\w-]{43}; Path=\/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax$/)
   assert.equal(createHash('sha256').update(exchanged.get('code_verifier')!).digest('base64url'), query.get('code_challenge'))
   const session = { cookie: done.cookie.split(';')[0]! }
   assert.match((await call('/', session)).text, /app\.js/)

@@ -10,8 +10,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    # Set the repository variable RUNNER to use your own machine.
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    # In a private copy, the variable RUNNER sends this to a runner of your own. A public one never uses it.
+    runs-on: ${{ github.event.repository.private && vars.RUNNER || 'ubuntu-latest' }}
     # Keep the version equal to the one in package.json.
     container: mcr.microsoft.com/playwright:v1.66.1-noble
     timeout-minutes: 10

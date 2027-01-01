@@ -1,0 +1,30 @@
+name: Something does not work
+description: A bug in the server, the web page, the app or the panel
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Take out names, addresses and tokens before you paste a log or a picture.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      placeholder: |
+        1. npm run demo
+        2. Push the first lane half way
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [Server or setup, Web page, App for iPhone and iPad, Panel in Orca]
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Node 24.4, Orca 1.4.280, iOS 27.1, commit abc1234
+    validations: { required: true }

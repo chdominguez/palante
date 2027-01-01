@@ -1,0 +1,48 @@
+# Configuration
+
+[The setup](../README.md#install) writes `~/.config/palante/config.json` for you. `PALANTE_CONFIG` names another file.
+
+| Key | Meaning |
+|---|---|
+| `origin` | The exact address you open. |
+| `logins` | Who may open the deck: Tailscale logins, or accounts with `signIn`. |
+| `signIn` | GitHub or Google sign-in, for a deck on its own address. |
+| `owner` | Name your agents use for you, so questions can say "you". |
+| `language` | `en` or `es`, for the messages your agents get. The screen follows the browser. |
+| `undoSeconds`, `laterMinutes` | How long an answer can be undone, and how long "not now" lasts. |
+| `orca.exclude` | Workspace names or session ids to leave out. |
+| `orca.maxAgeDays` | Chats quiet for longer are left out. |
+| `orca.agent` | Which agent starts until you choose another: an id from `orca agent installed`. `claude` by default. |
+| `projects` | Folder where new projects go, like `~/Projects`. Without it, only repos that are already in Orca can be chosen. |
+| `t3.url` | Address of the server of [T3 Code](t3-code.md). |
+| `extractor` | Command that finds the decision, or what is left undone, in a message. |
+| `work` | What runs on your machines, for the [Now](guide.md#now) list. |
+| `transcriber` | Address of a speech server. Without it there is no auto voice. |
+
+## Extractor
+
+Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Palante only finds plain questions near the end of a message. `npm run measure` runs yours on made-up messages and counts how often it tells a question, loose ends and finished work apart.
+
+## By hand
+
+Copy `config.example.json` to `~/.config/palante/config.json`, edit it, and run:
+
+```bash
+node src/cli.ts start
+tailscale serve --bg --https 8490 http://127.0.0.1:4180
+```
+
+## Keep it running
+
+`node src/cli.ts start` runs the server in the background, and `status` says whether it is up. To start it with the computer, use the service in [`deploy/palante.service`](../deploy/palante.service).
+
+## Sign-in
+
+With Tailscale there is nothing to do: it already knows who you are. For a deck on its own address, behind your own HTTPS proxy, register an OAuth app with GitHub or Google and give it the callback `<origin>/auth/github/callback` or `<origin>/auth/google/callback`. Then:
+
+```json
+"logins": ["github:your-name", "google:you@example.com"],
+"signIn": { "github": { "clientId": "..." }, "google": { "clientId": "..." } }
+```
+
+The client secrets are never in the config. Palante reads them as systemd credentials named `github-secret` and `google-secret`, for example with `LoadCredentialEncrypted=github-secret` in the service. You sign in once per browser, and it lasts a year. Removing a login from the config ends its sessions.
