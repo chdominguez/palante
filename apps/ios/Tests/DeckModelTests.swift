@@ -514,7 +514,6 @@ import WebKit
         let model = DeckModel(SampleDeck([.film])), file = Card.film.files![0]
         #expect(Card.film.story.map(\.file) == ["ad", "cover"])
         let film = try await Film(model.pictures.url(file, of: "film"))
-        #expect(film.tall && !Film.tall(CGSize(width: 1920, height: 1080)) && !Film.tall(CGSize(width: 1000, height: 1100)))
         film.play()
         var seen: [Double] = []
         for _ in 0..<60 { try await Task.sleep(for: .milliseconds(100)); seen.append(film.player.currentTime().seconds) }
@@ -523,6 +522,16 @@ import WebKit
         film.rewind()
         try await Task.sleep(for: .milliseconds(300))
         #expect(film.player.rate == 0 && film.player.currentTime().seconds < 0.1)
+    }
+
+    @Test func nothingOfATallPictureIsCutAtTheSides() {
+        let phone = CGSize(width: 400, height: 870)
+        func under(_ width: CGFloat, _ height: CGFloat, _ least: CGFloat = 130) -> CGFloat? { Film.under(CGSize(width: width, height: height), on: phone, least: least) }
+        #expect(under(1080, 1920).map { Int($0) } == 158)
+        #expect(under(1179, 2556) == 0, "as tall as the phone")
+        #expect(under(1000, 2000) == nil && under(1000, 2000, 0) == 70, "the words do not fit under it")
+        #expect(under(1920, 1080) == nil && under(1000, 1100) == nil && under(1000, 4000) == nil)
+        #expect(Film.under(CGSize(width: 1080, height: 1920), on: CGSize(width: 375, height: 667), least: 130) == 0)
     }
 
     @Test func aFilmHasTheSoundAndNothingIsHeardUnderAnotherScreen() async {

@@ -33,11 +33,17 @@ struct DeckView: View {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { model.size = $0 }
             .ignoresSafeArea()
         }
-        .overlay(alignment: .top) { TopBar(model: model, spots: spots, openSettings: lesson == nil ? openSettings : nil).frame(maxWidth: 560).environment(\.colorScheme, model.filled == nil ? scheme : .dark) }
+        .overlay(alignment: .top) {
+            TopBar(model: model, spots: spots, openSettings: lesson == nil ? openSettings : nil).frame(maxWidth: 560).environment(\.colorScheme, model.filled == nil ? scheme : .dark)
+                // A film has its title up there. They come back when it is paused.
+                .opacity(watching ? 0 : 1).animation(.smooth(duration: 0.2), value: watching)
+                .allowsHitTesting(!watching).accessibilityHidden(watching)
+        }
         .overlay(alignment: .top) { ToastView(model: model, spots: spots).frame(maxWidth: 560) }
         .overlay { GuideLayer(model: model, lesson: lesson, spots: spots).frame(maxWidth: 560).ignoresSafeArea() }
         .background(.ink)
-        .statusBarHidden(model.filled != nil)
+        // On a wide screen the clock is beside the card.
+        .onChange(of: model.filled != nil && !model.covered && model.size.width <= 560) { WhiteClock.show($1) }
         .sheet(item: $model.composer, onDismiss: model.closeComposer) { ComposerView(model: model, last: $0) }
         .sheet(item: $model.creating, onDismiss: { Task { await model.refresh() } }) { NewAgentView(box: $0, model: model) }
         .sheet(isPresented: $model.looking, onDismiss: { Task { await model.refresh() } }) { NowView(model: model) }
@@ -58,9 +64,13 @@ struct DeckView: View {
                 if !Task.isCancelled { await model.refresh() }
             }
         }
-        .onDisappear { model.voice.hush() }
+        .onDisappear {
+            model.voice.hush()
+            WhiteClock.show(false)
+        }
     }
 
+    private var watching: Bool { model.filled != nil && model.playing != nil }
     private var asking: String { model.confirming.map { "\(label($0))?" } ?? "" }
     private func label(_ lane: LaneID) -> String {
         switch lane {
