@@ -1,3 +1,4 @@
+import { LIMITS } from './files.ts'
 import { git, mainsOf, remotesOf } from './git.ts'
 import { run } from './run.ts'
 
@@ -8,8 +9,6 @@ export interface Pull {
   number: number; title: string; url: string; files: number; add: number; del: number; checks: Check[]; diff: FileDiff[]
 }
 
-const MAX_FILES = 60
-const MAX_LINES = 400
 const DULL = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|Cargo\.lock|go\.sum)$|\.(lock|snap|svg|map|min\.js)$/
 const QUIET = /\.(md|txt|json|ya?ml|toml)$|(^|\/)(tests?|__tests__|e2e|fixtures)\/|\.(test|spec|e2e)\./
 
@@ -30,7 +29,7 @@ export function parseDiff(patch: string): FileDiff[] {
     if (!file) continue
     const hunk = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
     const push = (kind: Line['kind'], n: number, text: string) => {
-      if (file!.lines.length < MAX_LINES) file!.lines.push({ kind, n, text: text.slice(0, 400) })
+      if (file!.lines.length < LIMITS.changedLines) file!.lines.push({ kind, n, text: text.slice(0, 400) })
     }
     if (hunk) {
       oldLine = Number(hunk[1]); newLine = Number(hunk[2]); inHunk = true
@@ -40,7 +39,7 @@ export function parseDiff(patch: string): FileDiff[] {
     else if (raw[0] === '-') { file.del++; push('del', oldLine++, raw.slice(1)) }
     else if (raw[0] === ' ') { oldLine++; push('same', newLine++, raw.slice(1)) }
   }
-  return files.sort((a, b) => weight(a) - weight(b)).slice(0, MAX_FILES)
+  return files.sort((a, b) => weight(a) - weight(b)).slice(0, LIMITS.changedFiles)
 }
 
 const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'])

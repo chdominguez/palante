@@ -74,6 +74,8 @@ test('a setting that cannot be is told with its name, and one that nobody reads 
   assert.throws(() => load({ t3: { url: 'here' } }), /"t3.url"/)
   assert.throws(() => load({ limits: { files: '24' } }), /"limits.files"/)
   assert.throws(() => load({ screens: true }), /"screens"/)
+  assert.throws(() => load({ timeZone: 'Middle/Earth' }), /"timeZone"/)
+  assert.throws(() => load({ lookSeconds: 0 }), /"lookSeconds"/)
   put('broken.json', '{')
   assert.throws(() => loadConfig(join(root, 'broken.json')), /not valid JSON/)
 

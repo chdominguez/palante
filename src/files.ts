@@ -38,9 +38,9 @@ const TYPES: Record<string, [Kind, string]> = {
 /** Goes up when more is found in the same words, so that the cards that are open get it too. */
 export const RULES = 4
 /** How big a file may be, and how many files and screens a card may have. A page is bigger than a text, as it can carry its pictures inside. */
-export interface Limits { fileMB: number; textMB: number; pageMB: number; files: number; screens: number }
+export interface Limits { fileMB: number; textMB: number; pageMB: number; files: number; screens: number; /** How much of a pull request there is to read, and how many of today's answers are listed. */ changedFiles: number; changedLines: number; done: number }
 /** These, unless the settings say others. */
-export const LIMITS: Limits = { fileMB: 500, textMB: 2, pageMB: 20, files: 24, screens: 10 }
+export const LIMITS: Limits = { fileMB: 500, textMB: 2, pageMB: 20, files: 24, screens: 10, changedFiles: 60, changedLines: 400, done: 12 }
 const MB = 1 << 20
 
 /** Names that keep secrets, wherever they are and whoever asks for them. */

@@ -54,6 +54,7 @@ function answerOrca(off: boolean) {
 function serve() {
   const config = loadConfig()
   Object.assign(LIMITS, config.limits)
+  if (config.timeZone) process.env.TZ = config.timeZone
   learn(config.words)
   mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
   const store = new Store(databasePath(config.stateDir))
@@ -64,7 +65,7 @@ function serve() {
       ...(config.t3 && { t3: new T3({ ...config.t3, language: config.language }) }),
     },
     config.extractor ? commandExtractor(config.extractor, config.owner, config.modelSeconds) : plainExtractor,
-    { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes, projects: config.projects, choose: config.screens ? commandChooser(config.screens, config.modelSeconds) : undefined },
+    { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, settleMs: (config.quietSeconds ?? 8) * 1000, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes, projects: config.projects, choose: config.screens ? commandChooser(config.screens, config.modelSeconds) : undefined },
   )
   // The first lists of models take a while.
   engine.launches.programs.list().catch(error => console.error('programs:', error.message))
@@ -80,7 +81,7 @@ function serve() {
   // Loopback only: the login header is trusted, so nothing but the local proxy may reach this port.
   app.listen(config.port, '127.0.0.1', () => console.log(`${NAME} on 127.0.0.1:${config.port}, process ${process.pid}, open ${config.origin}`))
   engine.tick()
-  const timer = setInterval(() => engine.tick(), 4000)
+  const timer = setInterval(() => engine.tick(), (config.lookSeconds ?? 4) * 1000)
   if (config.push) {
     const pusher = new Pusher(store, new Devices(store, config.origin, config.logins), apple(config.push))
     setInterval(() => { const { cards, later } = engine.view(); void pusher.look(cards, later) }, 2000)

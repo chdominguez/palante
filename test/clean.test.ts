@@ -59,6 +59,21 @@ test('from a clone to an answer with nothing but Node', async () => {
   assert.equal((await call('POST', `/api/cards/${cards[0].id}/undo`, {}, { origin: 'https://evil.example' })).status, 403)
 })
 
+test('the settings reach the server that runs', async () => {
+  const before = config(), deck = async () => JSON.parse((await call('GET', '/api/deck')).text)
+  const zone = async () => JSON.parse((await call('GET', `/api/recap?period=${new Date().getFullYear()}`)).text).zone
+  assert.equal((await deck()).done.length, 1)
+  assert.equal(await zone(), env.TZ)
+  stop()
+  writeFileSync(file, JSON.stringify({ ...before, timeZone: 'America/Lima', limits: { done: 0 }, lookSeconds: 1, quietSeconds: 1 }))
+  assert.equal((await run(join(root, 'setup.js'))).code, 0)
+  assert.deepEqual((await deck()).done, [])
+  assert.equal(await zone(), 'America/Lima')
+  stop()
+  writeFileSync(file, JSON.stringify(before))
+  await run(join(root, 'setup.js'))
+})
+
 test('the same clone goes on to a phone once Tailscale is there', async () => {
   const status = { BackendState: 'Running', Self: { DNSName: 'box.example.ts.net.', UserID: 7 }, User: { 7: { LoginName: 'sam@example.com' } } }
   put('tailscale', `case "$*" in "status --json") echo '${JSON.stringify(status)}' ;; "serve status --json") echo '{}' ;; esac`)
