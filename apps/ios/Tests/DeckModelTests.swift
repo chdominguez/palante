@@ -868,10 +868,15 @@ import WebKit
         var seen: [Double] = []
         for _ in 0..<60 { try await Task.sleep(for: .milliseconds(100)); seen.append(film.player.currentTime().seconds) }
         #expect(zip(seen, seen.dropFirst()).contains { $0 > 1 && $1 < 1 }, "it began again: \(seen.last ?? 0)")
-        #expect(film.player.rate == 1)
+        #expect(film.player.rate == 1 && !film.player.isMuted)
         film.rewind()
         for _ in 0..<50 where film.player.currentTime().seconds >= 0.1 { try await Task.sleep(for: .milliseconds(100)) }
         #expect(film.player.rate == 0 && film.player.currentTime().seconds < 0.1)
+        UserDefaults.standard.set(false, forKey: "sound")
+        film.play()
+        UserDefaults.standard.removeObject(forKey: "sound")
+        #expect(film.player.isMuted)
+        film.pause()
     }
 
     @Test func nothingOfATallPictureIsCutAtTheSides() {

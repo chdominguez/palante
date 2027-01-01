@@ -7,6 +7,8 @@ final class Film {
     let size: CGSize
     private let loop: AVPlayerLooper
     private var wanted = false
+    /// As the switch in Settings says.
+    static var loud: Bool { UserDefaults.standard.object(forKey: "sound") == nil || UserDefaults.standard.bool(forKey: "sound") }
 
     init(_ url: URL) async throws {
         let asset = AVURLAsset(url: url)
@@ -28,8 +30,10 @@ final class Film {
 
     func play() {
         wanted = true
+        let loud = Self.loud
+        player.isMuted = !loud
         Task {
-            await Sound.film()
+            await Sound.film(loud)
             if wanted { player.play() }
         }
     }
@@ -49,8 +53,8 @@ final class Film {
 @globalActor actor Sound {
     static let shared = Sound()
 
-    /// Heard also with the phone in silence, as it was asked to play.
-    @Sound static func film() { try? AVAudioSession.sharedInstance().setCategory(.playback) }
+    /// Heard also with the phone in silence, as it was asked to play. One without sound leaves alone what was playing before.
+    @Sound static func film(_ loud: Bool) { try? AVAudioSession.sharedInstance().setCategory(loud ? .playback : .ambient) }
     /// Gives the sound back to what was playing before, unless the microphone has it now.
     @Sound static func quiet() {
         let audio = AVAudioSession.sharedInstance()

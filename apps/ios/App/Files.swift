@@ -172,7 +172,7 @@ private struct DocumentView: UIViewRepresentable {
 private struct FilmView: View {
     @State private var player: AVPlayer
     init(url: URL) { _player = State(initialValue: AVPlayer(url: url)) }
-    var body: some View { VideoPlayer(player: player).onAppear { player.play() }.onDisappear { player.pause() } }
+    var body: some View { VideoPlayer(player: player).onAppear { player.isMuted = !Film.loud; player.play() }.onDisappear { player.pause() } }
 }
 
 /// UIKit's, because SwiftUI lays out all of a long text at once.

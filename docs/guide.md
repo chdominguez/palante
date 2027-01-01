@@ -66,7 +66,7 @@ The line that starts with the name of an option is its explanation. It can also 
 | Draws several in one Orca visual, each under a title with the name of its option | The part under its title, drawn on the phone |
 | Names a picture in the list item or under the title of an option, or names the file after it: `compact.png` | That picture |
 | Shows a picture, a film or a drawn page that belongs to no option | A screen of its own, before the options, also when they are a plain yes or no |
-| Writes a film, as `![Name](film.mp4)` or `[Name](film.mp4)` | The same as a picture: it goes from side to side with the words under it, and plays with its sound while it is there |
+| Writes a film, as `![Name](film.mp4)` or `[Name](film.mp4)` | The same as a picture: it goes from side to side with the words under it, and plays while it is there, with its sound unless Sound is off in Settings |
 | Asks with an on-screen picker whose options have descriptions | Its description |
 
 `palante ask` takes them in `--text`, from the folder it runs in.

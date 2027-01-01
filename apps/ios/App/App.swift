@@ -128,6 +128,7 @@ struct SettingsView: View {
     let model: DeckModel
     @AppStorage("server") private var server = ""
     @AppStorage("alerts") private var alerts = true
+    @AppStorage("sound") private var sound = true
     @State private var learning = false
     @State private var moving = false
     @State private var denied = false
@@ -152,6 +153,7 @@ struct SettingsView: View {
                 }
                 Section {
                     Toggle("Alerts for new cards", isOn: $alerts).tint(.goText)
+                    Toggle("Sound", isOn: $sound).tint(.goText)
                     if denied { Button("Allow in Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
                     Button("Repeat the tutorial") { learning = true }.foregroundStyle(.text).accessibilityIdentifier("tutorial")
                 }

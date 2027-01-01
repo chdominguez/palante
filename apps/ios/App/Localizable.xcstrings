@@ -2147,6 +2147,17 @@
           }
         }
       }
+    },
+    "Sound": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonido"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
