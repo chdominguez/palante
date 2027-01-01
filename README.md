@@ -6,6 +6,8 @@ Your coding agents stop and wait for you. Palante reads what each one needs, tur
 - **Pull a lane left**: ask the agent about it. The card leaves and comes back with the reply.
 - **Unfinished**: an agent that ends without a question but leaves something undone or unchecked, or offers a next step, gets a card too, after the questions. One lane tells it to go on, the other leaves it. An agent that only waits for a machine, another agent or its turn gets none. `npm run measure` runs your extractor on made-up messages and counts how often it tells them apart.
 - **Finished**: the last card has a lane for each workspace whose agents are done and whose branch is merged or has no changes, and one to close them all. Each one is checked again right before closing, and it is never forced. A workspace with unsaved changes, commits that are not merged, files that git ignores and only it has, an open terminal of its own or other workspaces inside is listed with its reason and stays. Closing one stops its terminals; its branch stays.
+- **Options with pictures**: the card goes by like a feed. First the question, then each option on a screen of its own with its picture and what it means, and the lanes at the end. Tap a picture to look closer. A plain yes or no stays on one screen.
+- **Files**: what the agent names opens from the card, and can be shared: pictures, PDF, video, pages, guides and code.
 - **Swipe up**: not now. **Swipe down**: back.
 - **Tap**: the full message, checks and diff.
 - **Auto voice**: say it instead. It listens and writes down what you say while the deck is on screen.
@@ -90,6 +92,39 @@ scripts/mac.sh ipa       # an unsigned build of that tag, to sign with your cert
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
 
 **Extractor.** Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Palante only finds plain questions near the end of a message.
+
+## Pictures and files
+
+Palante finds them in what the agent wrote since it asked, in Orca and in T3 Code alike. Nothing has to be set up.
+
+**A picture for each option.** The agent writes the name of the option as the caption:
+
+```markdown
+Which header do you want?
+
+- **Compact:** one row, and the search opens with a tap
+- **Tall:** the search is always in sight
+
+![Compact](shots/compact.png)
+![Tall](shots/tall.png)
+```
+
+The line that starts with the name of an option is its explanation. It can also be a row of a table, or what goes under a title. For your agents to do it every time, put this in the instructions that they read:
+
+> When you ask me to choose between things that can be seen, save a picture of each one and show it with the name of the option as its caption: `![Name](path.png)`. Explain each option in a line that starts with its name.
+
+These work too:
+
+| The agent | The option gets |
+|---|---|
+| Draws several in one Orca visual, each under a title with the name of its option | The part under its title, drawn on the phone |
+| Names a picture in the list item or under the title of an option, or names the file after it: `compact.png` | That picture |
+| Shows a picture that belongs to no option | A screen of its own, before the options |
+| Asks with an on-screen picker whose options have descriptions | Its description |
+
+`palante ask` takes them in `--text`, from the folder it runs in.
+
+**Files.** A link, a path in `code` or a bare path, from the folder of the workspace or whole, like `docs/plan.md` or `/tmp/report.pdf`. Up to 24 for each card, of 500 MB at most, or 2 MB for text. The browser lists them in the full message, and the screens for each option are only in the app.
 
 ## Now
 
@@ -182,10 +217,12 @@ palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two 
 - The token for scripts can post questions and read their answers. It cannot answer, and it cannot start agents.
 - A task for a new agent goes to Orca as one argument, never through a shell. When Orca does not say whether the agent started, Palante does not start it again by itself.
 - A new project is always one folder right inside `projects`. A folder that has something in it is never touched: it can be used only when it is a git repository.
+- Only the files that the agent of a card named can be opened, by a number and never by a path. A relative path cannot leave the workspace, and neither can a link. What starts with a dot, what is named like a secret (`.env`, keys, tokens, credentials) and text with a private key in it are never served. Every rule is checked again each time a file is opened. An agent can name any other file that your user can read, by its whole path.
+- A page that an agent made opens in an origin of its own, where the session and the rest of the deck are out of its reach. It loads only libraries and fonts, from the same addresses that Orca allows, and cannot go to another page.
 - Programs running as your user can talk to your agents directly.
 - Auto voice does not know who is speaking. Its answers have the same undo as the rest.
 - Whoever opens the deck with an allowed login can answer everything. There is no second check.
-- The iOS app keeps the address, its token and its settings in the phone, and no messages or sound. Of the answers, only those of cards with several questions stay there, to go on with them. Its notifications show the question.
+- The iOS app keeps the address, its token and its settings in the phone, and no messages or sound. The files you open stay until the app starts again or you disconnect. Of the answers, only those of cards with several questions stay there, to go on with them. Its notifications show the question.
 
 ## Limits
 

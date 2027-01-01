@@ -69,6 +69,10 @@ function fromWords({ options, recommended }: any, said: string) {
   const kept = options.filter((o: any) => typeof o?.label === 'string' && (saysNo(o.label) || (copied(o.words, said) && !oversteps(o.label, around(o.words, said)))))
   // It quotes the agent about something else, so it takes the whole push.
   for (const o of kept) if (!saysNo(o.label) && !related(o.label, around(o.words, said))) o.risky = true
+  // The agent's words for an option explain it, when each has its own.
+  const words = kept.map((o: any) => (typeof o.words === 'string' && !saysNo(o.label) && !/[?¿]/.test(o.words) && o.words.length > o.label.length + 12 && o.words.length <= 200 ? o.words.trim() : ''))
+  const own = words.filter((w: string, i: number) => w && words.indexOf(w) === i && words.lastIndexOf(w) === i)
+  for (const [i, o] of kept.entries()) o.sub = own.length > 1 && own.includes(words[i]) ? words[i] : ''
   return { options: kept, recommended: kept.indexOf(options[recommended]) }
 }
 

@@ -1,11 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
+import { closeSync, createReadStream, readFileSync, readdirSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, join } from 'node:path'
 import type { Card } from './cards.ts'
 import type { Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { Conflict, type Engine } from './engine.ts'
+import { openNamed } from './files.ts'
 import { placeId, type Launch } from './launch.ts'
 import { NAME } from './name.ts'
 import { Now } from './now.ts'
@@ -25,6 +26,11 @@ const HEADERS = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 }
+
+/** A page that an agent made runs in an origin of its own, with no session, and takes only libraries and fonts from outside. It goes in a frame, which cannot be led to another place: a page alone in its tab could. */
+const LIBRARIES = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh'
+const ISOLATED = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' ${LIBRARIES}; style-src 'unsafe-inline' ${LIBRARIES} https://fonts.googleapis.com; font-src data: ${LIBRARIES} https://fonts.gstatic.com; img-src data: blob:; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+const framed = (html: string) => Buffer.from(`<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0}iframe{display:block;border:0;width:100%;height:100dvh}</style><iframe sandbox="allow-scripts" srcdoc="${html.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"></iframe>`)
 
 /** The client is a closed list of files read at start, so no request can reach another path. */
 function loadFiles(root: string) {
@@ -68,8 +74,8 @@ async function readBody(req: IncomingMessage): Promise<any> {
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 /** What the browser needs. The message goes with the details, and paths and hashes stay here. */
-const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, by, permission, ...card }: Card) => ({
-  ...card, canAsk: !!session && !card.picker && !pending,
+const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, by, permission, files, ...card }: Card) => ({
+  ...card, files: files?.map(({ path, root, ...file }) => file), canAsk: !!session && !card.picker && !pending,
   // An app from before there were steps takes it for one that is answered elsewhere.
   picker: card.picker || !!card.steps,
 })
@@ -266,6 +272,33 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     throw new HttpError(404, 'Not found')
   }
 
+  /** A file goes by its number on the card, so no request can name a path. */
+  function sendFile(req: IncomingMessage, res: ServerResponse, card: Card, id: string, raw: boolean) {
+    const named = card.files?.find(f => f.id === id), file = named && openNamed(named)
+    if (!file) throw new HttpError(404, 'No such file')
+    const headers = {
+      ...HEADERS, 'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin',
+      'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(named.name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16)}`)}`,
+    }
+    if (file.kind === 'html') {
+      const html = readFileSync(file.fd)
+      closeSync(file.fd)
+      // The app asks for it raw and has a cage of its own. A browser would only show its code.
+      const [type, body] = raw ? ['text/plain; charset=utf-8', html] : ['text/html; charset=utf-8', framed(html.toString('utf8'))]
+      return void res.writeHead(200, { ...headers, 'content-security-policy': ISOLATED, 'content-type': type, 'content-length': body.length }).end(body)
+    }
+    // Players ask for a video in pieces.
+    const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/), start = Number(range?.[1] ?? 0), end = Math.min(Number(range?.[2] || Infinity), file.size - 1)
+    const piece = !!range && start <= end
+    res.writeHead(piece ? 206 : 200, {
+      ...headers, 'content-type': file.type,
+      'accept-ranges': 'bytes', 'content-length': piece ? end - start + 1 : file.size, ...(piece && { 'content-range': `bytes ${start}-${end}/${file.size}` }),
+    })
+    const stream = createReadStream('', { fd: file.fd, start: piece ? start : 0, end }).on('error', () => res.destroy())
+    res.on('close', () => stream.destroy())
+    stream.pipe(res)
+  }
+
   /** The way in: a list of providers, a trip to one of them and the way back. */
   async function auth(req: IncomingMessage, res: ServerResponse, url: URL, signIn: SignIn) {
     const [, , name = '', back, ...rest] = url.pathname.split('/')
@@ -286,6 +319,11 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     let path = url.pathname
+    const file = req.method === 'GET' && path.match(/^\/api\/cards\/([^/]+)\/files\/(\w+)$/)
+    if (file) {
+      if (identify(req).who === 'program') throw new HttpError(403, 'Not allowed')
+      return sendFile(req, res, find(file[1]!), file[2]!, url.searchParams.has('raw'))
+    }
     if (path.startsWith('/api/')) {
       const body = JSON.stringify(await api(req, path))
       res.writeHead(200, { ...HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body)
@@ -297,11 +335,11 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       if (path === '/auth' || path.startsWith('/auth/')) return auth(req, res, url, signIn)
       if ((path === '/' || path === '/index.html') && !signIn.signedIn(req.headers.cookie)) path = '/signin.html'
     } else identify(req)
-    const file = files.get(path)
-    if (!file || req.method !== 'GET') throw new HttpError(404, 'Not found')
-    const headers = { ...HEADERS, 'content-type': file.type, etag: file.etag, 'cache-control': 'no-cache' }
-    if (req.headers['if-none-match'] === file.etag) res.writeHead(304, headers).end()
-    else res.writeHead(200, headers).end(file.body)
+    const page = files.get(path)
+    if (!page || req.method !== 'GET') throw new HttpError(404, 'Not found')
+    const headers = { ...HEADERS, 'content-type': page.type, etag: page.etag, 'cache-control': 'no-cache' }
+    if (req.headers['if-none-match'] === page.etag) res.writeHead(304, headers).end()
+    else res.writeHead(200, headers).end(page.body)
   }
 
   return createServer((req, res) => {

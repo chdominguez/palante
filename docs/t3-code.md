@@ -22,6 +22,10 @@ adds `"t3": {}` to the config. Its server has to be running on the same machine.
 - The WebSocket speaks Effect RPC in JSON. A ticket from `POST /api/auth/websocket-ticket` opens `/ws?orchestrationProtocol=2&wsTicket=…`. The HTTP routes take the header `x-t3-orchestration-protocol`.
 - A working client to copy from: `apps/server/scripts/verify-background-live.ts`.
 
+## Pictures and files
+
+The same as in Orca: see [Pictures and files](../README.md#pictures-and-files). Paths count from the worktree of the thread, or from the folder of its project. The description of each option in a `user_input_request` goes with it.
+
 ## Access
 
 Palante gets a session of its own from the command of T3 Code, keeps it in memory and gets another when it ends:

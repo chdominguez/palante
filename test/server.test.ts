@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { NAME } from '../src/name.ts'
@@ -102,4 +104,38 @@ test('the record knows the device and what was said, and only the owner reads it
   assert.match(store.years().join(), /^20\d\d$/)
   for (const bad of ['?period=2026-13', '?period=soon', '?zone=Nowhere']) assert.equal((await recap(bad)).status, 400, bad)
   assert.equal((await recap('', { authorization: 'Bearer abc123' })).status, 403)
+})
+
+test('the files of a card open for the owner alone, by their number, and a page in an origin of its own', async () => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'palante-serve-')))
+  after(() => rmSync(folder, { recursive: true, force: true }))
+  mkdirSync(join(folder, 'docs'))
+  writeFileSync(join(folder, 'docs/plan.html'), '<h1>Plan</h1>')
+  writeFileSync(join(folder, 'film.mp4'), '0123456789')
+  const program = { authorization: 'Bearer abc123', 'content-type': 'application/json' }
+  const { json: { id } } = await call('POST', '/api/questions', program, { question: 'Like this?', text: 'See docs/plan.html and film.mp4', path: folder })
+  const card = (await call('GET', '/api/deck', owner)).json.cards.find((c: any) => c.id === id)
+  assert.deepEqual(card.files.map((f: any) => Object.keys(f).sort()), [['at', 'id', 'kind', 'name'], ['at', 'id', 'kind', 'name']])
+  const [page, film] = card.files.map((f: any) => `/api/cards/${id}/files/${f.id}`)
+  const get = (path: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${(app.address() as AddressInfo).port}${path}`, { headers })
+  const status = async (path: string, headers: Record<string, string>) => (await call('GET', path, headers)).status
+  assert.deepEqual([await status(page, owner), await status(page, program), await status(page, { host: owner.host }), (await get(page)).status], [200, 403, 403, 421])
+  assert.deepEqual([await status(`/api/cards/${id}/files/0000`, owner), await status(`/api/cards/${id}/files/..%2f..%2fetc`, owner), await status(`/api/cards/other/files/${card.files[0].id}`, owner)], [404, 404, 404])
+
+  const raw = (path: string, headers = {}) => new Promise<{ status: number; headers: any; body: string }>((resolve, reject) => {
+    request({ port: (app.address() as AddressInfo).port, path, headers: { ...owner, ...headers } }, async res => {
+      let body = ''
+      for await (const chunk of res) body += chunk
+      resolve({ status: res.statusCode!, headers: res.headers, body })
+    }).on('error', reject).end()
+  })
+  const html = await raw(page)
+  assert.match(html.body, /<iframe sandbox="allow-scripts" srcdoc="<h1>Plan<\/h1>"><\/iframe>$/)
+  const code = await raw(`${page}?raw`)
+  assert.deepEqual([code.body, code.headers['content-type']], ['<h1>Plan</h1>', 'text/plain; charset=utf-8'])
+  assert.match(html.headers['content-security-policy'], /^sandbox allow-scripts; default-src 'none'/)
+  assert.doesNotMatch(html.headers['content-security-policy'], /allow-same-origin|connect-src/)
+  const piece = await raw(film, { range: 'bytes=2-4' })
+  assert.deepEqual([piece.status, piece.body, piece.headers['content-range']], [206, '234', 'bytes 2-4/10'])
+  assert.equal((await raw(film, { range: 'bytes=99-' })).status, 200)
 })

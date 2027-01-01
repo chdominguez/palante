@@ -791,7 +791,11 @@ async function obey(heard, card, at) {
 function openDetail(card = cardNow()) {
   if (card) openSheet(async () => {
     const { text, pull } = await detail(card)
-    return [...card.thread.map(drawReply), prose(text), ...(pull ? drawPull(pull, true) : [])]
+    const files = (card.files ?? []).map(f => {
+      const href = `/api/cards/${card.id}/files/${f.id}`
+      return h('a', { href, target: '_blank', rel: 'noreferrer' }, f.kind === 'image' ? h('img', { src: href, alt: f.name, loading: 'lazy' }) : [icon('file-code'), h('span', {}, f.name)])
+    })
+    return [...card.thread.map(drawReply), files.length ? h('.files', {}, files) : '', prose(text), ...(pull ? drawPull(pull, true) : [])]
   })
 }
 

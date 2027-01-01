@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createSite } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -691,4 +692,38 @@ test('a phone is connected with a code and removed', async () => {
   await page.getByRole('img', { name: 'QR code' }).waitFor()
   await page.getByRole('button', { name: 'Close' }).click()
   await title('Red or blue?')
+})
+
+test('the files of a card open from its details, and a page that an agent made reaches nothing of the deck', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'palante-e2e-files-'))
+  const visits: string[] = [], port = await freePort(), site = createSite((req, res) => { visits.push(req.url!); res.end('hello') }).listen(port, '127.0.0.1').unref()
+  writeFileSync(join(work, 'page.html'), `<!doctype html><title>Mine</title><p id="out"></p><script>
+    const out = document.getElementById('out'), say = x => { out.textContent += x + ' ' }
+    try { say('store ' + localStorage.length) } catch { say('no-store') }
+    let cookie = ''
+    try { cookie = document.cookie } catch {} // One browser throws and another gives none.
+    say(cookie ? 'cookie ' + cookie : 'no-cookie')
+    say(origin)
+    fetch(document.baseURI.replace(/\\/api.*/, '') + '/api/deck').then(() => say('deck'), () => say('no-deck')).then(() => setTimeout(() => {
+      const away = 'http://127.0.0.1:${port}/'
+      for (const go of [() => { top.location = away + 'top' }, () => open(away + 'popup'), () => { new Image().src = away + 'image' }, () => { location.href = away + 'self' }]) try { go() } catch {}
+    }, 1500))
+  </script>`)
+  writeFileSync(join(work, 'red.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'))
+  world.host.place = { path: work }
+  await open(['a', '- Red: it is loud\n\n![Red](red.png) and page.html\n\nQ: Which one? | Red | Blue'])
+  await context.addCookies([{ name: 'bait', value: '1', url: origin }])
+  assert.match(await page.evaluate(() => document.cookie), /bait=1/, 'the deck itself reads it')
+  await page.getByText('It is loud').first().waitFor()
+  await page.locator('.media').click()
+  await page.waitForFunction(() => (document.querySelector('.files img') as HTMLImageElement)?.naturalWidth === 1)
+  const [opened] = await Promise.all([context.waitForEvent('page'), page.locator('.files a', { hasText: 'page.html' }).click()])
+  const frame = opened.frameLocator('iframe')
+  await frame.getByText('no-deck').waitFor({ timeout: 8000 })
+  assert.equal((await frame.locator('#out').textContent())!.trim(), 'no-store no-cookie null no-deck')
+  await opened.waitForTimeout(2500)
+  assert.deepEqual([visits, opened.url().startsWith(origin)], [[], true], 'it cannot go anywhere')
+  await context.clearCookies({ name: 'bait' })
+  site.close()
+  rmSync(work, { recursive: true })
 })
