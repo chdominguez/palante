@@ -46,7 +46,7 @@ These work too:
 |---|---|
 | Draws several in one Orca visual, each under a title with the name of its option | The part under its title, drawn on the phone |
 | Names a picture in the list item or under the title of an option, or names the file after it: `compact.png` | That picture |
-| Shows a picture or a film that belongs to no option | A screen of its own, before the options |
+| Shows a picture, a film or a drawn page that belongs to no option | A screen of its own, before the options, also when they are a plain yes or no |
 | Writes a film, as `![Name](film.mp4)` or `[Name](film.mp4)` | The same as a picture: it goes from side to side with the words under it, and plays with its sound while it is there |
 | Asks with an on-screen picker whose options have descriptions | Its description |
 

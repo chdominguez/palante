@@ -61,13 +61,15 @@ test('explanations come from lists, tables and titles', () => {
   assert.deepEqual(subs('- Keep the red one: bright and loud', 'Red one', 'The red one'), ['', ''], 'one that would explain both')
 })
 
-test('a yes or no has a screen for what is to be looked at, and keeps a drawn page in its files', () => {
+test('what the agent shows has a screen, whatever the options say', () => {
   put(join(workspace, 'after.png'))
-  put(join(own, 'report.html'), '<h1>Report</h1>')
-  const look = (text: string) => { const { files, shots } = attach([text], [{ label: 'Merge it' }, { label: 'Wait' }], folders); return [files.length, shots.map(s => s.label)] }
-  assert.deepEqual(look('It looks like this: ![After](after.png)\n\nMerge it?'), [1, ['After']])
-  assert.deepEqual(look('Changed after.png.\n\nMerge it?'), [1, []], 'named, and not shown')
-  assert.deepEqual(look('::orca-visual{file="report.html" title="Report"}\n\nMerge it?'), [1, []])
+  put(join(own, 'letter.html'), '<h1>Spring letter</h1><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><p>See you soon</p>')
+  for (const no of ['Wait', 'No', 'Not yet', 'Wait without merging', 'Esperar sin fusionar', 'Another version']) {
+    const look = (text: string) => { const { files, shots } = attach([text], [{ label: 'Merge it' }, { label: no }], folders); return [files.length, shots.map(s => s.label)] }
+    assert.deepEqual(look('It looks like this: ![After](after.png)\n\nMerge it?'), [1, ['After']], no)
+    assert.deepEqual(look('::orca-visual{file="letter.html" title="The letter"}\n\nMerge it?'), [1, ['The letter']], no)
+    assert.deepEqual(look('Changed after.png and letter.html.\n\nMerge it?'), [1, []], `named, and not shown: ${no}`)
+  }
 })
 
 test('a film has a screen like a picture, also as a link, and without its file name for a title', () => {
