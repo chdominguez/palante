@@ -356,7 +356,10 @@ let toastTimer
 function toast(text, undo) {
   clearTimeout(toastTimer)
   toastBox.replaceChildren(...(text ? [h('.toast', {}, h('span', {}, text), undo && h('button', { onclick: undo }, t.undo))] : []))
-  if (text) toastTimer = setTimeout(() => toastBox.replaceChildren(), undo ? deck.undoSeconds * 1000 : 3000)
+  if (!text) return
+  // It is at the top of the screen: there is no room for a longer swipe.
+  swipes(toastBox.firstElementChild, { lane() {}, ask() {}, up: () => toast(), down() {}, tap() {}, away: 20 })
+  toastTimer = setTimeout(() => toastBox.replaceChildren(), undo ? deck.undoSeconds * 1000 : 3000)
 }
 
 // Your own words

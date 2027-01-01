@@ -12,7 +12,7 @@ Everything the deck does, and how your agents get the most out of it. Settings a
 | Swipe down | Back |
 | Tap | The full message, checks and diff |
 
-Every answer can be undone for a few seconds. Lanes that merge, deploy, publish, pay, delete or reach other people carry a mark and need the whole push.
+Every answer can be undone for a few seconds. Swipe the notice up to reach what is under it. Lanes that merge, deploy, publish, pay, delete or reach other people carry a mark and need the whole push.
 
 ## Kinds of card
 

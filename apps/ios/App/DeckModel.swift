@@ -449,6 +449,12 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         withAnimation(calm ? nil : .snappy) { toast = nil }
     }
 
+    /// Puts the notice away. Its step can still be taken back with a swipe down. The tutorial needs it on screen.
+    func hideToast() {
+        guard !teaching else { missed?(); return }
+        withAnimation(calm ? nil : .snappy) { toast = nil }
+    }
+
     // Screens of a card
 
     /// The one with the lanes. 0 when there is no other.
