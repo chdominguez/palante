@@ -135,3 +135,18 @@ test('an answer leaves what it was about as seen', async () => {
   assert.deepEqual(read().lines.filter(l => l === 'x'), [])
   engine.stop()
 })
+
+test('a question that waits for longer than the feed remembers keeps what it is about', async () => {
+  const { host, put, look, read, store } = world()
+  put('work/old.png')
+  host.say('old', '![Old](old.png)\n\nQ: Still this one? | Yes | No')
+  await look()
+  const [card] = store.live()
+  store.save({ ...card!, since: Date.now() - 30 * 86_400_000 })
+  for (const post of store.posts()) store.drop(post.id)
+  assert.deepEqual(read().lines, ['Old', 'Still this one?'])
+  const { version } = store
+  await look()
+  read()
+  assert.deepEqual([store.posts().length, read().lines.length, store.version - version < 3], [1, 2, true], 'and it is not made again each time')
+})

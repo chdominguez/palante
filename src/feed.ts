@@ -128,7 +128,8 @@ export function stampOf(file?: Named) {
 /** What was written since then in the folder of the chat and, when asked, in its workspace, newest first. Git says what changed there, and leaves out what it ignores. */
 export async function made({ workspace, own }: Folders, since: number, changed: boolean, perFolder: number) {
   const drawn = own ? (await readdir(own, { recursive: true }).catch(() => [])).map(name => join(own, name)) : []
-  const status = changed && workspace ? await run(['git', '-C', workspace, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', '.']).catch(() => '') : ''
+  // Without its locks, which would stop a command of the agent.
+  const status = changed && workspace ? await run(['git', '--no-optional-locks', '-C', workspace, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', '.']).catch(() => '') : ''
   const top = status && (await run(['git', '-C', workspace, 'rev-parse', '--show-toplevel']).catch(() => '')).trim()
   const all = [...drawn, ...(top ? status.split('\0').filter(Boolean).map(line => join(top, line.slice(3))) : [])]
   // The changes in code have the pull request to be seen in.
@@ -277,14 +278,14 @@ export class Feed {
     this.#store.post({ ...post, id: randomUUID(), stamp, again: before.some(p => p.seenAt || p.again), seenAt: 0 })
   }
 
-  /** What a card shows is in the feed too, also when nobody told it there. */
+  /** What a card shows is in the feed too, also when nobody told it there. It is of now: an old question still needs it in sight. */
   #adopt(card: Card) {
     const session = card.session || card.id, have = new Set(this.#store.posts(session).map(p => p.file?.id))
     for (const [n, shot] of (card.screens ?? []).entries()) {
       const file = card.files?.find(f => f.id === shot.file)
       if (!file || have.has(file.id)) continue
       have.add(file.id)
-      this.#add({ session, agent: card.title, repo: card.repo, at: card.since, batch: card.id, n, turn: card.hash.split(':')[1] ?? '', title: shot.label, text: shot.sub ?? '', figure: '', worth: 3, file, shot })
+      this.#add({ session, agent: card.title, repo: card.repo, at: Date.now(), batch: card.id, n, turn: card.hash.split(':')[1] ?? '', title: shot.label, text: shot.sub ?? '', figure: '', worth: 3, file, shot })
     }
   }
 
