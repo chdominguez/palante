@@ -174,12 +174,15 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
                 case .card(let card): abouts[card]?.contains(id) == true
                 }
             }
-            rest = run + rest[..<at] + rest[(at + 1 + run.count)...]
+            rest = Array(run) + Array(rest[..<at]) + Array(rest[(at + 1 + run.count)...])
         }
         rest = ahead + rest.filter { !ahead.contains($0) && !gone.contains($0) }
-        line = Array(rest.lazy.filter { [self] screen in
-            guard screen != here else { return false }
-            return switch screen { case .post(let id): posts[id] != nil; case .card(let id): open.contains(id) }
+        line = Array(rest.filter { screen in
+            switch screen {
+            case here: false
+            case .post(let id): posts[id] != nil
+            case .card(let id): open.contains(id)
+            }
         }.prefix(2))
         before = passed.last(where: \.alive)
     }

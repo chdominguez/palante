@@ -378,9 +378,9 @@ final class Pictures {
         let key = key(post, look)
         if let known = small[key] { return known }
         let image: UIImage? = switch post.file?.kind {
-        case "image": if let url = try? await url(post) { try? await Self.small(url, side: 420) } else { nil }
+        case "image": if let place = try? await url(post) { try? await Self.small(place, side: 420) } else { nil }
         case "html", "pdf": if let whole = try? await made[key]?.value.image { await whole.byPreparingThumbnail(ofSize: CGSize(width: 180, height: 180 * whole.size.height / max(1, whole.size.width))) } else { nil }
-        case "video": if let url = here[self.key(post)] { await Self.frame(url) } else { nil }
+        case "video": if let place = here[self.key(post)] { await Self.frame(place) } else { nil }
         default: nil
         }
         if small.count > 200 { small = [:] }
