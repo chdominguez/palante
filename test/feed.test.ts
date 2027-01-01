@@ -83,11 +83,6 @@ test('files that the agent does not name are offered, without the ones git ignor
   const names = asked[0]!.things.map(t => t.file.name)
   assert.equal(names.filter(x => /^\d+\.png$/.test(x)).length, 6)
   assert.deepEqual(names.filter(x => !/^\d+\.png$/.test(x)).sort(), ['draft.html', 'poster one.png'])
-  asked.length = 0
-  host.place = { ...host.place, agents: 2 }
-  put('work/out/whose.png')
-  await look()
-  assert.equal(asked.length, 0, 'in a workspace of several it could be from any of them')
 })
 
 test('what is seen stays seen, and a new version of it comes again in its place', async () => {
@@ -149,4 +144,62 @@ test('a question that waits for longer than the feed remembers keeps what it is 
   await look()
   read()
   assert.deepEqual([store.posts().length, read().lines.length, store.version - version < 3], [1, 2, true], 'and it is not made again each time')
+})
+
+test('what a chat said before the feed is no news, neither at first nor after a while', async () => {
+  const asked: News[] = []
+  const { host, look } = world({ wordsMinutes: 15, tell: async news => (asked.push(news), []) })
+  for (let i = 0; i < 50; i++) { host.say('old', `Task ${i} is done.`); host.chats.get('old')!.entries.push({ kind: 'message', role: 'user', text: `Do ${i + 1}` }) }
+  host.say('old', 'On it.', 'working')
+  host.chats.get('old')!.entries.push({ kind: 'tool' })
+  await look()
+  const now = Date.now
+  try {
+    Date.now = () => now() + 16 * 60_000
+    await look()
+  } finally { Date.now = now }
+  assert.deepEqual(asked.map(a => a.words), [['On it.']])
+})
+
+test('a long chat with nothing new asks the model nothing', async () => {
+  let asked = 0
+  const { host, look } = world({ tell: async () => (asked++, []) })
+  host.say('long', 'Begun.', 'working')
+  host.chats.get('long')!.entries.push({ kind: 'tool' })
+  await look()
+  for (let i = 0; i < 900; i++) host.say('long', `Step ${i}.`, 'working')
+  host.chats.get('long')!.entries.push({ kind: 'tool' })
+  await look()
+  asked = 0
+  for (let i = 0; i < 3; i++) await look()
+  assert.equal(asked, 0)
+})
+
+test('a file that nobody named is of nobody when two agents were at work in its folder', async () => {
+  const asked: News[] = []
+  const { host, put, look } = world({ tell: async news => (asked.push(news), []) })
+  for (const id of ['one', 'two']) { host.say(id, 'On it.', 'working'); host.chats.get(id)!.entries.push({ kind: 'tool' }) }
+  await look()
+  asked.length = 0
+  put('work/holiday.png')
+  await look()
+  assert.deepEqual(asked.flatMap(a => a.things.map(t => t.file.name)), [])
+  // The other one ended long ago: it cannot be its file.
+  host.chats.get('two')!.agent = { ...host.chats.get('two')!.agent, state: 'done', updatedAt: Date.now() - 3_600_000 }
+  put('work/poster.png')
+  await look()
+  assert.ok(asked.some(a => a.things.some(t => t.file.name === 'poster.png')))
+})
+
+test('a page with a part for each option is a screen for each part', async () => {
+  const { host, put, look, read } = world()
+  put('work/ways.html', '<h2>Side panel</h2><div>a</div><h2>Top bar</h2><div>b</div>')
+  host.say('ways', 'Both are drawn in [the page](ways.html).\n\nQ: Which one? | Side panel | Top bar')
+  await look()
+  const { lines, items, posts } = read()
+  assert.deepEqual(lines.slice(-3), ['Side panel', 'Top bar', 'Which one?'])
+  assert.deepEqual(posts.flatMap(p => p.shot?.mark ?? []), ['Side panel', 'Top bar'])
+  assert.equal((items.at(-1) as any).about.length, 2)
+  await look()
+  assert.equal(read().posts.length, posts.length)
 })
