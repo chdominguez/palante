@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// What runs the agents on the computer.
-enum Host: String, CaseIterable, Identifiable {
-    case orca = "Orca", t3 = "T3 Code"
+enum Host: LocalizedStringKey, CaseIterable, Identifiable {
+    case orca = "Orca", t3 = "T3 Code", other = "Other"
     var id: Self { self }
 }
 
@@ -20,7 +20,7 @@ struct StepsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Picker("Agents in", selection: $host) { ForEach(Host.allCases) { Text(verbatim: $0.rawValue) } }.pickerStyle(.segmented)
+            Picker("Agents in", selection: $host) { ForEach(Host.allCases) { Text($0.rawValue) } }.pickerStyle(.segmented)
             step(1, "This phone has to reach your computer") {
                 Link(destination: URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!) {
                     Text("The easy way: Tailscale on both").strong().foregroundStyle(.goText).multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(.rect)
@@ -31,7 +31,7 @@ struct StepsView: View {
             step(2, host == .orca ? "Paste this in a terminal of Orca" : "Paste this in a terminal") { terminal.padding(.top, 8) }
             switch host {
             case .orca: step(3, "In Orca, press the phone") { OrcaPanel().padding(.top, 8) }
-            case .t3: step(3, "The code comes out there") { EmptyView() }
+            case .t3, .other: step(3, "The code comes out there") { EmptyView() }
             }
         }
     }
