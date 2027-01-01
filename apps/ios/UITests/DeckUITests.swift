@@ -648,8 +648,9 @@ import XCTest
         XCTAssert(app.webViews.staticTexts["The spring letter"].waitForExistence(timeout: 20))
         sleep(1)
         shot("letter-open")
-        app.swipeUp()
-        sleep(1)
+        let last = app.webViews.staticTexts["Bread without kneading"], bottom = app.windows.firstMatch.frame.maxY
+        for _ in 0..<6 where last.frame.maxY > bottom { app.webViews.firstMatch.swipeUp(); sleep(2) }
+        XCTAssertLessThan(last.frame.maxY, bottom, "the rest of the page is out of reach")
         shot("letter-further")
         any("close-file").tap()
         seen("shot-The letter")
