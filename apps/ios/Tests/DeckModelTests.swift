@@ -567,9 +567,11 @@ import WebKit
         let words = String(repeating: "<p>" + String(repeating: "Something to read. ", count: 20) + "</p>", count: 20)
         let long = try await draw(words)
         #expect(long.more && long.image.size.width <= 380 && abs(long.image.size.height / long.image.size.width - 560 / 360) < 0.02, "\(long.image.size)")
-        // A letter of a fixed width is not cut at its side.
-        let letter = try await draw("<table width=600 style='background:#fff'><tr><td>" + words + "</table>")
-        #expect(letter.more && letter.image.size.width >= 600 && letter.image.size.width < 640, "\(letter.image.size)")
+        // A letter of a fixed width is not cut at its side, which is the left one where it is read from the right.
+        for side in ["ltr", "rtl"] {
+            let letter = try await draw("<html dir=\(side)><table width=600 style='background:#fff'><tr><td>" + words + "</table>")
+            #expect(letter.more && letter.image.size.width >= 600 && letter.image.size.width < 640, "\(side) \(letter.image.size)")
+        }
         let wide = try await draw("<div style='width:1200px;height:500px;background:#246'></div>")
         #expect(!wide.more && wide.image.size.width >= 1200, "\(wide.image.size)")
     }
