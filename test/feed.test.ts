@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import type { FeedOptions, News, Telling } from '../src/feed.ts'
+import { setup } from './helpers.ts'
+
+const base = realpathSync(mkdtempSync(join(tmpdir(), 'palante-feed-')))
+process.on('exit', () => rmSync(base, { recursive: true, force: true }))
+let n = 0
+/** A workspace of its own, and a folder where its chat draws. */
+function world(feed: Partial<FeedOptions> = {}, options = {}) {
+  const home = join(base, String(n++)), work = join(home, 'work'), own = join(home, 'own')
+  mkdirSync(work, { recursive: true })
+  mkdirSync(own)
+  execFileSync('git', ['init', '--quiet', work])
+  const put = (path: string, words = path) => { const full = join(home, path); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, words); return full }
+  const all = setup({ feed: { everySeconds: 0, wordsMinutes: 0, ...feed }, ...options })
+  all.host.place = { path: work }
+  Object.assign(all.host, { folder: () => own })
+  const look = async () => { await all.engine.tick(); await all.engine.feed.idle(); await all.engine.tick(); await all.engine.feed.idle() }
+  /** The feed in words: the title of each post and the question of each card. */
+  const read = () => {
+    const { cards } = all.engine.view(), { items, posts, seen } = all.engine.feed.view(cards)
+    return { lines: items.map(i => ('post' in i ? posts.find(p => p.id === i.post)!.title : cards.find(c => c.id === i.card)!.question)), items, posts, seen }
+  }
+  return { ...all, put, look, read }
+}
+const told = (title: string, more: Partial<Telling> = {}): Telling => ({ id: 0, title, text: '', figure: '', worth: 2, replaces: 0, ...more })
+
+test('what an agent shows while it works is there before it asks, and its question comes after it', async () => {
+  const { host, put, look, read } = world()
+  put('work/one.png'); put('work/two.png')
+  host.say('mail', 'The first one.\n\n![A hill](one.png)', 'working')
+  host.chats.get('mail')!.entries.push({ kind: 'tool' })
+  await look()
+  assert.deepEqual(read().lines, ['A hill'])
+  host.say('mail', 'And the other.\n\n![A lake](two.png)\n\nQ: Send it? | Send | Wait')
+  await look()
+  const { lines, items } = read()
+  assert.deepEqual([lines[0], lines.at(-1)], ['A hill', 'Send it?'])
+  assert.ok(lines.includes('A lake'))
+  assert.ok((items.at(-1) as any).about.length, 'it knows what it asks about')
+})
+
+test('the model says what is seen, in what order and in which words, and only from what there is', async () => {
+  const asked: News[] = []
+  const { host, put, look, read } = world({ tell: async news => (asked.push(news), [told('The lake', { id: 2 }), told('The hill', { id: 1 }), told('Nothing', { id: 9 }), told('Four times faster', { figure: '0.3 s' }), told('Made up', { figure: '99 s' })]) })
+  put('work/hill.png'); put('work/lake.png')
+  host.say('trip', 'See ![](hill.png) and ![](lake.png). It took 0.3 s.')
+  await look()
+  const { lines, posts } = read()
+  assert.deepEqual(lines, ['The lake', 'The hill', 'Four times faster', 'Made up'])
+  assert.deepEqual(posts.map(p => p.figure), ['', '', '0.3 s', ''])
+  await look()
+  assert.equal(asked.length, 1, 'nothing new, no model')
+  host.say('trip', 'Again ![](hill.png), the same.')
+  await look()
+  assert.deepEqual([asked[1]!.things.length, asked[1]!.feed.length], [0, 4], 'the same version of a file is no news')
+})
+
+test('without an answer from the model the rules tell it', async () => {
+  const { host, put, look, read } = world({ tell: async () => { throw new Error('down') } })
+  put('work/plan.png')
+  host.say('plan', 'The plan is drawn. It has three rooms.\n\n![The plan](plan.png)')
+  await look()
+  assert.deepEqual(read().lines, ['The plan', 'The plan is drawn'])
+})
+
+test('files that the agent does not name are offered, without the ones git ignores, secrets, code or too many of one folder', async () => {
+  const asked: News[] = []
+  const { host, put, look } = world({ tell: async news => (asked.push(news), []) })
+  put('work/.gitignore', 'cache/')
+  host.say('art', 'On it.', 'working')
+  host.chats.get('art')!.entries.push({ kind: 'tool' })
+  await look()
+  asked.length = 0
+  for (const path of ['work/out/poster one.png', 'work/cache/old.png', 'work/secret.env.png', 'work/main.ts', 'own/draft.html']) put(path)
+  for (let i = 0; i < 20; i++) put(`work/frames/${i}.png`)
+  await look()
+  const names = asked[0]!.things.map(t => t.file.name)
+  assert.equal(names.filter(x => /^\d+\.png$/.test(x)).length, 6)
+  assert.deepEqual(names.filter(x => !/^\d+\.png$/.test(x)).sort(), ['draft.html', 'poster one.png'])
+  asked.length = 0
+  host.place = { ...host.place, agents: 2 }
+  put('work/out/whose.png')
+  await look()
+  assert.equal(asked.length, 0, 'in a workspace of several it could be from any of them')
+})
+
+test('what is seen stays seen, and a new version of it comes again in its place', async () => {
+  const { host, put, look, read, engine } = world()
+  const path = put('work/logo.png', 'a')
+  host.say('logo', '![Logo](logo.png)')
+  await look()
+  const [first] = read().posts.filter(p => p.file)
+  engine.feed.see(read().posts.map(p => p.id))
+  assert.deepEqual([read().lines, read().seen.length > 0], [[], true])
+  put('work/logo.png', 'bb')
+  utimesSync(path, new Date(), new Date(Date.now() + 5000))
+  host.say('logo', 'Rounder.\n\n![Logo](logo.png)')
+  await look()
+  const again = read().posts.filter(p => p.file)
+  assert.deepEqual([again.length, again[0]!.again, again[0]!.id === first!.id], [1, true, false])
+  rmSync(path)
+  assert.ok(!read().posts.some(p => p.file), 'a file that is gone is not in the feed')
+})
+
+test('agents take turns, and a question that blocks comes first with only what it is about', async () => {
+  const { host, put, look, read, store } = world()
+  for (const a of ['a', 'b']) for (const i of [1, 2]) {
+    put(`work/${a}${i}.png`)
+    host.say(a, `![${a}${i}](${a}${i}.png)`, 'working')
+    host.chats.get(a)!.entries.push({ kind: 'tool' })
+    await look()
+  }
+  const { lines } = read()
+  assert.match(lines.join(' '), /^(a1 b1 a2 b2|b1 a1 b2 a2)$/)
+  put('work/c.png')
+  host.say('c', '![c](c.png)\n\nQ: Pay for it? | Pay | Wait')
+  await look()
+  const [card] = store.live()
+  store.save({ ...card!, blocks: 'the release' })
+  assert.deepEqual(read().lines.slice(0, 2), ['c', 'Pay for it?'])
+})
+
+test('an answer leaves what it was about as seen', async () => {
+  const { host, put, look, read, engine } = world()
+  put('work/x.png')
+  host.say('x', '![x](x.png)\n\nQ: Keep it? | Keep | Drop')
+  await look()
+  engine.answer(engine.view().cards[0]!.id, { option: 0 })
+  assert.deepEqual(read().lines.filter(l => l === 'x'), [])
+  engine.stop()
+})

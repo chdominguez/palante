@@ -7,7 +7,8 @@ import { isLocal, type Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { placeOf } from './push.ts'
 import { Conflict, type Engine } from './engine.ts'
-import { openInside, openNamed, whole } from './files.ts'
+import type { Post } from './feed.ts'
+import { openInside, openNamed, whole, type Named } from './files.ts'
 import { Givens, Missing, withFiles } from './given.ts'
 import { placeId, type Launch } from './launch.ts'
 import { NAME } from './name.ts'
@@ -85,6 +86,12 @@ const publicCard = ({ origin, hash, path, text, session, source, pending, choice
   picker: card.picker || !!card.steps,
 })
 
+/** The app tells agents apart by `by`, and asks again for a file when its `v` is another. */
+const publicPost = ({ id, session, agent, repo, at, batch, title, text, figure, worth, file, shot, stamp, again, seenAt }: Post) => ({
+  id, by: createHash('sha256').update(session).digest('hex').slice(0, 12), agent, repo, at, batch, title, text, figure, worth, again, seen: seenAt > 0,
+  ...(file && { file: { id: file.id, name: file.name, kind: file.kind, at: file.at }, shot, v: stamp }),
+})
+
 const publicLaunch = ({ id, where, task, state, releaseAt, branch, error, unsure, resume, source, repo, folder, choice, files }: Launch) =>
   ({ id, where, task, files: files?.map(({ id, name }) => ({ id, name })), state, releaseAt, branch, error, repo: folder ? placeId(folder) : `${source}:${repo}`, ...choice, unsure, canRetry: state === 'failed' && (!unsure || !!resume) })
 
@@ -159,12 +166,13 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     return device ? { who: 'device', device: device.id, name: device.name } : { who: 'owner', login }
   }
 
-  function look(who: string) {
+  function look(who: string, feed: boolean) {
     const { cards, later, done, ...rest } = engine.view()
     // The deck does not wait for the machines: the next look has them.
     void now.look()
+    const { posts, ...order } = feed ? engine.feed.view(cards) : { posts: [] }
     const deck = {
-      ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
+      ...rest, ...(feed && { feed: order, posts: posts.map(publicPost) }), cards: cards.map(publicCard), later: later.map(publicCard),
       done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
       working: now.view().rows.length,
       launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible, attachMB: givens.maxMB, recaps: store.years(),
@@ -174,11 +182,12 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   }
 
   /** At once, or, for who says which one it has, when there is another. Null when there was none for a while. */
-  async function deck(who: string, after: string | null, req: IncomingMessage) {
+  async function deck(who: string, query: URLSearchParams, req: IncomingMessage) {
+    const after = query.get('after'), feed = query.has('feed')
     for (const until = Date.now() + patience; ;) {
       // A phone that is removed meanwhile hears nothing more.
       identify(req)
-      const { version } = store, at = Date.now(), now = look(who)
+      const { version } = store, at = Date.now(), now = look(who, feed)
       if (now.tag !== after) return now
       // What goes by the clock, and not by a change, is seen every few seconds.
       while (store.version === version && Date.now() - at < 4000) {
@@ -218,7 +227,13 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     }
     if (who === 'program') throw new HttpError(403, 'Not allowed')
 
-    if (route === 'GET deck') return deck(who, new URL(req.url!, config.origin).searchParams.get('after'), req)
+    if (route === 'GET deck') return deck(who, new URL(req.url!, config.origin).searchParams, req)
+    if (route === 'POST seen') {
+      const { posts } = await readBody(req)
+      if (!Array.isArray(posts) || posts.length > 200) throw new HttpError(400, 'Send the posts')
+      engine.feed.see(posts)
+      return {}
+    }
     // The address of a phone at Apple, or none when it wants no notices.
     if (route === 'POST push') {
       const { token } = await readBody(req)
@@ -328,8 +343,8 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   }
 
   /** A file goes by its number on the card, so no request can name a path. */
-  function sendFile(req: IncomingMessage, res: ServerResponse, card: Card, id: string, raw: boolean) {
-    const named = card.files?.find(f => f.id === id), held = named?.inside ? openInside(named) : null, file = named && !named.inside ? openNamed(named) : null
+  function sendFile(req: IncomingMessage, res: ServerResponse, files: Named[] | undefined, id: string, raw: boolean) {
+    const named = files?.find(f => f.id === id), held = named?.inside ? openInside(named) : null, file = named && !named.inside ? openNamed(named) : null
     if (!named) throw new HttpError(404, 'No such file')
     const headers = {
       ...HEADERS, 'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin',
@@ -379,10 +394,11 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     let path = url.pathname
-    const file = req.method === 'GET' && path.match(/^\/api\/cards\/([^/]+)\/files\/(\w+)$/)
+    const file = req.method === 'GET' && path.match(/^\/api\/(cards|posts)\/([^/]+)\/files\/(\w+)$/)
     if (file) {
       if (identify(req).who === 'program') throw new HttpError(403, 'Not allowed')
-      return sendFile(req, res, find(file[1]!), file[2]!, url.searchParams.has('raw'))
+      const [, group, id, number] = file as unknown as string[], post = group === 'posts' ? engine.feed.find(id!)?.file : undefined
+      return sendFile(req, res, group === 'posts' ? post && [post] : find(id!).files, number!, url.searchParams.has('raw'))
     }
     if (path.startsWith('/api/')) {
       const found = await api(req, path)

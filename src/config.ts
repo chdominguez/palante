@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Limits } from './files.ts'
+import type { FeedOptions } from './feed.ts'
 import type { GivenLimits } from './given.ts'
 import type { Work } from './now.ts'
 import type { PushConfig } from './push.ts'
@@ -34,6 +35,8 @@ export interface Config {
   extractor?: string[]
   /** Command that chooses what a card shows before its options. Unless it says another, the same as `extractor` when that one takes its orders from here, in `{prompt}`. False leaves it to the rules. */
   screens?: string[] | false
+  /** What agents make while they work, see src/feed.ts. Its `command` tells it, unless it says another the same as `screens` would, and false leaves it to the rules. */
+  feed?: Partial<Omit<FeedOptions, 'tell'>> & { command?: string[] | false }
   /** How long a model may take to answer one of those two. 120 unless it says another. */
   modelSeconds?: number
   /** How often the agents are looked at, and how long one has to be quiet before its last message is read. 4 and 8 unless they say others. */
@@ -111,6 +114,8 @@ const SETTINGS: Record<string, Check> = {
   'limits.attachMB': between(0), 'limits.attachDays': between(1),
   'limits.changedFiles': between(0, 1000, true), 'limits.changedLines': between(0, 100_000, true), 'limits.done': between(0, 200, true),
   lookSeconds: between(1, 3600), quietSeconds: between(0, 600), timeZone: [v => { try { return !!Intl.DateTimeFormat('en', { timeZone: v }) } catch { return false } }, 'has to be a time zone, like Europe/Paris'],
+  feed: group, 'feed.command': [v => v === false || words(1)[0](v), 'has to be a list of texts, or false'],
+  'feed.everySeconds': between(0), 'feed.wordsMinutes': between(0), 'feed.days': between(0), 'feed.changed': [v => typeof v === 'boolean', 'has to be true or false'], 'feed.perFolder': between(0, 1000, true),
   transcriber: address, projects: folder, stateDir: folder, push: group,
   work: group, 'work.command': words(1), 'work.machines': group, 'work.here': text,
 }
@@ -120,7 +125,7 @@ function check(path: string, raw: any): string[] {
     const value = name.split('.').reduce((at, key) => at?.[key], raw)
     if (value !== undefined && value !== null && !fits(value)) throw new Error(`${path}: "${name}" ${says}`)
   }
-  const names = Object.keys(SETTINGS), groups = ['orca', 't3', 'work', 'limits', 'words']
+  const names = Object.keys(SETTINGS), groups = ['orca', 't3', 'work', 'limits', 'words', 'feed']
   return [...Object.keys(raw), ...groups.flatMap(g => Object.keys(raw[g] ?? {}).map(key => `${g}.${key}`))].filter(name => !names.includes(name))
 }
 
@@ -140,6 +145,8 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     if (unknown.length) console.error(`${path}: nothing reads ${unknown.map(name => `"${name}"`).join(', ')}`)
     if (!['en', 'es'].includes(speech)) console.error(`Your agents get English, there is no "${speech}" yet.${raw.words ? '' : ' For what your options and your voice say, see Other languages in docs/configuration.md'}`)
   }
+  // One that has its orders written in it does only what it was made for.
+  const asked = raw.extractor?.some((word: string) => word.includes('{prompt}')) ? raw.extractor : false
   return {
     origin: raw.origin,
     port: raw.port ?? 4180,
@@ -154,7 +161,8 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     orca: raw.orca && { command: ['orca'], exclude: [], maxAgeDays: 7, ...raw.orca },
     t3: raw.t3 && { command: ['t3'], url: 'http://127.0.0.1:3773', ...raw.t3 },
     extractor: raw.extractor,
-    screens: raw.screens ?? (raw.extractor?.some((word: string) => word.includes('{prompt}')) ? raw.extractor : false),
+    screens: raw.screens ?? asked,
+    feed: { ...raw.feed, command: raw.feed?.command ?? asked },
     modelSeconds: raw.modelSeconds,
     lookSeconds: raw.lookSeconds,
     quietSeconds: raw.quietSeconds,

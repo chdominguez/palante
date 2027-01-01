@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Card } from './cards.ts'
+import type { Post } from './feed.ts'
 import { DECISIONS, type Act } from './record.ts'
 
 /** Cards as JSON documents in SQLite, a small key-value table, and the record of what the owner decided, which only grows. */
@@ -12,6 +13,8 @@ export class Store {
     this.#db.exec(`PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, live INTEGER NOT NULL, updated INTEGER NOT NULL, doc TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS cards_live ON cards (live, updated);
+      CREATE TABLE IF NOT EXISTS posts (id TEXT PRIMARY KEY, session TEXT NOT NULL, at INTEGER NOT NULL, doc TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS posts_session ON posts (session, at);
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, doc TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS decisions_at ON decisions (at);`)
@@ -55,6 +58,25 @@ export class Store {
     return this.#db.prepare('SELECT doc FROM cards WHERE live = 0 AND updated >= ? ORDER BY updated DESC').all(time)
       .map(r => JSON.parse(r.doc as string) as Card).filter(c => c.state === 'answered')
   }
+  getPost(id: string): Post | undefined {
+    const row = this.#db.prepare('SELECT doc FROM posts WHERE id = ?').get(id)
+    return row && JSON.parse(row.doc as string)
+  }
+  /** Those of an agent, or all, oldest first. */
+  posts(session?: string): Post[] {
+    const rows = session === undefined ? this.#db.prepare('SELECT doc FROM posts ORDER BY at').all() : this.#db.prepare('SELECT doc FROM posts WHERE session = ? ORDER BY at').all(session)
+    return rows.map(r => JSON.parse(r.doc as string) as Post).sort((a, b) => a.at - b.at || a.n - b.n)
+  }
+  post(post: Post) {
+    this.version++
+    this.#db.prepare('INSERT OR REPLACE INTO posts VALUES (?, ?, ?, ?)').run(post.id, post.session, post.at, JSON.stringify(post))
+  }
+  drop(id: string) {
+    this.version++
+    this.#db.prepare('DELETE FROM posts WHERE id = ?').run(id)
+  }
+  /** Seen since then counts as new. */
+  dropBefore(time: number) { this.#db.prepare("DELETE FROM posts WHERE max(at, json_extract(doc, '$.seenAt')) < ?").run(time) }
   read<T>(key: string): T | undefined {
     const row = this.#db.prepare('SELECT value FROM kv WHERE key = ?').get(key)
     return row && JSON.parse(row.value as string)

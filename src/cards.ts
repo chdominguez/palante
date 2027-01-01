@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Named, Shot } from './files.ts'
 import type { Given } from './given.ts'
 import type { By } from './record.ts'
@@ -137,6 +138,8 @@ export function toReplies(steps: Step[], raw: unknown): Reply[] | null {
   })
   return replies.includes(null) ? null : replies as Reply[]
 }
+
+export const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
 export const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''
