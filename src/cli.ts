@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { configPath, databasePath, inboxToken, loadConfig, type Config } from './config.ts'
 import { Devices } from './devices.ts'
@@ -110,10 +111,13 @@ async function setup(source: Host = 'orca') {
   else if (add(configPath(), source) && await running(settings())) console.log('Restart the server to add it')
   // Without it the phone would connect to an empty deck.
   if (source === 't3') {
-    const { t3, language } = settings()
-    await new T3({ ...t3!, language }).agents().catch(error => {
-      throw new Error(`T3 Code did not answer: ${(error as Error).message.split('\n')[0]}\nOpen it, check that its t3 command works in this terminal, and run this again`)
+    const { t3, language } = settings(), server = new T3({ ...t3!, language })
+    const answers = (tries: number): Promise<unknown> => server.agents().catch(async error => {
+      // The first time it starts, T3 Code prepares its database for some seconds.
+      if (tries && / 503 |OwnsDatabase/.test(error.message)) return sleep(3000).then(() => answers(tries - 1))
+      throw new Error(`T3 Code did not answer: ${error.message.split('\n')[0]}\nOpen it, check that its t3 command works in this terminal, and run this again`)
     })
+    await answers(5)
   }
   await start()
   await publish(loadConfig(undefined, false))

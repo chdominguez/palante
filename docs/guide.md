@@ -68,7 +68,7 @@ What you give away: Orca has no smaller permission than a whole phone, which can
 
 ## Questions from scripts
 
-Any program on the same machine can put a card in the deck and wait for the answer. `npm link` in the clone adds the `palante` command:
+Any program on the same machine can put a card in the deck and wait for the answer. `palante` stands for `node palante/src/cli.ts`, and `npm link` in the clone makes it a command:
 
 ```bash
 palante ask "Which region?" --option "Frankfurt" --option "Paris" --recommend 1
