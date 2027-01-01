@@ -184,7 +184,8 @@ private struct TopBar: View {
                 }
                 Spacer(minLength: 0)
                 let create = openSettings != nil && model.deck?.canCreate == true
-                if create { CreateButton(model: model) }
+                // Not over a picture that goes up to the edge, where it would cover the title.
+                if create, model.filled == nil { CreateButton(model: model) }
                 if let deck = model.deck, deck.voice { VoiceButton(voice: model.voice, short: create || notice != nil).floating(.voice, in: spots) }
                 if let openSettings { RoundButton(icon: "gearshape.fill", label: "Settings", action: openSettings).accessibilityIdentifier("settings") }
             }
