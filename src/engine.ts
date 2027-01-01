@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card, type Decision, type Option } from './cards.ts'
+import { byUrgency, stops, toDecision, toLabel, toReplies, toSteps, type Card, type Decision, type Option } from './cards.ts'
 import { Closings, isFinished, type Inspect } from './closing.ts'
 import { arrange, attach, RULES, type Attached, type Folders } from './files.ts'
 import type { Chooser } from './screens.ts'
@@ -274,7 +274,7 @@ export class Engine {
       ? { question: current.question, why: current.why, options: current.options, recommended: current.recommended, blocks: current.blocks, pr: current.pr, left: current.left } : null
     // A mark that an option had is not lost because the model forgets it the second time.
     const old = current?.options ?? [], marked = !!same && old.some(o => o.risky)
-    for (const o of found?.options ?? []) o.risky ||= old.find(x => x.label === o.label)?.risky ?? (marked && !holdsBack(o.label))
+    for (const o of found?.options ?? []) o.risky ||= old.find(x => x.label === o.label)?.risky ?? (marked && !stops(o))
     const decision = found ?? own
     let next: Card | undefined
     if (decision) {

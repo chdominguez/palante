@@ -21,6 +21,7 @@ import { SignIn } from './signin.ts'
 import { Store } from './store.ts'
 import { T3 } from './t3.ts'
 import { httpTranscriber } from './voice.ts'
+import { learn } from './words.ts'
 
 const HELP = `palante setup [orca|t3]   from a new clone to a phone: settings, server, address and the panel in Orca, or T3 Code
 palante serve
@@ -53,6 +54,7 @@ function answerOrca(off: boolean) {
 function serve() {
   const config = loadConfig()
   Object.assign(LIMITS, config.limits)
+  learn(config.words)
   mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
   const store = new Store(databasePath(config.stateDir))
   const engine = new Engine(

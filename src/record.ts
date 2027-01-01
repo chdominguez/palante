@@ -1,4 +1,5 @@
-import { saysNo, type Card } from './cards.ts'
+import { saysNo, type Card, type Option } from './cards.ts'
+import { starts } from './words.ts'
 
 /** What the owner did with a card. The first four are decisions. `back` takes a `later` back. */
 export type Kind = 'accept' | 'deny' | 'choose' | 'reply' | 'ask' | 'later' | 'back'
@@ -44,26 +45,29 @@ const LEAVES = /^(keep|leave|dej|mant)/iu
 /** The first words of a label tell: "Wait, I will look at it". */
 const start = (label: string) => label.normalize('NFD').replace(/\p{M}/gu, '').split(/[,;:.(]|\s(?:y|o|and|or)\s/iu)[0]!.trim()
 const denies = (label: string) => saysNo(start(label)) || REJECTS.test(start(label))
+const agrees = (words: string) => YES.test(words) || starts('yes', words)
 
 /** Accepting is to go ahead as proposed: with a yes, with what the agent recommends, or with the only lane that does not stop. */
-export function laneKind(options: string[], choice: number, recommended = -1): Kind {
+export function laneKind(lanes: (string | Pick<Option, 'label' | 'stops'>)[], choice: number, recommended = -1): Kind {
+  const options = lanes.map(l => (typeof l === 'string' ? l : l.label)), told = new Set(lanes.flatMap(l => (typeof l !== 'string' && l.stops ? [l.label] : [])))
   // Leaving it as it is only stops something when no other lane does: next to a "Wait", it is one of the ways to go.
-  const outright = options.some(o => denies(o) && !LEAVES.test(start(o)))
-  const stops = (label: string) => denies(label) && !(outright && LEAVES.test(start(label)))
+  const no = (label: string) => told.has(label) || denies(label)
+  const outright = options.some(o => no(o) && !LEAVES.test(start(o)))
+  const stops = (label: string) => no(label) && !(outright && LEAVES.test(start(label)))
   if (stops(options[choice]!)) return 'deny'
-  return YES.test(options[choice]!) || choice === recommended || options.filter(o => !stops(o)).length === 1 ? 'accept' : 'choose'
+  return agrees(options[choice]!) || choice === recommended || options.filter(o => !stops(o)).length === 1 ? 'accept' : 'choose'
 }
 
 export function kindOf({ steps, replies, options, choice = -1, recommended, permission, answer }: Card): Kind {
   if (steps) {
     const [only, ...more] = replies ?? []
-    if (only && !more.length && !only.text && only.options.length === 1) return laneKind(steps[0]!.options.map(o => o.label), only.options[0]!)
+    if (only && !more.length && !only.text && only.options.length === 1) return laneKind(steps[0]!.options, only.options[0]!)
     return replies?.some(r => r.options.length) ? 'choose' : 'reply'
   }
-  if (choice >= 0) return laneKind(options.map(o => o.label), choice, recommended)
+  if (choice >= 0) return laneKind(options, choice, recommended)
   // There, words are a no with its reason.
   if (permission) return 'deny'
-  return QUESTION.test(answer) || BARE.test(answer) ? 'ask' : YES.test(answer) ? 'accept' : denies(answer) ? 'deny' : 'reply'
+  return QUESTION.test(answer) || BARE.test(answer) ? 'ask' : agrees(answer) ? 'accept' : denies(answer) ? 'deny' : 'reply'
 }
 
 export function toAct(card: Card, kind: Kind, at: number, by: By = {}): Act {

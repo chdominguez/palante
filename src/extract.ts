@@ -1,4 +1,4 @@
-import { clean, copied, oversteps, related, saysNo, toDecision, type Decision } from './cards.ts'
+import { clean, copied, isRisky, oversteps, related, saysNo, toDecision, type Decision } from './cards.ts'
 import { run } from './run.ts'
 
 export interface Context {
@@ -70,7 +70,7 @@ const around = (words: string, said: string) => plain([words, ...said.split('\n'
 function fromWords({ options, recommended }: any, said: string) {
   if (!Array.isArray(options)) return {}
   // The model knows a no in any language, but its word is not enough for one that names an action.
-  const stops = (o: any) => saysNo(o.label) || (o.stops === true && !oversteps(o.label, ''))
+  const stops = (o: any) => (saysNo(o.label) && !isRisky(o.label)) || (o.stops === true && !oversteps(o.label, ''))
   // "Nicht mergen" names it too. It stays when the agent named that action, for the whole push and not as a no.
   const unsure = (o: any) => o.stops === true && !stops(o) && !oversteps(o.label, plain(said))
   const kept = options.filter((o: any) => typeof o?.label === 'string' && (stops(o) || unsure(o) || (copied(o.words, said) && !oversteps(o.label, around(o.words, said)))))

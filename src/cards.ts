@@ -1,9 +1,10 @@
 import type { Named, Shot } from './files.ts'
 import type { By } from './record.ts'
 import type { Asked, Reply } from './source.ts'
+import { bare, has, starts } from './words.ts'
 
-/** `sub` explains it. The label alone is what is answered and recorded. */
-export interface Option { label: string; risky: boolean; sub?: string; /** It only waits or says no, as the model that read it told. */ stops?: boolean }
+/** `sub` explains it. The label alone is what is answered and recorded. `stops`: who wrote it says that it only waits or says no. */
+export interface Option { label: string; risky: boolean; sub?: string; stops?: boolean }
 /** One of several questions that are answered together. */
 export interface Step { question: string; options: Option[]; several: boolean; fixed: boolean }
 export interface Exchange { q: string; a?: string }
@@ -78,7 +79,10 @@ export interface Card extends Decision {
   updatedAt: number
 }
 
-const RISKY = /\b(merg\w*|deploy\w*|releas\w*|publish\w*|ship|send|email|pay|buy|purchase|spend|charge|delet\w*|remov\w*|drop|wipe|revoke|sign|force.push|fusion\w*|mergea\w*|despl[ei]\w*|public\w*|lanz\w*|env[ií]\w*|mand\w*|pag\w*|compr\w*|gast\w*|cobr\w*|borr\w*|elimin\w*|quit\w*|firm\w*)\b/iu
+const RISKY = /\b(roll.?back|revert\w*|reset\w*|terminat\w*|truncat\w*|shut.?down|overwrit\w*|refund\w*|transfer\w*|uninstall\w*|destroy\w*|purg\w*|erase|merg\w*|deploy\w*|releas\w*|publish\w*|ship|send|email|pay|buy|purchase|spend|charge|delet\w*|remov\w*|drop|wipe|revoke|sign|force.push|fusion\w*|mergea\w*|despl[ei]\w*|public(?!\b|ly\b)\w*|lanz\w*|env[ií]\w*|mand(?!arin)\w*|pag(?!in|es?\b)\w*|compr(?!es|eh|om)\w*|gast\w*|cobr\w*|borr\w*|elimin\w*|quit(?!e\b)\w*|firm\w*)\b/iu
+/** An order in Spanish takes an accent when it says what of: "bórralo", "publícala". */
+const ORDERED = /\b(mergea|fusion|despl[ei]|public|lanz|envi|mand|pag|compr|cobr|borr|elimin|quit|firm)\w*l[aeo]s?\b/u
+const does = (label: string) => RISKY.test(label) || ORDERED.test(bare(label)) || has('risky', label)
 /** The same actions, each in all its words. */
 const ACTIONS = [
   /\b(merg|fusion)/iu, /\b(deploy|releas|publish|publi[cq]|ship|lanz|despl[ei]|producci|production)/iu, /\b(send|sent|e?mail|env[ií]|m[aá]nd[aeo])/iu,
@@ -86,7 +90,7 @@ const ACTIONS = [
   /\b(sign(\b|ed|ing)|firm(a|e|o))/iu, /\brevo[kc]/iu, /\bforce.push/iu,
 ]
 /** Whether a label does something that the words it comes from never mention. */
-export const oversteps = (label: string, words: string) => !holdsBack(label) && ACTIONS.some(a => a.test(label) && !a.test(words))
+export const oversteps = (label: string, words: string) => !holdsBack(label) && ACTIONS.some(a => a.test(bare(label)) && !a.test(bare(words)))
 /** Whether a label has to do with the words it comes from: the start of a word in common, or too little to compare. */
 export function related(label: string, words: string) {
   const starts = (text: string) => (text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map(w => w.slice(0, 4))
@@ -100,12 +104,18 @@ const AS_IS = /^(keep|leave|dej\w*|mant[eé]n\w*)( it| them)?( as (is|it is|they
 const everyPart = (label: string, test: (part: string) => boolean) =>
   label.split(/[,;:!?¡¿()[\]{}/+&|<>=→⇒…–—]+|\.(?=\s|$)|\s-\s|\b(?:and|then|but|y|pero|luego|entonces)\b/iu).map(part => part.trim()).filter(Boolean).every(test)
 
+const waits = (refuses: (part: string) => boolean) => (label: string) => everyPart(label, part => refuses(part) || (STAYS.test(part) && (/^cancel/iu.test(part) || !does(part))))
+const refuses = (part: string) => REFUSES.test(part) || starts('no', part)
 /** An option that leaves things as they are: "Wait", "No fusionar", "Keep the old one". */
-export const holdsBack = (label: string) => everyPart(label, part => REFUSES.test(part) || (STAYS.test(part) && (/^cancel/iu.test(part) || !RISKY.test(part))))
+export const holdsBack = waits(refuses)
+/** Only with words that are known here: where a label in another language goes on to something else cannot be told. */
+const surelyWaits = waits(part => REFUSES.test(part))
 /** One that says only that, so nobody has to have written it. "Skip the tests" is an order. */
-export const saysNo = (label: string) => everyPart(label, part => REFUSES.test(part) || AS_IS.test(part))
-/** Code has the last word on risk: a model may add the mark but never clear it. */
-export const isRisky = (label: string, marked = false) => marked || (RISKY.test(label) && !holdsBack(label))
+export const saysNo = (label: string) => everyPart(label, part => refuses(part) || AS_IS.test(part))
+/** Code has the last word on risk: a model or the settings may add the mark but never clear it. */
+export const isRisky = (label: string, marked = false) => marked || (does(label) && !surelyWaits(label))
+/** Whether an option leaves things as they are, by who wrote it or by its words. */
+export const stops = (option: Pick<Option, 'label' | 'stops'>) => !!option.stops || holdsBack(option.label)
 
 export const toSteps = (asked: Asked[]): Step[] => asked.map(({ question, options, several, fixed, subs = [] }) => ({
   question: clean(question, 1000), several: !!several, fixed: !!fixed,
