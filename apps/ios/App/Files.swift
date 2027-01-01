@@ -259,12 +259,14 @@ final class Cage: NSObject, WKNavigationDelegate {
         // Words at less than half their size are not for reading.
         let long = part == nil && best.fit < 0.5
         if long, let first { best = (0, max(room.width, first.maxX), first) }
-        view.frame.size = CGSize(width: best.width, height: min(6000, max(room.height, best.box.maxY + 24)))
+        // Only what will be seen: drawing thousands of points can stop the process that does it.
+        let tall = long ? best.box.minY + best.width * room.height / room.width : best.box.maxY
+        view.frame.size = CGSize(width: best.width, height: min(6000, max(room.height, tall + 24)))
         try await Task.sleep(for: .milliseconds(80))
         guard let box = try await measure(view) else { throw Trouble.failed }
         let config = WKSnapshotConfiguration()
         config.rect = box.insetBy(dx: -10, dy: -10).intersection(view.bounds)
-        let high = config.rect.width * room.height / room.width, more = long && config.rect.height > high
+        let high = config.rect.width * room.height / room.width, more = long && box.height > high
         if more { config.rect.size.height = high }
         return (try await view.takeSnapshot(configuration: config), more)
     }
