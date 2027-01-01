@@ -602,6 +602,7 @@ enum Say {
     static func notCloned(_ clone: Clone) -> String {
         switch clone.error {
         case "address": String(localized: "Not the address of a repo")
+        case "scheme": String(localized: "Only https or ssh")
         case "taken": String(localized: "Another \(clone.name) is there already")
         case "missing": String(localized: "\(clone.name) doesn't exist or is private")
         case "denied": String(localized: "No access to \(clone.name)")

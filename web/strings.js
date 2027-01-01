@@ -13,7 +13,7 @@ const en = {
   taken: x => `${x} is there, without git`, missing: 'No such folder', invalid: 'Not a valid name', none: 'No results',
   clone: 'Clone', cloning: x => `Cloning ${x}`, cancel: 'Cancel',
   notCloned: {
-    address: () => 'Not the address of a repo', taken: c => `Another ${c.name} is there already`, missing: c => `${c.name} doesn't exist or is private`, denied: c => `No access to ${c.name}`,
+    address: () => 'Not the address of a repo', scheme: () => 'Only https or ssh', taken: c => `Another ${c.name} is there already`, missing: c => `${c.name} doesn't exist or is private`, denied: c => `No access to ${c.name}`,
     offline: c => `${c.host} not answering`, full: () => 'No space left on the server', host: c => `The server doesn't know the SSH key of ${c.host}`, cut: c => `${c.name} was cut off halfway`, failed: c => `${c.name} not cloned`,
   },
   creating: 'Creating', running: 'is running', notStarted: x => `Didn't start: ${x}`, maybe: 'It may be running already', retry: 'Retry', late: 'Already started',
@@ -36,7 +36,7 @@ const es = {
   taken: x => `${x} ya está, sin git`, missing: 'No existe esa carpeta', invalid: 'Nombre no válido', none: 'Sin resultados',
   clone: 'Clonar', cloning: x => `Clonando ${x}`, cancel: 'Cancelar',
   notCloned: {
-    address: () => 'No es la dirección de un repo', taken: c => `Ya hay otro ${c.name}`, missing: c => `${c.name} no existe o es privado`, denied: c => `Sin acceso a ${c.name}`,
+    address: () => 'No es la dirección de un repo', scheme: () => 'Solo https o ssh', taken: c => `Ya hay otro ${c.name}`, missing: c => `${c.name} no existe o es privado`, denied: c => `Sin acceso a ${c.name}`,
     offline: c => `${c.host} no contesta`, full: () => 'No queda sitio en el servidor', host: c => `El servidor no conoce la clave SSH de ${c.host}`, cut: c => `${c.name} se ha quedado a medias`, failed: c => `${c.name} no se ha clonado`,
   },
   creating: 'Creando', running: 'en marcha', notStarted: x => `No ha arrancado: ${x}`, maybe: 'Puede que ya esté en marcha', retry: 'Reintentar', late: 'Ya ha arrancado',

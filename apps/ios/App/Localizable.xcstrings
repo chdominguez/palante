@@ -1983,6 +1983,17 @@
         }
       }
     },
+    "Only https or ssh": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo https o ssh"
+          }
+        }
+      }
+    },
     "Another %@ is there already": {
       "extractionState": "manual",
       "localizations": {
