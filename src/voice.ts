@@ -1,4 +1,5 @@
-import { holdsBack, isRisky, type Option } from './cards.ts'
+import { isRisky, stops, type Option } from './cards.ts'
+import { after, is, spoken } from './words.ts'
 
 /** What a phrase asks for. A draft matched nothing: it is shown, and goes out only when the owner says or pushes so. */
 export type Heard =
@@ -17,6 +18,8 @@ const COMMANDS: [Heard['do'] & ('later' | 'back' | 'send' | 'clear'), RegExp][] 
 ]
 const ASK = /^[\s¿¡]*(preg[uú]nta(?:le|les)|ask(?: (?:it|him|her|them))?)[\s,:]+(?=\S+\s+\S)/iu
 const REPLY = /^[\s¿¡]*(otra cosa|contesta(?:r|le)?|responde(?:r|le)?|something else|reply|answer)[\s,:]+(?=\S)/iu
+const yes = (word: string) => YES.has(word) || is('yes', word)
+const no = (word: string) => NO.has(word) || is('no', word)
 const YES = set('si vale ok okay dale venga claro adelante hazlo perfecto yes yeah yep sure')
 const NO = set('no nope dont not')
 const FILLER = set('a al el la los las lo le de del un una y e o en con que por para favor pues eh mejor quiero opcion respuesta the an of to and or in with for on please option go i want it that')
@@ -67,7 +70,7 @@ export function understand(said: string, options: Option[], recommended = -1): H
   const label = plain(options[heard.option]!.label).split(' ')
   const verbs = label.filter(w => isRisky(w))
   // A lane the model marked may have no such verb. Then any longer word of its own will do.
-  const own = verbs.length ? verbs : label.filter(w => w.length >= 4 && ![FILLER, YES, NO, ...ORDINALS].some(common => common.has(w)))
+  const own = verbs.length ? verbs : label.filter(w => w.length >= 4 && !yes(w) && !no(w) && ![FILLER, ...ORDINALS].some(common => common.has(w)))
   const named = plain(said).split(' ').some(w => own.some(o => alike(w, o)))
   return named ? heard : { do: 'draft', text: said.trim() }
 }
@@ -81,18 +84,18 @@ function match(said: string, options: Option[], recommended: number): Heard {
   const labels = options.map(o => plain(o.label))
   const exact = labels.indexOf(phrase)
   if (exact >= 0) return { do: 'answer', option: exact }
-  for (const [action, pattern] of COMMANDS) if (pattern.test(phrase)) return { do: action }
+  for (const [action, pattern] of COMMANDS) if (pattern.test(phrase) || is(action, phrase)) return { do: action }
   for (const [action, pattern] of [['ask', ASK], ['reply', REPLY]] as const) {
-    const start = text.match(pattern)
-    if (start) return { do: action, text: text.slice(start[0].length) }
+    const start = text.match(pattern), rest = start ? text.slice(start[0].length) : after(action === 'ask' ? 'ask' : 'answer', text)
+    if (rest) return { do: action, text: rest }
   }
 
   const draft: Heard = { do: 'draft', text }
-  const refuses = words.some(w => NO.has(w))
-  const content = words.filter(w => !FILLER.has(w) && !YES.has(w) && !NO.has(w))
+  const refuses = words.some(no)
+  const content = words.filter(w => !FILLER.has(w) && !yes(w) && !no(w))
   if (!content.length) {
     // A bare yes or no. It picks a lane only when one lane can be meant, and never one that is hard to take back.
-    const fits = options.flatMap((o, i) => (holdsBack(o.label) === refuses ? [i] : []))
+    const fits = options.flatMap((o, i) => (stops(o) === refuses ? [i] : []))
     const option = !refuses && fits.includes(recommended) ? recommended : fits.length === 1 ? fits[0]! : -1
     return option < 0 || options[option]!.risky ? draft : { do: 'answer', option }
   }
@@ -105,7 +108,7 @@ function match(said: string, options: Option[], recommended: number): Heard {
     const best = Math.max(0, ...scores)
     const option = scores.indexOf(best)
     if (!best || best < content.length * 0.6 || scores.lastIndexOf(best) !== option) return -1
-    return refuses && !holdsBack(options[option]!.label) ? -1 : option
+    return refuses && !stops(options[option]!) ? -1 : option
   }
   const clear = pick(alike)
   if (clear >= 0) return { do: 'answer', option: clear }
@@ -165,10 +168,10 @@ const SHORT = 3 * 32_000 // bytes: 3 s, pauses included
 export async function hear(pcm: Buffer, transcribe: Transcriber, language: 'en' | 'es', options: Option[] = [], recommended = -1) {
   const text = await transcribe(pcm)
   const first = { text, ...understand(text, options, recommended) }
-  const bare = plain(text).split(' ').every(w => YES.has(w) || NO.has(w))
+  const bare = plain(text).split(' ').every(w => yes(w) || no(w))
   // No words at all is noise. With a hint, a recognizer finds words in noise too.
   if (!text || pcm.length > SHORT || (first.do !== 'draft' && !bare)) return first
-  const again = await transcribe(pcm, `${options.map(o => `${o.label}. `).join('')}${HINT[language]}`)
+  const again = await transcribe(pcm, `${options.map(o => `${o.label}. `).join('')}${spoken() || HINT[language]}`)
   const second = { text: again, ...understand(again, options, recommended) }
   if (second.do === 'draft' || second.do === 'nothing') return { text, do: 'draft' as const }
   if (second.do === 'answer' && options[second.option]!.risky) return { text, do: 'draft' as const }

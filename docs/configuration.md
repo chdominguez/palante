@@ -10,6 +10,7 @@
 | `signIn` | GitHub or Google sign-in, for a deck on its own address. |
 | `owner` | Name your agents use for you, so questions can say "you". |
 | `language` | The code of your language, for the messages your agents get and for auto voice. Those messages are in English and Spanish, and any other language gets them in English. The screen follows the browser. |
+| `words` | What short texts mean in [other languages](#other-languages) than English and Spanish. |
 | `undoSeconds`, `laterMinutes` | How long an answer can be undone, and how long "not now" lasts. |
 | `orca.command`, `t3.command` | How to call each program, as a list, when it is not on the path: `["/opt/orca/bin/orca"]`. |
 | `orca.exclude` | Workspace names or session ids to leave out. |
@@ -30,6 +31,24 @@
 Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Palante only finds plain questions near the end of a message. `npm run measure` runs yours on made-up messages and counts how often it tells a question, loose ends and finished work apart.
 
 When an agent leaves pictures, films or pages with its question, the command is asked a second time for that card: which of them the answer needs, and in what order. A card with nothing to show costs no second call, and `"screens": false` saves them all. It gets a list of what was found, with the captions, sizes and titles, and picks by number, so it cannot bring any other file. If it fails, fixed rules choose. `npm run measure:screens` counts how often yours is right, how long it takes and what it uses.
+
+## Other languages
+
+Your agents can write in any language, and the model of `extractor` understands them. Some rules read only a few words, with no model: which option needs the whole push, which one is a no for your record, and what you say with auto voice. They know English and Spanish, and `words` gives them yours. This is German:
+
+```json
+"language": "de",
+"words": {
+  "risky": ["zusammenführ*", "bereitstell*", "veröffentlich*", "lösch*", "entfern*", "bezahl*", "kaufen", "send*", "verschick*"],
+  "no": ["nein", "nicht", "noch nicht", "warten", "abwarten"],
+  "yes": ["ja", "gerne", "klar"],
+  "later": ["später", "jetzt nicht"], "back": ["zurück", "rückgängig"],
+  "send": ["absenden", "abschicken"], "clear": ["verwerfen"],
+  "ask": ["frag", "frage"], "answer": ["antworte"]
+}
+```
+
+A word with a star counts with any ending. `risky` counts anywhere in an option, and `no` and `yes` where it starts. The others are what you say: `ask` and `answer` go before your own words, and the rest are all of it. In a language without spaces, like Japanese, a word counts anywhere. Neither these words nor the model ever take a mark away.
 
 ## By hand
 

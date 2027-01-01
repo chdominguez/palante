@@ -6,6 +6,7 @@ import type { Limits } from './files.ts'
 import type { Work } from './now.ts'
 import type { PushConfig } from './push.ts'
 import { PROVIDERS, type Client } from './signin.ts'
+import { LISTS, type Words } from './words.ts'
 
 export interface Config {
   /** Public address the browser uses. Requests for any other host are refused. */
@@ -21,6 +22,8 @@ export interface Config {
   language: 'en' | 'es'
   /** What the owner speaks, for the speech server: the same, or a language those words are not in yet. */
   speech?: string
+  /** What short texts mean in other languages than English and Spanish, see src/words.ts. */
+  words?: Words
   undoSeconds: number
   laterMinutes: number
   orca?: { command: string[]; agent?: string; exclude: string[]; maxAgeDays: number }
@@ -93,6 +96,7 @@ const SETTINGS: Record<string, Check> = {
   origin: [v => typeof v === 'string' && URL.parse(v)?.origin === v, 'must be the address you open, like https://box.example.ts.net:8490'],
   port: between(1, 65_535, true), logins: words(1), signIn: group, owner: text,
   language: [v => { try { return Intl.getCanonicalLocales(v).length === 1 } catch { return false } }, 'has to be the code of a language, like en or es'],
+  words: group, ...Object.fromEntries(LISTS.map(list => [`words.${list}`, words(1)])),
   undoSeconds: between(0, 600), laterMinutes: between(0),
   orca: group, 'orca.command': words(1), 'orca.agent': text, 'orca.exclude': words(0), 'orca.maxAgeDays': between(0),
   t3: group, 't3.command': words(1), 't3.url': address,
@@ -107,7 +111,7 @@ function check(path: string, raw: any): string[] {
     const value = name.split('.').reduce((at, key) => at?.[key], raw)
     if (value !== undefined && value !== null && !fits(value)) throw new Error(`${path}: "${name}" ${says}`)
   }
-  const names = Object.keys(SETTINGS), groups = ['orca', 't3', 'work', 'limits']
+  const names = Object.keys(SETTINGS), groups = ['orca', 't3', 'work', 'limits', 'words']
   return [...Object.keys(raw), ...groups.flatMap(g => Object.keys(raw[g] ?? {}).map(key => `${g}.${key}`))].filter(name => !names.includes(name))
 }
 
@@ -125,7 +129,7 @@ export function loadConfig(path = configPath(), secrets = true): Config {
   const speech = new Intl.Locale(raw.language ?? 'en').language
   if (secrets) {
     if (unknown.length) console.error(`${path}: nothing reads ${unknown.map(name => `"${name}"`).join(', ')}`)
-    if (!['en', 'es'].includes(speech)) console.error(`There are no words in "${speech}" yet: your agents get English`)
+    if (!['en', 'es'].includes(speech)) console.error(`Your agents get English, there is no "${speech}" yet.${raw.words ? '' : ' For what your options and your voice say, see Other languages in docs/configuration.md'}`)
   }
   return {
     origin: raw.origin,
@@ -135,6 +139,7 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     owner: raw.owner ?? '',
     language: speech === 'es' ? 'es' : 'en',
     speech,
+    words: raw.words,
     undoSeconds: raw.undoSeconds ?? 5,
     laterMinutes: raw.laterMinutes ?? 60,
     orca: raw.orca && { command: ['orca'], exclude: [], maxAgeDays: 7, ...raw.orca },

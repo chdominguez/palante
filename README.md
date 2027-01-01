@@ -19,7 +19,7 @@ Ten agents, ten long reports, and in each one a question that stops the work. Pa
 - **Ask before you answer.** Pull a lane left and write your doubt. The card comes back with the reply.
 - **Hard to get wrong.** Each answer can be undone for a few seconds. What merges, deploys, pays, deletes or reaches other people needs the whole push.
 - **Nothing left behind.** Work that an agent left half done gets a card, and so do the workspaces that are ready to close.
-- **Hands free.** Say the answer out loud, in English or Spanish, with a [speech server](docs/guide.md#auto-voice) that runs on your computer too.
+- **Hands free.** Say the answer out loud, in English, Spanish or [your language](docs/configuration.md#other-languages), with a [speech server](docs/guide.md#auto-voice) that runs on your computer too.
 - **New work too.** Start an agent from the phone, typed or dictated.
 
 It works with [Orca](https://github.com/stablyai/orca) and [T3 Code](https://github.com/pingdotgg/t3code), on iPhone, iPad and any browser. Free, MIT, and it runs on your own computer: Node, with no dependencies to install and no build step.
