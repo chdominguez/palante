@@ -74,7 +74,7 @@ async function readBody(req: IncomingMessage): Promise<any> {
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 /** What the browser needs. The message goes with the details, and paths and hashes stay here. */
-const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, by, permission, files, ...card }: Card) => ({
+const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, by, permission, rules, files, ...card }: Card) => ({
   ...card, files: files?.map(({ path, root, ...file }) => file), canAsk: !!session && !card.picker && !pending,
   // An app from before there were steps takes it for one that is answered elsewhere.
   picker: card.picker || !!card.steps,

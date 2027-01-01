@@ -60,9 +60,9 @@ final class SampleDeck: DeckService {
 
     func file(_ file: Attachment, of card: String) async throws -> URL {
         #if DEBUG
-        if let text = Self.texts[file.id] {
+        if let data = Self.texts[file.id].map({ Data($0.utf8) }) ?? Self.media(file.id) {
             let place = URL.temporaryDirectory.appending(path: file.name)
-            try Data(text.utf8).write(to: place)
+            try data.write(to: place)
             return place
         }
         #endif

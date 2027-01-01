@@ -510,6 +510,38 @@ import WebKit
         #expect(seen.count == 3)
     }
 
+    @Test func aFilmGoesOnAgainAndAgainUntilItsScreenIsLeft() async throws {
+        let model = DeckModel(SampleDeck([.film])), file = Card.film.files![0]
+        #expect(Card.film.story.map(\.file) == ["ad", "cover"])
+        let film = try await Film(model.pictures.url(file, of: "film"))
+        #expect(film.tall && !Film.tall(CGSize(width: 1920, height: 1080)) && !Film.tall(CGSize(width: 1000, height: 1100)))
+        film.play()
+        var seen: [Double] = []
+        for _ in 0..<60 { try await Task.sleep(for: .milliseconds(100)); seen.append(film.player.currentTime().seconds) }
+        #expect(zip(seen, seen.dropFirst()).contains { $0 > 1 && $1 < 1 }, "it began again: \(seen.last ?? 0)")
+        #expect(film.player.rate == 1)
+        film.rewind()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(film.player.rate == 0 && film.player.currentTime().seconds < 0.1)
+    }
+
+    @Test func aFilmHasTheSoundAndNothingIsHeardUnderAnotherScreen() async {
+        let model = DeckModel(SampleDeck([.film]))
+        await model.refresh()
+        model.sound("a", true)
+        model.sound("b", true)
+        model.sound("a", false)
+        #expect(model.playing == "b", "the one before says late that it ended")
+        model.sound("b", false)
+        #expect(model.playing == nil && !model.covered)
+        model.openDetails()
+        #expect(model.covered)
+        model.fill("a", true)
+        model.fill("b", true)
+        model.fill("a", false)
+        #expect(model.filled == "b")
+    }
+
     @Test func aPictureKeepsAllTheWordsUnderIt() async throws {
         func part(_ name: String) -> String {
             "<section><h2>" + name + "</h2><div style='width:240px;height:200px;background:#246'></div><p style='margin:0;width:240px;line-height:20px'><b>Risk</b> one<br>two<br>three</p></section>"

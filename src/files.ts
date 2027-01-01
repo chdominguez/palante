@@ -14,7 +14,7 @@ export interface Named {
   /** The folder it may not leave. Empty for one that was named by its whole path, somewhere else. */
   root: string
 }
-/** What a screen of its own shows before the lanes: an option, or a picture about all of them. */
+/** What a screen of its own shows before the lanes: an option, or a picture or film about all of them. */
 export interface Shot {
   file: string; label: string; sub?: string; star?: boolean
   /** The words that head its part of a page that draws several. */
@@ -33,6 +33,8 @@ const TYPES: Record<string, [Kind, string]> = {
   ...Object.fromEntries(('txt log csv tsv json jsonl yml yaml toml ini xml diff patch sql graphql proto sh bash zsh fish ps1 py rb php pl lua r js mjs cjs jsx ts mts cts tsx vue svelte astro css scss less ' +
     'c h cc cpp hpp m mm cs java kt kts swift go rs zig dart scala clj ex exs erl hs ml tf gradle strings xcstrings plist').split(' ').map(x => [`.${x}`, ['text', 'text/plain; charset=utf-8']])),
 }
+/** Goes up when more is found in the same words, so that the cards that are open get it too. */
+export const RULES = 2
 const MAX = 500 << 20, MAX_TEXT = 2 << 20, MAX_FILES = 24, MAX_SHOTS = 10
 
 /** Names that keep secrets, wherever they are and whoever asks for them. */
@@ -54,6 +56,8 @@ function check(path: string, root: string): string | null {
   } catch { return null }
 }
 
+const kindOf = (path: string) => TYPES[extname(path).toLowerCase()]?.[0]
+
 function locate(at: string, { workspace, own }: Folders, drawn: boolean): Named | null {
   let path = at.replace(/^file:\/\/(?=\/)/, '').replace(/^~(?=\/)/, homedir())
   // A drawing goes by its bare name.
@@ -63,7 +67,7 @@ function locate(at: string, { workspace, own }: Folders, drawn: boolean): Named 
   const whole = isAbsolute(at.replace(/^(~|file:\/\/)(?=\/)/, '')), full = resolve(path)
   const root = [own, workspace].find(folder => folder && full.startsWith(resolve(folder) + sep)) ?? ''
   if (!root && !whole) return null
-  const kind = TYPES[extname(full).toLowerCase()]?.[0]
+  const kind = kindOf(full)
   return kind && check(full, root) ? { id: createHash('sha256').update(full).digest('hex').slice(0, 16), name: basename(full), kind, at, path: full, root } : null
 }
 
@@ -159,12 +163,13 @@ function mentions(texts: string[]): Mention[] {
         continue
       }
       const add = (at: string, alt: string, shown: boolean) => { found.push({ at, alt, text, line, drawn: false, shown }) }
+      // Many write a film as a link, because a picture of it shows nothing elsewhere.
       const left = raw
         .replace(/(!?)\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))(?:\s+"[^"]*")?\)/g, (_, image, alt, spaced, path) => {
           const at = (spaced ?? path) as string
           let decoded = at
           try { decoded = decodeURIComponent(at) } catch {}
-          add(decoded, alt, !!image)
+          add(decoded, alt, !!image || kindOf(decoded) === 'video')
           return ' '
         })
         .replace(/`([^`]+)`/g, (_, path) => (add(path.replace(/:\d+(:\d+)?$/, ''), '', bare(raw) === bare(path)), ' '))
@@ -208,7 +213,7 @@ export function attach(texts: string[], options: { label: string; star?: boolean
     const file = locate(at, folders, drawn)
     if (!file || files.some(f => f.id === file.id)) continue
     files.push(file)
-    if (file.kind !== 'image' && file.kind !== 'html') continue
+    if (!/^(image|html|video)$/.test(file.kind)) continue
     const shot = (i: number, mark?: string): Shot => ({ file: file.id, label: options[i]!.label, ...(subs[i] && { sub: subs[i] }), ...(options[i]!.star && { star: true }), ...(mark && { mark }) })
     if (file.kind === 'html') {
       const all = titles(readFileSync(file.path, 'utf8'))
@@ -233,9 +238,9 @@ export function attach(texts: string[], options: { label: string; star?: boolean
       () => best(options.map(o => captions(file.name.replace(/\.\w+$/, ''), o.label))),
     ].reduce((found, look) => (found < 0 ? look() : found), -1)
     if (i >= 0) { used.add(text); own[i]!.push(shot(i)) }
-    else if (shown) { used.add(text); loose.push({ file: file.id, label: alt }) }
+    else if (shown) { used.add(text); loose.push({ file: file.id, label: bare(alt) === bare(file.name) ? '' : alt }) }
   }
-  // A plain yes or no stays quick: its pictures are one tap away.
-  const quick = !own.flat().length && options.some(o => saysNo(o.label))
-  return { files, shots: quick ? [] : [...loose, ...own.flat()].slice(0, MAX_SHOTS), subs, used }
+  // A plain yes or no stays quick: a page drawn for it is one tap away. What is to be looked at has its screen.
+  const quick = !own.flat().length && options.some(o => saysNo(o.label)), pages = new Set(files.filter(f => f.kind === 'html').map(f => f.id))
+  return { files, shots: [...(quick ? loose.filter(s => !pages.has(s.file)) : loose), ...own.flat()].slice(0, MAX_SHOTS), subs, used }
 }

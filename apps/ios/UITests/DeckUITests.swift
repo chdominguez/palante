@@ -638,6 +638,41 @@ import XCTest
     }
     func testOptionsWithPicturesInTheDark() { feed("dark", "-look", "dark") }
 
+    func testAFilmFillsItsScreenAndPlaysOnlyThere() {
+        open(["-taught", "YES", "-server", "film"])
+        seen("story-question")
+        func film(_ value: String, line: UInt = #line) {
+            let now = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: any("shot-Ad"))
+            XCTAssertEqual(XCTWaiter.wait(for: [now], timeout: 10), .completed, value, line: line)
+        }
+        swipe(-260)
+        seen("shot-Ad")
+        film("Playing")
+        XCTAssertGreaterThan(any("shot-Ad").frame.height, app.windows.firstMatch.frame.height * 0.8)
+        sleep(1)
+        shot("film")
+        any("shot-Ad").tap()
+        film("Paused")
+        shot("film-paused")
+        any("shot-Ad").tap()
+        film("Playing")
+        swipe(-260)
+        seen("shot-Cover")
+        sleep(1)
+        shot("film-cover")
+        any("shot-Cover").tap()
+        seen("zoom")
+        any("close-file").tap()
+        // It starts by itself each time it comes.
+        swipe(260)
+        seen("shot-Ad")
+        film("Playing")
+        swipe(-260)
+        swipe(-260)
+        question("Publish the ad?")
+        shot("film-lanes")
+    }
+
     func testFilesOpenFromTheCard() {
         open(["-taught", "YES", "-server", "story"])
         seen("story-question")
@@ -657,5 +692,9 @@ import XCTest
         XCTAssert(any("shot-Side panel").waitForExistence(timeout: 20))
         shot("story-largest")
         XCTAssert(lane("Side panel").exists)
+        open(["-taught", "YES", "-server", "film", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssert(any("shot-Ad").waitForExistence(timeout: 20))
+        XCTAssertEqual(any("shot-Ad").value as? String, "Paused", "in a long page it waits")
+        shot("film-largest")
     }
 }

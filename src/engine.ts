@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card, type Decision, type Option } from './cards.ts'
 import { Closings, isFinished, type Inspect } from './closing.ts'
-import { attach, type Folders } from './files.ts'
+import { attach, RULES, type Folders } from './files.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
 import { kindOf, recover, toAct, type By } from './record.ts'
@@ -89,7 +89,9 @@ export class Engine {
       for (const act of recover(store.cards(), options.laterMinutes)) store.record(act)
       store.write('recovered', Date.now())
     })
-    for (const card of store.live()) {
+    for (const old of store.live()) {
+      // One that a program posted has no chat to be read again from.
+      const card = old.session || old.rules === RULES ? old : store.save({ ...old, ...this.#with(old, [old.text], { workspace: old.path }) })
       if (card.state === 'held') this.#releaseLater(card)
       // The process died mid-send. The next tick reads the chat and finds out whether it arrived.
       if (card.state === 'sending') store.save({ ...card, state: 'open', error: 'failed' })
@@ -194,7 +196,7 @@ export class Engine {
     }
     if (card?.state === 'held' || card?.state === 'sending') return
     const seen = this.#store.read<{ at: number; hash: string; outcome?: string }>(`seen:${agent.id}`)
-    if (seen?.at === agent.updatedAt && !card?.busy && card?.state !== 'asked' && (!card || card.files)) return
+    if (seen?.at === agent.updatedAt && !card?.busy && card?.state !== 'asked' && (!card || card.rules === RULES)) return
     if (Date.now() - agent.updatedAt < (this.#options.settleMs ?? 8000)) return
     const retry = this.#retryAt.get(agent.id)
     if (retry && retry.until > Date.now() && retry.updatedAt === agent.updatedAt) return
@@ -234,8 +236,9 @@ export class Engine {
       // A task that came after it and got no answer is not finished.
       const more = entries.slice(at + 1).some(e => e.role === 'user' && e.text)
       this.#store.write(`seen:${agent.id}`, { ...seen, at: agent.updatedAt, hash: key, ...(more && { outcome: undefined }) })
-      // A card from before there were files gets them without being asked again.
-      if (card && (card.busy || !card.files)) this.#store.save({ ...card, busy: false, ...(!card.files && this.#attached(source, card, entries, place)) })
+      // A card from before these rules gets what they find without being asked again.
+      const old = card?.rules !== RULES
+      if (card && (card.busy || old)) this.#store.save({ ...card, busy: false, ...(old && this.#attached(source, card, entries, place)) })
       return
     }
 
@@ -297,11 +300,12 @@ export class Engine {
   }
   #with(card: Card, texts: string[], folders: Folders): Partial<Card> {
     const all = card.left?.length ? [] : card.steps ? card.steps.flatMap(s => s.options) : card.options
-    const { files, shots, subs, used } = attach(texts, all.map((o, i) => ({ label: o.label, sub: o.sub, star: !card.steps && i === card.recommended })), folders)
+    const { files, shots: screens, subs, used } = attach(texts, all.map((o, i) => ({ label: o.label, sub: o.sub, star: !card.steps && i === card.recommended })), folders)
     const explain = (list: Option[], from = 0) => list.map((o, i) => (subs[from + i] ? { ...o, sub: subs[from + i] } : o))
+    const films = new Set(files.filter(f => f.kind === 'video').map(f => f.id))
     let from = 0
     return {
-      files, shots,
+      files, screens, shots: screens.filter(s => !films.has(s.file)), rules: RULES,
       ...(!card.left?.length && { options: explain(card.options), steps: card.steps?.map(s => ({ ...s, options: explain(s.options, (from += s.options.length) - s.options.length) })) }),
       // The last message may only remind of the one that explains it.
       text: texts.filter((_, i) => used.has(i) || i === texts.length - 1).join('\n\n') || card.text,

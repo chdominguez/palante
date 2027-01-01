@@ -209,7 +209,7 @@ struct CardView: View {
             }
             if size.isAccessibilitySize {
                 // One after another: here the text scrolls.
-                ForEach(Array(card.story.enumerated()), id: \.offset) { ShotPage(card: card, shot: $1, model: model, head: 0, near: true).frame(height: max(480, spots.size.height * 0.8)).padding(.horizontal, -20).padding(.top, 14) }
+                ForEach(Array(card.story.enumerated()), id: \.offset) { ShotPage(card: card, shot: $1, model: model, head: 0, near: true, here: top, whole: false).frame(height: max(480, spots.size.height * 0.8)).padding(.horizontal, -20).padding(.top, 14) }
             }
             if let half {
                 steps(half, room, scrolls: scrolls)

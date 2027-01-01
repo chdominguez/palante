@@ -325,15 +325,23 @@ final class Cage: NSObject, WKNavigationDelegate {
     struct Picture { let image: UIImage, url: URL }
     private let reading: (String, Attachment) async throws -> URL
     @ObservationIgnored private var made: [String: Task<Picture, Error>] = [:]
+    @ObservationIgnored private var coming: [String: Task<URL, Error>] = [:]
     init(reading: @escaping (String, Attachment) async throws -> URL) { self.reading = reading }
 
+    /// Goes on when its screen is passed by, so that a long film is not fetched from the start each time.
+    func url(_ file: Attachment, of card: String) async throws -> URL {
+        let key = "\(card)/\(file.id)", task = coming[key] ?? Task { try await reading(card, file) }
+        coming[key] = task
+        defer { coming[key] = nil }
+        return try await task.value
+    }
     func picture(_ shot: Shot, of card: Card, look: EnvironmentValues, room: CGSize) async throws -> Picture {
         guard let file = card.files?.first(where: { $0.id == shot.file }) else { throw Trouble.closed }
         let key = "\(card.id)/\(shot.file)/\(shot.mark ?? "")/\(look.colorScheme)"
         if made.count > 60 { made = [:] }
         let task = made[key] ?? Task {
-            let url = try await reading(card.id, file)
-            guard file.kind == "html" else { return Picture(image: try await Self.small(url, side: max(room.width, room.height) * look.displayScale), url: url) }
+            let url = try await self.url(file, of: card.id)
+            guard file.kind == "html" else { return Picture(image: try await Self.small(url, side: max(room.width, room.height) * 1.5 * look.displayScale), url: url) }
             let image = try await Cage.draw(String(decoding: Data(contentsOf: url), as: UTF8.self), part: shot.mark, of: card.story.filter { $0.file == shot.file }.compactMap(\.mark), look: look, room: room)
             let name = (shot.mark ?? file.name).replacing("/", with: "-")
             let picture = url.deletingLastPathComponent().appending(path: "\(name)-\(look.colorScheme == .dark ? "dark" : "light").png")

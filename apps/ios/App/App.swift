@@ -60,6 +60,7 @@ struct RootView: View {
             deck.work = .sample(late: server == "late")
             return deck
         case "story": return SampleDeck([.story, SampleDeck.colour])
+        case "film": return SampleDeck([.film, SampleDeck.colour])
         case "few":
             let deck = SampleDeck()
             deck.year = .few
