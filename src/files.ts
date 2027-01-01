@@ -279,9 +279,9 @@ function mentions(texts: string[]): Mention[] {
         .replace(/`([^`]+)`/g, (_, path) => (add(path.replace(/:\d+(:\d+)?$/, ''), '', bare(raw) === bare(path)), ' '))
       for (const [path] of left.matchAll(/(?<![\p{L}\p{M}\p{N}_/:.@~-])(?:~\/|\.{1,2}\/|\/)?[\p{L}\p{M}\p{N}_.@+-]+(?:\/[\p{L}\p{M}\p{N}_.@+-]+)*\.\w{1,10}\b/gu)) {
         add(path, '', bare(raw) === bare(path))
-        // Without spaces between words, the name can start at any letter of those before it. Only the ones that are there count.
-        const before = path.match(/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}ー]+/u)?.[0] ?? ''
-        for (let i = 1; i <= Math.min(before.length, 30); i++) add(path.slice(i), '', false)
+        // Japanese has no space before the name, and Arabic may join a word to it: it can start at or after each of those letters. Only what is there counts.
+        const first = path.indexOf('/') < 0 ? path.length : path.indexOf('/')
+        for (let i = first; i > Math.max(0, first - 60); i--) if (/(?!\p{Script=Latin})\p{L}/u.test(path.slice(i - 1, i + 1))) add(path.slice(i), '', false)
       }
     }
   }
