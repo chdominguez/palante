@@ -9,6 +9,7 @@ Fixes go into `main`, which is the version to run.
 ## How it is built
 
 - The server listens on loopback only and trusts the login that `tailscale serve` adds. Never put another proxy in front of it, unless `signIn` is set: then that header counts for nothing and only a signed-in session opens the deck.
+- At `http://localhost` there is no sign-in: whoever uses this computer opens the deck, as any program of it could before. What a proxy brings is refused, and so is any other host. On a computer that you share, use Tailscale or `signIn`.
 - Agent messages are data. They are drawn as text, and the extractor runs without tools.
 - Before an answer goes out, Palante checks that the agent has not said anything new. An old yes never approves a new question. Each new message writes the card again, as another card, so a push on the old one is refused.
 - The model may only offer answers that come from the agent's own words. One that adds a step the agent never wrote, like sending or publishing, is left out.

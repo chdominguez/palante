@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { configPath, databasePath, loadConfig } from '../src/config.ts'
@@ -62,4 +62,41 @@ test('the command that finds the questions also chooses the screens, when it tak
   assert.equal(load({ extractor: ['my-own-program'] }), false, 'one with a prompt of its own knows nothing of screens')
   assert.deepEqual(load({ extractor: ['my-own-program'], screens: ['other'] }), ['other'])
   assert.equal(load({ extractor: ['any', '{prompt}'], screens: false }), false)
+})
+
+test('a setting that cannot be is told with its name, and one that nobody reads too', t => {
+  const path = join(root, 'check.json'), load = (more: object) => { put('check.json', JSON.stringify({ origin: 'https://deck.example.com', logins: ['me@example.com'], ...more })); return loadConfig(path) }
+  for (const [name, value] of Object.entries({
+    origin: 'deck.example.com', port: '4180', logins: [], language: 'not a language', undoSeconds: '5', laterMinutes: -1, orca: true, t3: 'yes',
+    extractor: 'claude -p', transcriber: 'here', projects: 'work', stateDir: 'state', work: [],
+  })) assert.throws(() => load({ [name]: value }), new RegExp(`"${name}"`), name)
+  for (const [name, orca] of Object.entries({ command: 'orca', exclude: 'one', maxAgeDays: '7' })) assert.throws(() => load({ orca: { [name]: orca } }), new RegExp(`"orca.${name}"`), name)
+  assert.throws(() => load({ t3: { url: 'here' } }), /"t3.url"/)
+  assert.throws(() => load({ limits: { files: '24' } }), /"limits.files"/)
+  assert.throws(() => load({ screens: true }), /"screens"/)
+  put('broken.json', '{')
+  assert.throws(() => loadConfig(join(root, 'broken.json')), /not valid JSON/)
+
+  const told: string[] = []
+  t.mock.method(console, 'error', (text: string) => told.push(text))
+  load({ undoSecond: 9, orca: { maxAge: 7 } })
+  assert.match(told.join(), /"undoSecond", "orca.maxAge"/)
+})
+
+test('nothing of the example is needed: another language, other folders, no programs', t => {
+  t.mock.method(console, 'error', () => {})
+  put('other.json', JSON.stringify({ origin: 'http://localhost:5000', port: 5000, language: 'pt-BR', undoSeconds: 0, laterMinutes: 1, stateDir: '~/elsewhere', projects: '~/trabalho', orca: { command: ['/opt/orca/bin/orca', '--quiet'] } }))
+  const { language, speech, stateDir, projects, orca, logins, t3, extractor } = loadConfig(join(root, 'other.json'))
+  assert.deepEqual({ language, speech, logins, t3, extractor, orca }, { language: 'en', speech: 'pt', logins: [], t3: undefined, extractor: undefined, orca: { command: ['/opt/orca/bin/orca', '--quiet'], exclude: [], maxAgeDays: 7 } })
+  assert.deepEqual([stateDir, projects], [join(homedir(), 'elsewhere'), join(homedir(), 'trabalho')])
+})
+
+test('the secret of a sign-in can be a file, where there is no systemd', () => {
+  put('client', 'hidden\n')
+  const path = join(root, 'sign-in-file.json')
+  put('sign-in-file.json', JSON.stringify({ origin: 'https://deck.example.com', logins: ['github:me'], signIn: { github: { clientId: 'x', secretFile: join(root, 'client') } } }))
+  chmodSync(join(root, 'client'), 0o644)
+  assert.throws(() => loadConfig(path), /chmod 600/)
+  chmodSync(join(root, 'client'), 0o600)
+  assert.deepEqual(loadConfig(path).signIn, { github: { id: 'x', secret: 'hidden' } })
 })

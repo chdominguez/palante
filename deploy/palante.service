@@ -1,6 +1,4 @@
-# Copy to ~/.config/systemd/user/, set the path to your clone, then:
-#   systemctl --user daemon-reload && systemctl --user enable --now palante
-#   loginctl enable-linger
+# `node src/cli.ts service` prints this with the paths of your clone, see docs/configuration.md. By hand, set them here.
 [Unit]
 Description=Palante
 After=network-online.target

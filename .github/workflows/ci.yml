@@ -28,3 +28,14 @@ jobs:
       # The container writes as root, and other jobs of the same machine could not clean up after it.
       - if: always()
         run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+  # The server also runs on a Mac, with other folders, service and tools.
+  mac:
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm test
+      - run: node src/cli.ts service | plutil -lint -
