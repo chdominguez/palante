@@ -35,6 +35,11 @@ export interface Config {
   screens?: string[] | false
   /** How long a model may take to answer one of those two. 120 unless it says another. */
   modelSeconds?: number
+  /** How often the agents are looked at, and how long one has to be quiet before its last message is read. 4 and 8 unless they say others. */
+  lookSeconds?: number
+  quietSeconds?: number
+  /** Where the day starts for what was done today. The one of the computer, unless it says another: a server is often in UTC. */
+  timeZone?: string
   /** What a card takes of the files an agent names: `LIMITS` in src/files.ts, where these do not say another. */
   limits?: Partial<Limits>
   /** Address of a speech server with the OpenAI transcription endpoint. Without it there is no auto voice. */
@@ -102,6 +107,8 @@ const SETTINGS: Record<string, Check> = {
   t3: group, 't3.command': words(1), 't3.url': address,
   extractor: words(1), screens: [v => v === false || words(1)[0](v), 'has to be a list of texts, or false'], modelSeconds: between(1, 3600),
   limits: group, 'limits.fileMB': between(0), 'limits.textMB': between(0), 'limits.pageMB': between(0), 'limits.files': between(0, 1000, true), 'limits.screens': between(0, 100, true),
+  'limits.changedFiles': between(0, 1000, true), 'limits.changedLines': between(0, 100_000, true), 'limits.done': between(0, 200, true),
+  lookSeconds: between(1, 3600), quietSeconds: between(0, 600), timeZone: [v => { try { return !!Intl.DateTimeFormat('en', { timeZone: v }) } catch { return false } }, 'has to be a time zone, like Europe/Paris'],
   transcriber: address, projects: folder, stateDir: folder, push: group,
   work: group, 'work.command': words(1), 'work.machines': group, 'work.here': text,
 }
@@ -147,6 +154,9 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     extractor: raw.extractor,
     screens: raw.screens ?? (raw.extractor?.some((word: string) => word.includes('{prompt}')) ? raw.extractor : false),
     modelSeconds: raw.modelSeconds,
+    lookSeconds: raw.lookSeconds,
+    quietSeconds: raw.quietSeconds,
+    timeZone: raw.timeZone,
     limits: raw.limits,
     transcriber: raw.transcriber && new URL(raw.transcriber).href,
     work: raw.work,

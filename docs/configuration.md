@@ -21,7 +21,9 @@
 | `extractor` | Command that finds the decision, or what is left undone, in a message. |
 | `screens` | Command that chooses what a card shows before its options, like the one of `extractor`. By default that same one, if it has `{prompt}` in it, and `false` leaves it to fixed rules. |
 | `modelSeconds` | How long a model may take for either of them. 120 by default. |
-| `limits` | What a card takes of the files that an agent names: `{ "fileMB": 500, "textMB": 2, "pageMB": 20, "files": 24, "screens": 10 }`. Write only the ones you change. |
+| `lookSeconds`, `quietSeconds` | How often your agents are looked at, and how long one has to be quiet before its last message is read. 4 and 8 by default. |
+| `timeZone` | Where your day starts, like `Europe/Paris`, when the computer is in another one. |
+| `limits` | What a card takes of the files that an agent names: `{ "fileMB": 500, "textMB": 2, "pageMB": 20, "files": 24, "screens": 10 }`, and how much of a pull request and of today's answers is listed: `{ "changedFiles": 60, "changedLines": 400, "done": 12 }`. Write only the ones you change. |
 | `work` | What runs on your machines, for the [Now](guide.md#now) list. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
 | `stateDir` | Folder of the decisions. `~/.local/state/palante` by default. |

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { byUrgency, stops, toDecision, toLabel, toReplies, toSteps, type Card, type Decision, type Option } from './cards.ts'
 import { Closings, isFinished, type Inspect } from './closing.ts'
-import { arrange, attach, RULES, type Attached, type Folders } from './files.ts'
+import { arrange, attach, LIMITS, RULES, type Attached, type Folders } from './files.ts'
 import type { Chooser } from './screens.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
@@ -120,7 +120,7 @@ export class Engine {
       later: open.filter(c => c.laterUntil > now),
       kept: this.closings.kept,
       asked: live.filter(c => c.state === 'asked').length + this.closings.busy,
-      done: this.#store.answeredSince(new Date().setHours(0, 0, 0, 0)).slice(0, 12),
+      done: this.#store.answeredSince(new Date().setHours(0, 0, 0, 0)).slice(0, LIMITS.done),
       error: this.error,
     }
   }
