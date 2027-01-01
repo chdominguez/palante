@@ -24,6 +24,12 @@ Paste the address of a repo where you choose the one for a new agent, https, ssh
 - **Unfinished**: an agent that ends without a question but leaves something undone or unchecked, or offers a next step. One lane tells it to go on, the other leaves it. An agent that only waits for a machine, another agent or its turn gets no card.
 - **Finished**: a lane for each workspace whose agents are done and whose branch is merged or has no changes, and one to close them all. Each one is checked again right before closing, and it is never forced. A workspace with unsaved changes, commits that are not merged, files that git ignores and only it has, an open terminal of its own or other workspaces inside stays, and is listed with its reason. Closing one stops its terminals; its branch stays.
 
+## Your photos and files
+
+The clip next to your own words adds photos and files to an answer, a question or the task of a new agent. You can also let them go anywhere on the deck: they open the box of the card on screen, or the one of a new agent when that card takes no words of your own. On the iPhone that works with a screenshot you just took: hold its thumbnail, open the app with another finger and let it go. On a computer you can also paste.
+
+Each one goes to your server, up to 100 MB unless [`limits`](configuration.md) says another size, and the agent gets its path. With no words the files are the answer. They are in the folder `given` of the state folder for 30 days, or what `limits` says.
+
 ## Pictures and files
 
 Palante finds them in what the agent wrote since it asked, in Orca and in T3 Code alike. Nothing has to be set up.

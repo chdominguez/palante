@@ -26,7 +26,8 @@ final class Waiting: DeckService {
     func clone(_ address: String) async throws -> Clone { throw Trouble.failed }
     func cloned(_ id: String) async throws -> Clone { throw Trouble.failed }
     func cancelClone(_ id: String) async throws {}
-    func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch { throw Trouble.failed }
+    func upload(_ file: URL) async throws -> Sent { throw Trouble.failed }
+    func launch(_ repo: String, task: String, brain: Brain?, files: [Sent]) async throws -> Launch { throw Trouble.failed }
     func undoLaunch(_ id: String) async throws -> Launch { throw Trouble.failed }
     func retryLaunch(_ id: String) async throws -> Launch { throw Trouble.failed }
 }

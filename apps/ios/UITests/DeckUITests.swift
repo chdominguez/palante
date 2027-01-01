@@ -69,6 +69,31 @@ import XCTest
         XCTAssert(app.buttons["tutorial"].waitForExistence(timeout: 5))
     }
 
+    func testAScreenshotIsDroppedOnTheCard() {
+        openDeck("-drag", "YES")
+        let from = any("drag-me").coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 1, thenDragTo: any("question").coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.5)), withVelocity: 250, thenHoldForDuration: 0.5)
+        XCTAssert(any("sent").waitForExistence(timeout: 12), "it is in the box")
+        shot("attached")
+        drag(any("send"), 230, 0)
+        question("Merge #42 now?")
+    }
+
+    func testTheBoxOfANewAgentTakesFiles() {
+        openDeck()
+        any("new").tap()
+        any("attach").tap()
+        XCTAssert(app.buttons["Photos"].waitForExistence(timeout: 8))
+        shot("attach")
+        app.buttons["Photos"].tap()
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
+        XCTAssert(photo.waitForExistence(timeout: 20))
+        photo.tap()
+        app.buttons["Add"].firstMatch.tap()
+        XCTAssert(any("sent").waitForExistence(timeout: 20))
+        shot("new-attached")
+    }
+
     func testUpPutsItOffAndDownBringsItBack() {
         openDeck()
         drag(lane("other"), 0, -260, from: .init(dx: 0.5, dy: 0.5))

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { Clones, failed, originsOf, readAddress, same, type Address, type Clone } from './clone.ts'
+import { withFiles, type Given } from './given.ts'
 import { Programs, programOf, type Choice } from './programs.ts'
 import { folderAt, lookAt, makeProject, slug, unlisted } from './projects.ts'
 import { Conflict, Unsure, type Agent, type Place, type Repo, type Source } from './source.ts'
@@ -20,6 +21,7 @@ export interface Launch {
   /** Name of the repo, to show. */
   where: string
   task: string
+  files?: Given[]
   /** held: can be undone. starting: its source is on it. sent: the agent has the task and was not seen yet. */
   state: 'held' | 'starting' | 'sent' | 'on' | 'failed'
   releaseAt: number
@@ -49,16 +51,18 @@ export class Launches {
   #sources: Record<string, Source>
   #undoSeconds: number
   #folder?: string
+  #language: 'en' | 'es'
   #timers = new Set<NodeJS.Timeout>()
   #known?: { at: number; repos: Repo[] }
 
-  constructor(store: Store, sources: Record<string, Source>, undoSeconds: number, projects?: string) {
+  constructor(store: Store, sources: Record<string, Source>, undoSeconds: number, projects?: string, language: 'en' | 'es' = 'en') {
     this.#store = store
     this.#sources = sources
     this.#undoSeconds = undoSeconds
     this.programs = new Programs(store, sources)
     this.#folder = projects
     this.clones = new Clones(store)
+    this.#language = language
     for (const launch of this.#all()) {
       if (launch.state === 'held') this.#releaseLater(launch)
       if (launch.state === 'starting') this.#save({ ...launch, state: 'failed', unsure: !launch.folder, error: 'It was cut off while starting' }) // with its folder still pending, no agent was asked for
@@ -171,7 +175,7 @@ export class Launches {
   }
 
   /** It goes out when the undo window closes. */
-  async add(repo: unknown, task: unknown, choice: Record<keyof Choice, unknown> | {} = {}): Promise<Launch> {
+  async add(repo: unknown, task: unknown, choice: Record<keyof Choice, unknown> | {} = {}, files: Given[] = []): Promise<Launch> {
     const text = typeof task === 'string' ? task.trim() : ''
     if (!text) throw new Conflict('Empty task')
     if (text.length > 20_000) throw new Conflict('The task is too long')
@@ -183,7 +187,7 @@ export class Launches {
     if (taken && !taken.program.startsWith(`${source}:`)) throw new Conflict('No such model')
     if (!place.folder) this.#used(place.repo)
     return this.#hold({
-      id: randomUUID(), source, repo: place.repo.slice(cut + 1), where: place.where, folder: place.folder, choice: taken, task: text,
+      id: randomUUID(), source, repo: place.repo.slice(cut + 1), where: place.where, folder: place.folder, choice: taken, task: text, ...(files.length && { files }),
       state: 'held', releaseAt: 0, agent: '', branch: '', error: '', unsure: false, updatedAt: 0,
     })
   }
@@ -238,8 +242,8 @@ export class Launches {
       const source = this.#sources[launch.source]
       if (!source?.create) throw new Error(`${launch.source} is no longer in the config`)
       if (launch.folder) launch = await this.#prepare(launch, source)
-      const { choice, resume } = launch
-      const agent = await source.create(launch.repo, launch.task, { ...(choice && { ...choice, program: programOf(choice.program) }), ...(resume && { resume }) })
+      const { choice, resume, task, files } = launch
+      const agent = await source.create(launch.repo, withFiles(task, files, this.#language), { ...(files && { name: task }), ...(choice && { ...choice, program: programOf(choice.program) }), ...(resume && { resume }) })
       this.#save({ ...launch, agent, state: agent ? 'sent' : 'on', unsure: false, resume: undefined })
     } catch (error) {
       const unsure = error instanceof Unsure

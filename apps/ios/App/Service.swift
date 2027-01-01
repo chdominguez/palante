@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated enum Action: Equatable, Sendable {
-    case answer(option: Int), reply(String), steps([Choice]), ask(String, option: Int?), undo, later, back
+    case answer(option: Int), reply(String, files: [Sent] = []), steps([Choice]), ask(String, option: Int?, files: [Sent] = []), undo, later, back
 }
 
 nonisolated enum Trouble: Error, Equatable {
@@ -10,7 +10,7 @@ nonisolated enum Trouble: Error, Equatable {
     case signIn, forbidden
     /// Something answers, but it is not a deck.
     case stranger
-    case closed, failed
+    case closed, failed, tooLarge
     /// The code of a QR was used already, or its minutes went by.
     case expired
 }
@@ -41,7 +41,9 @@ protocol DeckService: AnyObject {
     func cloned(_ id: String) async throws -> Clone
     /// Also puts away one that failed.
     func cancelClone(_ id: String) async throws
-    func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch
+    /// Sends a file, to name it later with the words it goes with.
+    func upload(_ file: URL) async throws -> Sent
+    func launch(_ repo: String, task: String, brain: Brain?, files: [Sent]) async throws -> Launch
     func undoLaunch(_ id: String) async throws -> Launch
     func retryLaunch(_ id: String) async throws -> Launch
 }
@@ -119,12 +121,12 @@ final class Server: DeckService {
     }
 
     func act(_ id: String, _ action: Action) async throws {
-        struct Body: Encodable { var option: Int?; var text: String?; var replies: [Choice]? }
+        struct Body: Encodable { var option: Int?; var text: String?; var files: [Sent]?; var replies: [Choice]? }
         let (name, body): (String, Body) = switch action {
         case .answer(let option): ("answer", Body(option: option))
-        case .reply(let text): ("answer", Body(text: text))
+        case .reply(let text, let files): ("answer", Body(text: text, files: files.isEmpty ? nil : files))
         case .steps(let choices): ("answer", Body(replies: choices))
-        case .ask(let text, let option): ("ask", Body(option: option, text: text))
+        case .ask(let text, let option, let files): ("ask", Body(option: option, text: text, files: files.isEmpty ? nil : files))
         case .undo: ("undo", Body())
         case .later: ("later", Body())
         case .back: ("back", Body())
@@ -151,8 +153,13 @@ final class Server: DeckService {
     func clone(_ address: String) async throws -> Clone { try await decode(post("api/clones", ["url": address], timeout: 45)) }
     func cloned(_ id: String) async throws -> Clone { try await get("api/clones/\(id)") }
     func cancelClone(_ id: String) async throws { _ = try await post("api/clones/\(id)/cancel", [String: String]()) }
-    func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch {
-        try await decode(post("api/launches", ["repo": repo, "task": task, "program": brain?.program, "model": brain?.model, "effort": brain?.effort].compactMapValues(\.self), timeout: 45))
+    func upload(_ file: URL) async throws -> Sent {
+        let name = file.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return try await decode(send(request("api/files?name=\(name)", Data(contentsOf: file, options: .mappedIfSafe), "application/octet-stream", timeout: 60)))
+    }
+    func launch(_ repo: String, task: String, brain: Brain?, files: [Sent]) async throws -> Launch {
+        struct Body: Encodable { var repo: String, task: String, program: String?, model: String?, effort: String?, files: [Sent]? }
+        return try await decode(post("api/launches", Body(repo: repo, task: task, program: brain?.program, model: brain?.model, effort: brain?.effort, files: files.isEmpty ? nil : files), timeout: 45))
     }
     func undoLaunch(_ id: String) async throws -> Launch { try await decode(post("api/launches/\(id)/undo", [String: String]())) }
     func retryLaunch(_ id: String) async throws -> Launch { try await decode(post("api/launches/\(id)/retry", [String: String]())) }
@@ -218,6 +225,7 @@ final class Server: DeckService {
         case 403: .forbidden
         case 404, 409: .closed
         case 410: .expired
+        case 413: .tooLarge
         case 421: .stranger
         // The proxy is up and the deck behind it is not.
         case 502, 503, 504: .unreachable

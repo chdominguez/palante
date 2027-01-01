@@ -115,7 +115,7 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         let programs = try await server.programs(), brain = Brain(program: "orca:claude", model: "opus")
         #expect(programs.chosen == [brain] && programs.programs[0].models.map(\.old) == [nil, true])
         #expect(try await server.project("Shop") == Found(state: .new, id: "new:shop", name: "shop"))
-        let launch = try await server.launch("orca:1", task: "Fix it", brain: brain)
+        let launch = try await server.launch("orca:1", task: "Fix it", brain: brain, files: [])
         #expect(launch.state == .failed && launch.unsure && launch.name == "web" && launch.brain == brain)
         _ = try await server.undoLaunch("l")
         _ = try await server.retryLaunch("l")
@@ -151,6 +151,23 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         #expect(seen.map(\.0) == ["/api/cards/a/answer", "/api/cards/a/answer", "/api/cards/a/ask", "/api/cards/a/undo"])
         #expect(seen.allSatisfy { $0.1 == "https://deck.example.com:8490" })
         #expect(seen.map(\.2) == [#"{"option":2}"#, #"{"text":"green"}"#, #"{"text":"why?"}"#, "{}"])
+    }
+
+    @Test func aFileGoesUpOnceAndThenByItsId() async throws {
+        nonisolated(unsafe) var seen: [String] = []
+        Stub.reply = { request, body in
+            seen.append("\(request.url!.path())?\(request.url!.query(percentEncoded: true) ?? "") \(request.value(forHTTPHeaderField: "Content-Type")!) \(String(decoding: body, as: UTF8.self))")
+            return (200, #"{"id":"f","name":"a-b.txt"}"#)
+        }
+        let place = URL.temporaryDirectory.appending(path: "a &b.txt")
+        try Data("hello".utf8).write(to: place)
+        let sent = try await server.upload(place)
+        #expect(seen == ["/api/files?name=a%20%26b%2Etxt application/octet-stream hello"])
+        #expect(sent == Sent(id: "f", name: "a-b.txt"))
+        try await server.act("a", .reply("green", files: [sent]))
+        #expect(seen.last?.contains(#""files":[{"#) == true)
+        Stub.reply = { _, _ in (413, "{}") }
+        await #expect(throws: Trouble.tooLarge) { try await server.upload(place) }
     }
 
     @Test func soundGoesWithItsCard() async throws {

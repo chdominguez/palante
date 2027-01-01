@@ -127,13 +127,13 @@ export class Orca implements Source {
     }
   }
 
-  async create(repo: string, task: string, { program = this.#agent, model, effort, resume }: Start = {}) {
+  async create(repo: string, task: string, { program = this.#agent, model, effort, resume, name = task }: Start = {}) {
     program ??= (await this.programs())[0]?.id
     if (!program) throw new Error('Orca finds no program to run an agent')
     let launch: any
     try {
       const { launch: result } = await this.#call([
-        'worktree', 'create', '--repo', `id:${repo}`, '--name', nameOf(task), '--no-parent',
+        'worktree', 'create', '--repo', `id:${repo}`, '--name', nameOf(name), '--no-parent',
         // As one argument: a task may start with dashes.
         '--agent', program, ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '--surface', 'chat', `--prompt=${task}`, ...(resume ? ['--retry-launch', resume] : []),
       ], 300_000)

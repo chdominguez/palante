@@ -1,4 +1,5 @@
 import type { Named, Shot } from './files.ts'
+import type { Given } from './given.ts'
 import type { By } from './record.ts'
 import type { Asked, Reply } from './source.ts'
 import { bare, has, starts } from './words.ts'
@@ -66,6 +67,8 @@ export interface Card extends Decision {
   laterUntil: number
   thread: Exchange[]
   answer: string
+  /** What goes with the owner's own words. */
+  given?: Given[]
   /** Which of the options that was, or -1 for the owner's own words. */
   choice?: number
   /** Where a held answer came from. */
@@ -130,7 +133,7 @@ export function toReplies(steps: Step[], raw: unknown): Reply[] | null {
     const options = [...new Set(Array.isArray(raw[i]?.options) ? raw[i].options as unknown[] : [])].filter((o): o is number => Number.isInteger(o) && !!step.options[o as number])
     const text = !step.fixed && typeof raw[i]?.text === 'string' ? raw[i].text.trim().slice(0, 4000) : ''
     const count = options.length + (text ? 1 : 0)
-    return count && (step.several || count === 1) ? { options: options.sort((a, b) => a - b), ...(text && { text }) } : null
+    return count && (step.several || count === 1) ? { options: options.sort((a, b) => a - b), ...(text && { text }), ...(text && raw[i].files?.length && { files: raw[i].files }) } : null
   })
   return replies.includes(null) ? null : replies as Reply[]
 }

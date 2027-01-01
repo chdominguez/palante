@@ -1,3 +1,5 @@
+import type { Given } from './given.ts'
+
 export interface Agent {
   id: string
   title: string
@@ -35,7 +37,7 @@ export interface Asked { question: string; options: string[]; subs?: string[]; /
 /** The descriptions of some options, when any of them has one. */
 export const subsOf = (options: any[]) => (options.some(o => o.description) ? { subs: options.map(o => String(o.description ?? '')) } : {})
 /** The answer to one question: which of its options, by their place, and own words. */
-export interface Reply { options: number[]; text?: string }
+export interface Reply { options: number[]; text?: string; /** They go with the words, which then say where they are. */ files?: Given[] }
 
 /** Where a new agent can work. The id means something only to its source. One that was put away is only found by its name. */
 export interface Repo { id: string; name: string; hidden?: boolean; /** Its folder, when it is on this machine. */ path?: string }
@@ -43,7 +45,7 @@ export interface Repo { id: string; name: string; hidden?: boolean; /** Its fold
 export interface Program { id: string; name: string }
 export interface Model { id: string; name: string; group?: string; efforts: string[] }
 /** How to start an agent, besides where and with what task. `resume` comes from the `Unsure` of an earlier try. */
-export interface Start { program?: string; model?: string; effort?: string; resume?: string }
+export interface Start { program?: string; model?: string; effort?: string; resume?: string; /** The task alone, to name the workspace after it, when the words for the agent have more. */ name?: string }
 
 /** The request does not fit the state of things. */
 export class Conflict extends Error {}

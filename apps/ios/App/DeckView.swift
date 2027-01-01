@@ -42,6 +42,7 @@ struct DeckView: View {
         .overlay(alignment: .top) { ToastView(model: model, spots: spots).frame(maxWidth: 560) }
         .overlay { GuideLayer(model: model, lesson: lesson, spots: spots).frame(maxWidth: 560).ignoresSafeArea() }
         .background(.ink)
+        .takes(model.deck?.canAttach == true && !model.teaching, corner: 44, model.take)
         // On a wide screen the clock is beside the card.
         .onChange(of: model.filled != nil && !model.covered && model.size.width <= 560) { WhiteClock.show($1) }
         .sheet(item: $model.composer, onDismiss: model.closeComposer) { ComposerView(model: model, last: $0) }

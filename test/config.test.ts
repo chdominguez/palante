@@ -73,6 +73,8 @@ test('a setting that cannot be is told with its name, and one that nobody reads 
   for (const [name, orca] of Object.entries({ command: 'orca', exclude: 'one', maxAgeDays: '7' })) assert.throws(() => load({ orca: { [name]: orca } }), new RegExp(`"orca.${name}"`), name)
   assert.throws(() => load({ t3: { url: 'here' } }), /"t3.url"/)
   assert.throws(() => load({ limits: { files: '24' } }), /"limits.files"/)
+  assert.throws(() => load({ limits: { attachMB: '20' } }), /"limits.attachMB"/)
+  assert.throws(() => load({ limits: { attachDays: 0 } }), /"limits.attachDays"/)
   assert.throws(() => load({ screens: true }), /"screens"/)
   assert.throws(() => load({ timeZone: 'Middle/Earth' }), /"timeZone"/)
   assert.throws(() => load({ lookSeconds: 0 }), /"lookSeconds"/)

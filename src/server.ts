@@ -8,6 +8,7 @@ import { Devices } from './devices.ts'
 import { placeOf } from './push.ts'
 import { Conflict, type Engine } from './engine.ts'
 import { openInside, openNamed, whole } from './files.ts'
+import { Givens, Missing, withFiles } from './given.ts'
 import { placeId, type Launch } from './launch.ts'
 import { NAME } from './name.ts'
 import { Now } from './now.ts'
@@ -25,7 +26,7 @@ const TYPES: Record<string, string> = {
 /** What a proxy says of whoever it brings. */
 const PROXY = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'via']
 const HEADERS = {
-  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'content-security-policy': "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 }
@@ -54,16 +55,17 @@ class HttpError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status }
 }
 
-async function readBytes(req: IncomingMessage, type: string, max: number): Promise<Buffer> {
+async function* read(req: IncomingMessage, type: string, max: number): AsyncGenerator<Buffer> {
   if (!req.headers['content-type']?.startsWith(type)) throw new HttpError(415, `Send ${type}`)
-  const chunks: Buffer[] = []
+  // Refused before it is read, the answer arrives: cut in the middle, the connection would go with it.
+  if (Number(req.headers['content-length']) > max) throw new HttpError(413, 'Too large')
   let size = 0
   for await (const chunk of req) {
     if ((size += chunk.length) > max) throw new HttpError(413, 'Too large')
-    chunks.push(chunk)
+    yield chunk
   }
-  return Buffer.concat(chunks)
 }
+const readBytes = async (req: IncomingMessage, type: string, max: number) => Buffer.concat(await Array.fromAsync(read(req, type, max)))
 
 async function readBody(req: IncomingMessage): Promise<any> {
   const text = (await readBytes(req, 'application/json', 128 << 10)).toString('utf8')
@@ -77,14 +79,14 @@ async function readBody(req: IncomingMessage): Promise<any> {
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 /** What the browser needs. The message goes with the details, and paths and hashes stay here. */
-const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, by, permission, rules, files, ...card }: Card) => ({
+const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, by, permission, rules, files, given, ...card }: Card) => ({
   ...card, notice: placeOf({ id: card.id, session }), files: files?.map(({ path, root, inside, ...file }) => file), canAsk: !!session && !card.picker && !pending,
   // An app from before there were steps takes it for one that is answered elsewhere.
   picker: card.picker || !!card.steps,
 })
 
-const publicLaunch = ({ id, where, task, state, releaseAt, branch, error, unsure, resume, source, repo, folder, choice }: Launch) =>
-  ({ id, where, task, state, releaseAt, branch, error, repo: folder ? placeId(folder) : `${source}:${repo}`, ...choice, unsure, canRetry: state === 'failed' && (!unsure || !!resume) })
+const publicLaunch = ({ id, where, task, state, releaseAt, branch, error, unsure, resume, source, repo, folder, choice, files }: Launch) =>
+  ({ id, where, task, files: files?.map(({ id, name }) => ({ id, name })), state, releaseAt, branch, error, repo: folder ? placeId(folder) : `${source}:${repo}`, ...choice, unsure, canRetry: state === 'failed' && (!unsure || !!resume) })
 
 export interface Deps {
   config: Config; store: Store; engine: Engine; token: string; web: string
@@ -101,6 +103,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
   const logins = new Set(config.logins.map(l => l.toLowerCase()))
   const devices = new Devices(store, config.origin, config.logins)
   const now = new Now(engine, config.work)
+  const givens = new Givens(config.stateDir, config.limits)
   const pulls = new Map<string, { at: number; pull: Promise<Pull | null> }>()
 
   const pullOf = (card: Card) => {
@@ -164,7 +167,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       ...rest, cards: cards.map(publicCard), later: later.map(publicCard),
       done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
       working: now.view().rows.length,
-      launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible, recaps: store.years(),
+      launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible, attachMB: givens.maxMB, recaps: store.years(),
       undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn || who === 'device', push: who === 'device' && !!config.push,
     }
     return { ...deck, tag: createHash('sha256').update(JSON.stringify(deck)).digest('base64url').slice(0, 16) }
@@ -211,7 +214,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       const card = store.get(id)
       if (!card) throw new HttpError(404, 'No such card')
       if (card.session) throw new HttpError(404, 'No such card')
-      return { state: card.state, answer: card.state === 'answered' ? card.answer : null }
+      return { state: card.state, answer: card.state === 'answered' ? withFiles(card.answer, card.given, config.language) : null }
     }
     if (who === 'program') throw new HttpError(403, 'Not allowed')
 
@@ -254,6 +257,13 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       return heard
     }
 
+    // It goes to no agent yet: the words it is for name it.
+    if (route === 'POST files') {
+      const sent = new URL(req.url!, config.origin).searchParams.get('name') ?? ''
+      const { id, name } = await givens.add(sent, read(req, 'application/octet-stream', givens.maxMB * 2 ** 20))
+      return { id, name }
+    }
+
     if (route === 'GET repos') return { ...await engine.launches.repos(), folders: await engine.launches.folders(), clones: engine.launches.cloning }
     if (route === 'GET programs') return engine.launches.programs.list()
     // Only looks: the folder is made when the agent starts.
@@ -266,8 +276,8 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       return {}
     }
     if (route === 'POST launches') {
-      const { repo, task, ...choice } = await readBody(req)
-      return publicLaunch(await engine.launches.add(repo, task, choice))
+      const { repo, task, files, ...choice } = await readBody(req)
+      return publicLaunch(await engine.launches.add(repo, task, choice, givens.find(files)))
     }
     if (route === 'POST launches/:id/undo') return publicLaunch(engine.launches.undo(id))
     if (route === 'POST launches/:id/retry') return publicLaunch(engine.launches.retry(id))
@@ -302,14 +312,14 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     }
 
     if (req.method !== 'POST' || group !== 'cards' || !id) throw new HttpError(404, 'Not found')
-    const body = await readBody(req)
+    const body = await readBody(req), files = givens.find(body.files)
     const by: By = {
       client: device ? 'app' : 'web', how: how(id, action, body),
       device: name ?? ['iPhone', 'iPad', 'Android', 'Macintosh', 'Windows', 'Linux'].find(x => req.headers['user-agent']?.includes(x)),
     }
     switch (action) {
-      case 'answer': return publicCard(engine.answer(id, { option: body.option, text: body.text, replies: body.replies }, by))
-      case 'ask': return publicCard(await engine.ask(id, body.text, body.option, by))
+      case 'answer': return publicCard(engine.answer(id, { option: body.option, text: body.text, files, replies: Array.isArray(body.replies) ? body.replies.map((r: any) => ({ ...r, files: givens.find(r?.files) })) : undefined }, by))
+      case 'ask': return publicCard(await engine.ask(id, body.text, body.option, by, files))
       case 'undo': return publicCard(engine.undo(id))
       case 'later': return publicCard(engine.later(id, by))
       case 'back': return publicCard(engine.back(id, by))
@@ -394,10 +404,11 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     else res.writeHead(200, headers).end(page.body)
   }
 
-  return createServer((req, res) => {
+  // Five minutes, what Node gives a request, are few for a large file on a slow phone.
+  return createServer({ requestTimeout: 3_600_000 }, (req, res) => {
     handle(req, res).catch(error => {
-      const status = error instanceof HttpError ? error.status : error instanceof Conflict ? 409 : 500
-      if (status === 500) console.error(`${req.method} ${req.url?.split('/')[2] ?? ''}:`, error.message)
+      const status = error instanceof HttpError ? error.status : error instanceof Conflict ? 409 : error instanceof Missing ? 400 : 500
+      if (status === 500) console.error(`${req.method} ${req.url?.split(/[/?]/)[2] ?? ''}:`, error.message)
       if (res.headersSent) return res.end()
       res.writeHead(status, { ...HEADERS, 'content-type': 'application/json' })
         .end(JSON.stringify({ error: status === 500 ? 'Something failed' : error.message }))

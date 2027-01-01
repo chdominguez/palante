@@ -28,6 +28,8 @@ nonisolated struct Attachment: Codable, Equatable, Identifiable, Sendable {
         }
     }
 }
+/// A file that went to the server, to go with some words.
+nonisolated struct Sent: Codable, Equatable, Sendable { var id: String; var name: String }
 /// A screen of its own for an option, or for a picture about all of them.
 nonisolated struct Shot: Codable, Equatable, Sendable {
     var file: String
@@ -49,6 +51,8 @@ nonisolated struct Ask: Codable, Equatable, Sendable {
 nonisolated struct Choice: Codable, Equatable, Sendable {
     var options: [Int] = []
     var text = ""
+    /// They go with the text.
+    var files: [Sent]?
     var count: Int { options.count + (text.isEmpty ? 0 : 1) }
 }
 /// Where a card with several questions is, and its answers until they all go together.
@@ -128,6 +132,9 @@ nonisolated struct Deck: Codable, Equatable, Sendable {
     // Not in the servers from before new agents.
     var launches: [Launch]?
     var canCreate: Bool?
+    /// Nil in the servers from before files for the agents.
+    var attachMB: Double?
+    var canAttach: Bool { (attachMB ?? 0) > 0 }
     /// Nil in the servers from before the list of what runs now.
     var working: Int?
     var kept: Int?
@@ -188,6 +195,7 @@ nonisolated struct Launch: Codable, Equatable, Identifiable, Sendable {
     var program: String?
     var model: String?
     var effort: String?
+    var files: [Sent]?
 
     var brain: Brain? { program.map { Brain(program: $0, model: model, effort: effort) } }
     var name: String { branch.split(separator: "/").last.map(String.init) ?? `where` }
