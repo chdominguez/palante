@@ -304,6 +304,7 @@ import WebKit
         #expect(model.shown?.id == "colour")
         let again = DeckModel(service)
         again.calm = true
+        await again.refresh()
         await again.bring("export")
         #expect(again.shown?.id == "export" && again.half(.export) == half && half.at == 1 && half.choice.options == [1])
         again.step(by: -1)
@@ -467,6 +468,8 @@ import WebKit
         await model.refresh()
         return (service, model)
     }
+    /// What a swipe starts ends a little later.
+    private func until(_ done: () -> Bool) async { for _ in 0..<50 where !done() { try? await Task.sleep(for: .milliseconds(20)) } }
     private func post(_ id: String, by: String = "a", batch: String = "1") -> Post { Post(id: id, by: by, agent: by, batch: batch, title: id) }
 
     @Test func aQuestionComesUpOverItsOwnAndGoesDownAgain() async {
@@ -501,11 +504,15 @@ import WebKit
         #expect(model.shown?.id == "letter" && model.main?.id == "lake")
         swipe(model, 0, 200)
         swipe(model, 0, 200)
+        await until { model.here == .post("hill") }
         #expect(model.here == .post("hill"), "before it comes what was before it")
+        swipe(model, 0, -200)
+        #expect(model.here == .post("lake"))
         swipe(model, 0, -200)
         #expect(model.shown?.id == "letter")
         await model.push(.option(2))
         #expect(service.log == ["letter = Change a picture"] && model.here == .card("colour"))
+        await until { service.seen.count == 3 }
         #expect(service.seen == ["hill", "lake", "mail"])
     }
 
