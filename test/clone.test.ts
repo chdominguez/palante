@@ -77,7 +77,7 @@ test('a token in the address goes to git and nowhere else', async t => {
   assert.equal(readAddress('https://ana@git.example.com/acme/shop')!.login, undefined)
   assert.deepEqual(readAddress('https://glpat-made-up@git.example.com/acme/shop')!.login, { user: 'oauth2', password: 'glpat-made-up' })
   await run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-keyout', join(folder, 'key'), '-out', join(folder, 'cert')])
-  const asked: (string | undefined)[] = [], kept = join(folder, 'kept')
+  const asked: (string | undefined)[] = [], paths: string[] = [], kept = join(folder, 'kept')
   // Another server, where the first one sends whoever comes.
   const away: (string | undefined)[] = [], tls = { key: readFileSync(join(folder, 'key')), cert: readFileSync(join(folder, 'cert')) }
   const other = createServer(tls, (req, res) => {
@@ -88,6 +88,7 @@ test('a token in the address goes to git and nowhere else', async t => {
   const host = createServer(tls, (req, res) => {
     if (req.url!.startsWith('/acme/moved')) return res.writeHead(302, { location: `https://127.0.0.1:${(other.address() as AddressInfo).port}${req.url}` }).end()
     asked.push(req.headers.authorization)
+    paths.push(req.url!)
     res.writeHead(req.headers.authorization ? 200 : 401, { 'www-authenticate': 'Basic realm="x"' }).end('<html>\n')
   })
   await new Promise<void>(resolve => host.listen(0, '127.0.0.1', resolve))
@@ -110,6 +111,16 @@ test('a token in the address goes to git and nowhere else', async t => {
   const moved = at.replace('shop', 'moved')
   assert.equal((await settled(world, (await world.launches.clone(`https://ana:s3cret@${moved}`)).id))?.error, 'missing')
   assert.ok(away.length && away.every(x => x === undefined), 'it does not follow to another server')
+  // Where ssh does not let the server in, its credentials for https may.
+  writeFileSync(join(folder, 'gitconfig'), `[credential]\n\thelper = "!cat >> ${kept}; echo username=x; echo password=y; :"\n[url "https://${at.split('/')[0]}/"]\n\tinsteadOf = https://github.com/\n`)
+  for (const [words, why] of [['git@github.com: Permission denied (publickey).', 'denied'], ['Host key verification failed.', 'host']] as const) {
+    ssh.say(words)
+    assert.equal((await settled(world, (await world.launches.clone('git@github.com:acme/shop.git')).id))?.error, why, 'the reason is the one of the address that was written')
+  }
+  ssh.say('')
+  assert.match(paths.at(-1)!, /^\/acme\/shop\.git\/info\/refs/)
+  assert.equal(asked.at(-1), `Basic ${btoa('x:y')}`)
+  rmSync(kept)
   // Without one it is the helper that is asked, and nobody at a terminal.
   assert.equal((await settled(world, (await world.launches.clone(`https://${at}`)).id))?.error, 'missing')
   assert.equal(existsSync(kept), true)
@@ -200,6 +211,10 @@ test('one that is cancelled, or cut by a restart, leaves nothing', async () => {
   assert.match(readdirSync(projects).join(), /^\.clone-/)
   await launches.clones.cancel(id)
   assert.deepEqual([readdirSync(projects), launches.cloning, launches.clones.find(id)], [[], [], undefined])
+  // At once, when there is no git to stop yet, none starts.
+  const at = Date.now()
+  await launches.clones.cancel((await launches.clone('git@git.example.com:acme/slow.git')).id)
+  assert.ok(Date.now() - at < 5000)
 
   const cut = await launches.clone('git@git.example.com:acme/slow.git')
   await wait(300)

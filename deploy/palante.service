@@ -12,6 +12,8 @@ RestartSec=3
 UMask=0077
 NoNewPrivileges=yes
 MemoryMax=2G
+# A clone too big for that memory ends alone, and the server stays.
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target

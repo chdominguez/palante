@@ -73,6 +73,10 @@ export function same(one: Address, other: Address) {
   return a.port === b.port && a.user === b.user && (git || a.whole === b.whole)
 }
 
+/** The https address of one by ssh, where both are known to go together. */
+const byHttps = ({ url, host }: Address) =>
+  (LOOSE.test(host) && !url.startsWith('https:') ? readAddress(url.replace(/^(ssh:\/\/[^/]+\/|[^:]+:\/?)/, `https://${host}/`)) : undefined)
+
 /** The address that a folder was cloned from. */
 export const originOf = (path: string) =>
   run(['git', '-C', path, 'config', '--get', 'remote.origin.url']).then(out => readAddress(out), () => undefined)
@@ -187,7 +191,14 @@ export class Clones {
     const { saved } = job, temp = tempOf(saved)
     try {
       await mkdir(dirname(temp), { recursive: true })
-      if (!job.cancelled) await this.#git(job, temp)
+      await this.#git(job, job.address, temp).catch(async error => {
+        // The server may have its credentials only for https.
+        const other = ['denied', 'missing', 'host'].includes(error.why) && byHttps(job.address)
+        if (!other) throw error
+        await clear(saved)
+        // Not let in there either, what counts is what the address that was asked for said.
+        await this.#git(job, other, temp).catch(again => { throw ['denied', 'missing'].includes(again.why) ? error : again })
+      })
       // A repo with nothing in it yet gets the first commit that a workspace starts from.
       if (!(await run(['git', '-C', temp, 'for-each-ref', '--count=1'])).trim()) await makeProject(temp)
       if (await lookAt(temp) !== 'repo') throw new Failed('failed')
@@ -207,8 +218,8 @@ export class Clones {
     else this.#save(saved)
   }
 
-  #git(job: Job, temp: string) {
-    const { url, login } = job.address
+  async #git(job: Job, { url, login }: Address, temp: string) {
+    if (job.cancelled || this.#stopped) throw new Failed('failed')
     return new Promise<void>((resolve, reject) => {
       const child = spawn('git', [
         '-c', 'core.hooksPath=/dev/null',
