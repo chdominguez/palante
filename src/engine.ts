@@ -3,6 +3,7 @@ import { byUrgency, stops, toDecision, toLabel, toReplies, toSteps, type Card, t
 import { Closings, isFinished, type Inspect } from './closing.ts'
 import { arrange, attach, LIMITS, RULES, type Attached, type Folders } from './files.ts'
 import type { Chooser } from './screens.ts'
+import { withFiles, type Given } from './given.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
 import { kindOf, recover, toAct, type By } from './record.ts'
@@ -85,7 +86,7 @@ export class Engine {
     this.#sources = sources
     this.#extract = extract
     this.#options = options
-    this.launches = new Launches(store, sources, options.undoSeconds, options.projects)
+    this.launches = new Launches(store, sources, options.undoSeconds, options.projects, options.language)
     this.closings = new Closings(store, sources, options)
     // Once: what was answered before there was a record.
     if (!store.read('recovered')) store.together(() => {
@@ -408,9 +409,9 @@ export class Engine {
   }
 
   /** Answers with a lane or with free text. It goes out when the undo window closes. */
-  answer(id: string, choice: { option?: unknown; text?: unknown; replies?: unknown }, by?: By): Card {
+  answer(id: string, choice: { option?: unknown; text?: unknown; replies?: unknown; files?: Given[] }, by?: By): Card {
     if (isFinished(id)) return this.closings.answer(id, choice.option, by)
-    const card = { ...this.#open(id), by }
+    const card: Card = { ...this.#open(id), by, given: undefined }
     if (card.picker) throw new Conflict('This question can only be answered on screen')
     if (card.steps) {
       const replies = toReplies(card.steps, choice.replies)
@@ -421,7 +422,7 @@ export class Engine {
     const option = Number.isInteger(choice.option) ? card.options[choice.option as number] : undefined
     const answer = option?.label ?? (typeof choice.text === 'string' ? choice.text.trim().slice(0, 4000) : '')
     if (!answer) throw new Conflict('Empty answer')
-    return this.#hold({ ...card, answer, choice: option ? choice.option as number : -1 })
+    return this.#hold({ ...card, answer, choice: option ? choice.option as number : -1, ...(!option && choice.files?.length && { given: choice.files }) })
   }
 
   #hold(card: Card): Card {
@@ -456,7 +457,7 @@ export class Engine {
     return this.#store.save({ ...this.#open(now ?? id), laterUntil: 0 })
   }
 
-  async ask(id: string, question: unknown, option: unknown, by?: By): Promise<Card> {
+  async ask(id: string, question: unknown, option: unknown, by?: By, files?: Given[]): Promise<Card> {
     const card = this.#open(id), at = Date.now()
     const text = typeof question === 'string' ? question.trim().slice(0, 4000) : ''
     if (!text) throw new Conflict('Empty question')
@@ -465,7 +466,7 @@ export class Engine {
     const about = Number.isInteger(option) ? card.options[option as number]?.label ?? '' : ''
     this.#store.save({ ...card, state: 'sending', error: '' })
     try {
-      await source.send(card.session, SAY[this.#options.language].ask(card.left?.join('; ') || card.question, about, text))
+      await source.send(card.session, SAY[this.#options.language].ask(card.left?.join('; ') || card.question, about, withFiles(text, files, this.#options.language)))
     } catch (error) {
       this.#store.save({ ...card, state: 'open', error: 'failed' })
       throw error
@@ -479,9 +480,9 @@ export class Engine {
   }
 
   /** The card leaves out options without words, and the source counts them all. */
-  #reply({ choice = -1, answer }: Card, options: string[]): Reply {
+  #reply({ choice = -1, answer, given }: Card, options: string[]): Reply {
     const place = options.flatMap((o, i) => (toLabel(o) ? [i] : []))[choice]
-    return place === undefined ? { options: [], text: answer } : { options: [place] }
+    return place === undefined ? { options: [], text: answer, files: given } : { options: [place] }
   }
 
   #releaseLater(card: Card) {
@@ -513,10 +514,13 @@ export class Engine {
           this.#store.save({ ...card, state: 'open', error: 'changed' })
           return
         }
-        if (card.pending) await source.answer!(card.session, card.pending, card.replies ?? [this.#reply(card, question?.options ?? [])])
-        else {
-          const say = SAY[this.#options.language], left = bulleted(card.left ?? [])
-          await source.send(card.session, !left ? say.answer(card.question, card.answer) : card.choice === GO_ON ? say.more(left) : say.about(left, card.answer))
+        const { language } = this.#options
+        if (card.pending) {
+          const replies = card.replies ?? [this.#reply(card, question?.options ?? [])]
+          await source.answer!(card.session, card.pending, replies.map(({ files, ...r }) => (r.text ? { ...r, text: withFiles(r.text, files, language) } : r)))
+        } else {
+          const say = SAY[language], left = bulleted(card.left ?? []), answer = withFiles(card.answer, card.given, language)
+          await source.send(card.session, !left ? say.answer(card.question, answer) : card.choice === GO_ON ? say.more(left) : say.about(left, answer))
         }
         // So that the same message does not ask again while the agent takes its time to start.
         if (!card.pending) this.#store.write(`seen:${card.session}`, { at: 0, hash: card.hash })

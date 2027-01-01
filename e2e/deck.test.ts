@@ -68,7 +68,7 @@ const serve = async (accounts = false, work?: string) => {
   const port = await freePort()
   origin = `http://localhost:${port}`
   app = createApp({
-    config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 3, laterMinutes: 60, stateDir: '',
+    config: { origin, port, logins: ['me@example.com'], owner: '', language: 'en', undoSeconds: 3, laterMinutes: 60, stateDir: folder, limits: { attachMB: 1 },
       work: work === undefined ? undefined : { command: ['node', '-e', `console.log(${JSON.stringify(work)})`], machines: { desk: 'Desktop', rack: 'Server', lap: 'Laptop' }, here: 'rack' } },
     store: world.store, engine: world.engine, token: 'x', web: join(import.meta.dirname, '../web'), pull: async () => pull, transcribe: async () => { await new Promise(done => setTimeout(done, hearing)); return saying },
     signIn: accounts ? new SignIn(world.store, origin, ['github:me'], { github: { id: 'x', secret: 'x' }, google: { id: 'x', secret: 'x' } }) : undefined,
@@ -221,6 +221,94 @@ test('your own words, typed', async () => {
   assert.equal(await sent(1), 'Answer to "Red or blue?": Green, like the logo')
   await page.waitForTimeout(3300)
   await shot('end')
+})
+
+test('files go with the words: picked, dropped on the card or pasted', async () => {
+  const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  /** What a browser does when a file is let go or pasted there. */
+  const hand = (event: 'drop' | 'paste', selector: string, name: string) => page.evaluate(([event, selector, name, pixel]) => {
+    const files = new DataTransfer()
+    files.items.add(new File([Uint8Array.from(atob(pixel!), c => c.charCodeAt(0))], name!, { type: 'image/png' }))
+    const on = { bubbles: true, cancelable: true }
+    document.querySelector(selector!)!.dispatchEvent(event === 'drop' ? new DragEvent(event, { ...on, dataTransfer: files }) : new ClipboardEvent(event!, { ...on, clipboardData: files }))
+  }, [event, selector, name, PIXEL])
+  const ready = (count: number) => page.waitForFunction(n => document.querySelectorAll('.one[aria-busy=false]').length === n, count)
+  const given = (text: string) => text.split('\n').filter(l => l.startsWith('- ')).map(l => [l.slice(2).split('/').at(-1), existsSync(l.slice(2))])
+
+  const started = creates(world.host, REPOS)
+  await open(COLOUR)
+  await hand('drop', '.card', 'Screen shot.png')
+  await ready(1)
+  await page.locator('.one img').waitFor()
+  await hand('paste', 'textarea', 'pasted.png')
+  await page.locator('.composer input[type=file]').setInputFiles({ name: 'a-document-with-a-very-long-name-that-does-not-fit.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') })
+  await ready(3)
+  await shot('files')
+  await page.getByRole('button', { name: 'Remove pasted.png' }).click()
+  // With no words the files are the answer.
+  await drag('.composer .lane', 300, 0)
+  await title('All clear')
+  const text = await sent(1)
+  assert.match(text!, /^Answer to "Red or blue\?": Screen-shot\.png, a-document/)
+  assert.deepEqual(given(text!), [['Screen-shot.png', true], ['a-document-with-a-very-long-name-that-does-not-fit.pdf', true]])
+
+  // With no card on screen it is for a new agent, and it is still there after the box is closed.
+  await hand('drop', '.end', 'broken.png')
+  await ready(1)
+  await page.keyboard.press('Escape')
+  await plus().click()
+  await ready(1)
+  await task().fill('Fix this')
+  await go().click()
+  await page.getByRole('button', { name: 'web-shop' }).click()
+  // One over the limit does not even leave.
+  let sends = 0
+  page.on('request', request => { if (request.url().includes('/api/files')) sends++ })
+  await page.locator('.box input[type=file]').setInputFiles({ name: 'long.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(2 ** 20 + 1) })
+  await page.locator('.one.wrong', { hasText: 'Too large' }).waitFor()
+  await page.getByRole('button', { name: 'Remove long.mov' }).click()
+  assert.equal(sends, 0)
+  // What does not arrive is not left behind in silence.
+  await page.route('**/api/files*', route => route.fulfill({ status: 413, body: '{}' }))
+  await hand('drop', '.box', 'film.png')
+  await page.locator('.one.wrong', { hasText: 'Too large' }).waitFor()
+  await go().click()
+  await page.locator('.one.wrong').waitFor()
+  await shot('create-files')
+  await page.getByRole('button', { name: 'Remove film.png' }).click()
+  await go().click()
+  await page.getByText('Creating').waitFor()
+  await page.waitForTimeout(3300)
+  assert.match(started[0]![1], /^Fix this\n\nAttached files:\n- /)
+  assert.deepEqual(given(started[0]![1]), [['broken.png', true]])
+  await plus().click()
+  assert.equal(await page.locator('.one').count(), 0)
+
+  // One that arrives with the box closed is there the next time, and leaves the newer words alone.
+  let arrive = () => {}
+  const late = new Promise<void>(resolve => { arrive = resolve })
+  await page.unroute('**/api/files*')
+  await page.route('**/api/files*', async route => { await late; await route.continue() })
+  await task().fill('First')
+  await hand('drop', '.box', 'late.png')
+  await page.keyboard.press('Escape')
+  await plus().click()
+  await task().fill('Second')
+  arrive()
+  await ready(1)
+  await page.reload()
+  await plus().click()
+  assert.equal(await task().inputValue(), 'Second')
+  await page.locator('.one', { hasText: 'late.png' }).waitFor()
+  // The picture that comes with copied cells is not what was copied.
+  const taken = await page.evaluate(() => {
+    const cells = new DataTransfer()
+    cells.items.add(new File(['x'], 'image.png', { type: 'image/png' }))
+    cells.setData('text/plain', 'a\tb')
+    cells.setData('text/html', '<table></table>')
+    return !document.querySelector('textarea')!.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: cells }))
+  })
+  assert.equal(taken, false)
 })
 
 test('several questions: one at a time, back keeps what was chosen, and they go together', async () => {

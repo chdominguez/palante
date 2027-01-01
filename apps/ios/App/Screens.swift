@@ -80,7 +80,7 @@ struct TroubleView: View {
         case .signIn: "Signed out"
         case .forbidden: "Not allowed"
         case .stranger, .closed, .expired: "No deck at this address"
-        case .unreachable, .failed: "Server not answering"
+        case .unreachable, .failed, .tooLarge: "Server not answering"
         }
     }
 }
@@ -160,21 +160,26 @@ struct ComposerView: View {
                 .font(.title2).strong().foregroundStyle(.text).tint(.goText).lineLimit(3...7)
                 .focused($writing)
                 .accessibilityIdentifier("words")
-            LaneView(label: now.go, look: .send, push: push, ready: ready, sent: now.sending, nudges: nudges)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .contentShape(.rect)
-                .onTapGesture { nudges += 1; Haptics.nudge() }
-                .pointed(model.teaching && push == 0 && !now.sending)
-                .gesture(CardPan(sideways: true, handle: pan))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(now.go).accessibilityAddTraits(.isButton)
-                .accessibilityAction { Task { await model.submit() } }
-                .accessibilityIdentifier("send")
+            EnclosureRow(files: now.files)
+            HStack(spacing: 10) {
+                if model.deck?.canAttach == true, !model.teaching { ClipButton(files: now.files) }
+                LaneView(label: now.go, look: .send, push: push, ready: ready, sent: now.sending, nudges: nudges)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                    .contentShape(.rect)
+                    .onTapGesture { nudges += 1; Haptics.nudge() }
+                    .pointed(model.teaching && push == 0 && !now.sending)
+                    .gesture(CardPan(sideways: true, handle: pan))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(now.go).accessibilityAddTraits(.isButton)
+                    .accessibilityAction { Task { await model.submit() } }
+                    .accessibilityIdentifier("send")
+            }
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, model.teaching ? 44 : 12)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .frame(maxHeight: .infinity, alignment: .top)
+        .takes(model.deck?.canAttach == true && !model.teaching, corner: 34) { now.files.add($0); return true }
         .presentationDetents([.height(height)])
         .presentationBackground(.raised)
         .presentationCornerRadius(34)

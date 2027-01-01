@@ -8,7 +8,7 @@ import SwiftUI
 
     init() {
         // What was opened the last time.
-        try? FileManager.default.removeItem(at: Server.files)
+        for old in [Server.files, Local.folder] { try? FileManager.default.removeItem(at: old) }
         #if DEBUG
         // For the tests: as if it had just been installed.
         if CommandLine.arguments.contains("-fresh") { UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!) }
@@ -91,6 +91,10 @@ struct HomeView: View {
 
     var body: some View {
         DeckView(model: model) { settings = true }
+            #if DEBUG
+            // For the tests: -drag YES puts something on screen that a finger can take and let go over a card.
+            .overlay(alignment: .leading) { if UserDefaults.standard.bool(forKey: "drag") { Image(systemName: "photo").frame(width: 60, height: 60).background(.caution).onDrag(SampleDeck.screenshot).accessibilityIdentifier("drag-me") } }
+            #endif
             .sheet(isPresented: $settings) { SettingsView(model: model) }
             .onChange(of: settings) { model.away = settings }
             .onChange(of: model.deck) { if let deck = model.deck, model.service is Server { Alerts.saw(deck) } }

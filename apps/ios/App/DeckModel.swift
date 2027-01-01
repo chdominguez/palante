@@ -17,6 +17,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         /// What its lane says.
         var go = String(localized: "Send")
         var text = ""
+        let files: Enclosures
         var sending = false
     }
 
@@ -36,6 +37,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     var composer: Composer?
     /// The box of a new agent.
     var creating: NewAgent? { didSet { if creating == nil { oldValue?.closed() } } }
+    /// The files of the task that is not sent yet. They go on arriving with the box closed.
+    @ObservationIgnored var waiting: Enclosures?
     private(set) var repos: Repos?
     private(set) var programs: Programs?
     /// Another screen is over the deck.
@@ -149,7 +152,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         } catch let error as Trouble {
             trouble = error
             // Out: what was on screen is not for this phone any more.
-            if error == .signIn { deck = nil; shown = nil; details = nil; composer = nil; creating = nil; looking = false; repos = nil; read = [:]; halves = [:] }
+            if error == .signIn { deck = nil; shown = nil; details = nil; composer = nil; creating = nil; waiting = nil; looking = false; repos = nil; read = [:]; halves = [:] }
         } catch {}
     }
 
@@ -304,12 +307,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
 
     /// Own words for a question, the one on screen or the one they were said for. Where only one answer goes, they take the place of the option.
-    func write(_ text: String, at: Int? = nil) {
+    func write(_ text: String, at: Int? = nil, files: [Sent]? = nil) {
         guard let card = shown, var half = half(card) else { return }
         let at = at ?? half.at
         // Said for a question that has its answer already.
         guard half.asks.indices.contains(at), !half.asks[at].fixed, at == half.at || half.asks[at].several else { return }
         half.choices[at].text = text
+        if files != nil || text.isEmpty { half.choices[at].files = files?.isEmpty == false ? files : nil }
         if !half.asks[at].several, !text.isEmpty { half.choices[at].options = [] }
         keep(half, card)
     }
@@ -327,10 +331,10 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         did?(.later)
     }
 
-    func ask(_ text: String, option: Int? = nil) async {
+    func ask(_ text: String, option: Int? = nil, files: [Sent] = []) async {
         guard let card = shown, card.canAsk, !busy else { return }
         guard allowed(.ask) else { return rest() }
-        guard await perform(card.id, .ask(text, option: option), leaving: .left) else { return }
+        guard await perform(card.id, .ask(text, option: option, files: files), leaving: .left) else { return }
         draft = nil
         did?(.ask)
     }
@@ -408,24 +412,44 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         guard mode == .ask || !teaching else { missed?(); return }
         guard allowed(mode == .ask ? .ask : .answer) else { return }
         let half = half(card)
-        composer = Composer(mode: mode, card: card, option: option, about: option.flatMap(self.option)?.label ?? half?.ask.question ?? card.question, text: mode == .answer ? words : prompt)
+        composer = Composer(mode: mode, card: card, option: option, about: option.flatMap(self.option)?.label ?? half?.ask.question ?? card.question, text: mode == .answer ? words : prompt, files: Enclosures(half?.choice.files ?? [], upload: upload))
         if let half { composer?.go = half.ask.several ? String(localized: "Save") : goOn(half) }
     }
     /// What the tutorial writes for you.
     @ObservationIgnored var prompt = ""
 
     func submit() async {
-        guard var now = composer, !now.sending else { return }
-        let text = now.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let now = composer, !now.sending else { return }
+        composer?.sending = true
+        let files = await now.files.ready()
+        // Closed meanwhile.
+        guard composer?.id == now.id else { return }
+        composer?.sending = false
+        guard let files else { return Haptics.failed() }
+        let words = now.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // With no words the files are the answer.
+        let text = words.isEmpty ? files.map(\.name).joined(separator: ", ") : words
         if let half = half(now.card) {
-            write(text)
+            write(text, files: files)
             composer = nil
             return text.isEmpty || half.ask.several ? () : await push(.other)
         }
         guard !text.isEmpty else { return Haptics.failed() }
-        now.sending = true
-        composer = now
-        if now.mode == .ask { await ask(text, option: now.option) } else { await answer(now.card, .reply(text), text, .answer) }
+        composer?.sending = true
+        if now.mode == .ask { await ask(text, option: now.option, files: files) } else { await answer(now.card, .reply(text, files: files), text, .answer) }
+    }
+    /// One that the server would refuse does not leave the phone.
+    func upload(_ file: URL) async throws -> Sent {
+        if let most = deck?.attachMB, let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, Double(size) > most * 1_048_576 { throw Trouble.tooLarge }
+        return try await service.upload(file)
+    }
+    /// Files let go over the deck: with the card on screen, or for a new agent when it takes no words of your own.
+    func take(_ files: [NSItemProvider]) -> Bool {
+        guard deck?.canAttach == true, !teaching, !busy, !covered else { return false }
+        if let card = shown, half(card).map({ !$0.ask.fixed }) ?? (!card.picker && card.finished == nil) { compose(.answer) } else { create() }
+        guard let box = composer?.files ?? creating?.files else { return false }
+        box.add(files)
+        return true
     }
     func closeComposer() {
         composer = nil
@@ -645,6 +669,7 @@ enum Say {
         case .offline: String(localized: "Offline")
         case .unreachable: String(localized: "Server not answering")
         case .forbidden, .signIn: String(localized: "Not allowed")
+        case .tooLarge: String(localized: "Too large")
         default: String(localized: "Not sent")
         }
     }

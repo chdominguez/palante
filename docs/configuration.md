@@ -24,6 +24,7 @@
 | `lookSeconds`, `quietSeconds` | How often your agents are looked at, and how long one has to be quiet before its last message is read. 4 and 8 by default. |
 | `timeZone` | Where your day starts, like `Europe/Paris`, when the computer is in another one. |
 | `limits` | What a card takes of the files that an agent names: `{ "fileMB": 500, "textMB": 2, "pageMB": 20, "files": 24, "screens": 10 }`, and how much of a pull request and of today's answers is listed: `{ "changedFiles": 60, "changedLines": 400, "done": 12 }`. Write only the ones you change. |
+| `limits.attachMB`, `limits.attachDays` | How large a file that you give to an agent may be, and how long it stays on the server. 100 and 30 by default, and with 0 MB there is no clip. |
 | `work` | What runs on your machines, for the [Now](guide.md#now) list. |
 | `push` | Your key for [notices that arrive at once](#notices) in the app. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |

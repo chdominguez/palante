@@ -18,6 +18,7 @@ const en = {
   },
   creating: 'Creating', running: 'is running', notStarted: x => `Didn't start: ${x}`, maybe: 'It may be running already', retry: 'Retry', late: 'Already started',
   now: 'Now', nobody: 'Nobody working', queued: 'in the queue', atWork: 'Working now', working: x => `${x} working`, left: x => `${x} left`, over: x => `${x} over`,
+  attach: 'Attach', tooLarge: 'Too large', takeOff: x => `Remove ${x}`,
   away: x => `${x} not answering`, noQueue: 'Queue not answering',
   minutes: n => `${n} min`, hours: (h, m) => (m ? `${h} h ${m} min` : `${h} h`), days: n => `${n} d`,
 }
@@ -41,6 +42,7 @@ const es = {
   },
   creating: 'Creando', running: 'en marcha', notStarted: x => `No ha arrancado: ${x}`, maybe: 'Puede que ya esté en marcha', retry: 'Reintentar', late: 'Ya ha arrancado',
   now: 'Ahora', nobody: 'Nadie trabaja', queued: 'en cola', atWork: 'Trabajando ahora', working: x => `${x} trabajando`, left: x => `faltan ${x}`, over: x => `${x} de más`,
+  attach: 'Adjuntar', tooLarge: 'Demasiado grande', takeOff: x => `Quitar ${x}`,
   away: x => `${x} no contesta`, noQueue: 'La cola no contesta',
   minutes: en.minutes, hours: en.hours, days: en.days,
 }

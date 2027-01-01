@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// A deck with made-up cards that lives in the phone and sends nothing. The tutorial and the tests run on it.
 final class SampleDeck: DeckService {
@@ -18,6 +18,7 @@ final class SampleDeck: DeckService {
     var year = Recap.sample
     /// Fails like a server that went away.
     var broken: Trouble?
+    var attachMB = 100.0
 
     static let colour = Card(
         id: "colour", title: String(localized: "palette", table: "Sample"), repo: "sample", branch: "button-colour",
@@ -57,7 +58,7 @@ final class SampleDeck: DeckService {
         let open = all.filter { card in asked[card.id] == nil && !held.contains { $0.card.id == card.id } }
         return Deck(
             cards: open.filter { !put.contains($0.id) }, later: open.filter { put.contains($0.id) }, asked: asked.count,
-            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true, working: work.rows.count, recaps: [year.period])
+            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true, attachMB: attachMB, working: work.rows.count, recaps: [year.period])
     }
 
     /// It names no deck, so nobody waits for the next one.
@@ -103,7 +104,7 @@ final class SampleDeck: DeckService {
         guard let i = all.firstIndex(where: { $0.id == id }) else { throw Trouble.closed }
         switch action {
         case .answer(let option): held.append((all[i], all[i].options[option].label)); log.append("\(id) = \(all[i].options[option].label)")
-        case .reply(let text): held.append((all[i], text)); log.append("\(id) = \(text)")
+        case .reply(let text, let files): held.append((all[i], text)); log.append("\(id) = \(text)" + Self.list(files))
         case .steps(let choices):
             var half = Half(all[i].steps ?? [])
             half.choices = choices
@@ -115,9 +116,9 @@ final class SampleDeck: DeckService {
             log.append("\(id) undone")
         case .later: put.insert(id); log.append("\(id) later")
         case .back: put.remove(id); log.append("\(id) back")
-        case .ask(let text, _):
+        case .ask(let text, _, let files):
             asked[id] = Exchange(q: text)
-            log.append("\(id) ? \(text)")
+            log.append("\(id) ? \(text)" + Self.list(files))
             Task {
                 try? await Task.sleep(for: patience)
                 asked[id] = nil
@@ -175,12 +176,17 @@ final class SampleDeck: DeckService {
         else if clone.percent == 100 { (clone.state, clone.repo) = (.done, clone.name) }
         return clone
     }
-    func launch(_ repo: String, task: String, brain: Brain?) async throws -> Launch {
+    private static func list(_ files: [Sent]) -> String { files.isEmpty ? "" : " + " + files.map(\.name).joined(separator: ", ") }
+    func upload(_ file: URL) async throws -> Sent {
+        if let broken { throw broken }
+        return Sent(id: UUID().uuidString, name: file.lastPathComponent)
+    }
+    func launch(_ repo: String, task: String, brain: Brain?, files: [Sent]) async throws -> Launch {
         if let broken { throw broken }
         used = [repo] + used.filter { $0 != repo }
         if let brain { chosen = [brain] + chosen.filter { $0.program != brain.program || $0.model != brain.model } }
         let name = repo.split { ":/".contains($0) }.last.map(String.init) ?? repo
-        launches.append(Launch(id: UUID().uuidString, where: name, repo: repo, task: task, program: brain?.program, model: brain?.model, effort: brain?.effort))
+        launches.append(Launch(id: UUID().uuidString, where: name, repo: repo, task: task, program: brain?.program, model: brain?.model, effort: brain?.effort, files: files))
         return start(launches.count - 1)
     }
     func undoLaunch(_ id: String) async throws -> Launch {
@@ -229,6 +235,16 @@ extension SampleDeck {
             """
         }
         return "<!doctype html><body style=\"margin:0;background:#eee;color:#222;font:16px/1.5 sans-serif\"><table align=center width=600 cellspacing=0 style=\"width:600px;background:#fff\"><tr><td style=\"padding:24px\"><h1>The spring letter</h1><p>Three things to make this month.</p></td></tr>\(parts.joined())</table></body>"
+    }
+
+    /// As the system hands over the one that was just taken.
+    static func screenshot() -> NSItemProvider {
+        let place = URL.temporaryDirectory.appending(path: "Screenshot.png")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 120)).image { UIColor.systemTeal.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 60, height: 120)) }
+        try? image.pngData()?.write(to: place)
+        let provider = NSItemProvider(contentsOf: place) ?? NSItemProvider()
+        provider.suggestedName = "Screenshot"
+        return provider
     }
     static let texts = [
         "page": """

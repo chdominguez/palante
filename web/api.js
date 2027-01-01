@@ -35,7 +35,13 @@ export const cloneRepo = url => call('clones', { url })
 export const getClone = id => call(`clones/${id}`)
 /** Also puts away one that failed. */
 export const cancelClone = id => call(`clones/${id}/cancel`, {})
-export const launch = (repo, task, choice) => call('launches', { repo, task, ...choice })
+export const launch = (repo, task, choice, files) => call('launches', { repo, task, files, ...choice })
+/** Sends a file, to name it later with the words it goes with. */
+export async function upload(file) {
+  const response = await fetch(`/api/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream' } })
+  if (!response.ok) throw new ApiError(response.status, 'file')
+  return response.json()
+}
 export const undoLaunch = id => call(`launches/${id}/undo`, {})
 export const retryLaunch = id => call(`launches/${id}/retry`, {})
 export const act = (id, action, body = {}) => call(`cards/${id}/${action}`, body)

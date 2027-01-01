@@ -1,4 +1,5 @@
 import { act, ApiError, cancelClone, cloneRepo, findProject, getClone, getDeck, getDetail, getDevices, getNow, getPrograms, getRepos, getSaid, launch, offerDevice, removeDevice, retryLaunch, signOut, transcribe, undoLaunch } from './api.js'
+import { attachments, wordsOf } from './attach.js'
 import { h, icon, prose, qr } from './dom.js'
 import { listen } from './ear.js'
 import { swipes } from './gestures.js'
@@ -207,6 +208,7 @@ function pushStep(card, el) {
   } else if (!step.several) {
     reply.options = [Number(el.dataset.option)]
     reply.text = ''
+    reply.files = undefined
   }
   if (at < replies.length - 1) return turnTo(card, 1)
   localStorage.steps = JSON.stringify(drafts)
@@ -216,11 +218,12 @@ function pushStep(card, el) {
 }
 
 /** Own words for the question on screen, or for the one they were said for. Where only one answer goes, they take the place of the option. */
-function write(card, text, at = progress(card).at) {
+function write(card, text, at = progress(card).at, files) {
   const now = progress(card), reply = now.replies[at], step = card.steps[at]
   // Said for a question that has its answer already.
   if (step.fixed || (at !== now.at && !step.several)) return
   reply.text = text
+  reply.files = files ?? (text ? reply.files : undefined)
   if (!step.several && text) reply.options = []
   keep(card)
 }
@@ -329,7 +332,7 @@ async function later() {
   if (await perform(() => act(card.id, 'later'), 'translateY(-100%)')) taken.push({ id: card.id, action: 'back', until: Infinity })
 }
 
-const ask = (text, option) => perform(() => act(current, 'ask', { text, option }), 'translateX(-100%)')
+const ask = (text, option, files) => perform(() => act(current, 'ask', { text, option, files }), 'translateX(-100%)')
 
 /** Takes back one step, or the newest one that still can be. Repeat to go further back. */
 async function back(step) {
@@ -370,11 +373,20 @@ function compose(mode, option, text = '') {
   const about = option === undefined ? undefined : card.options[option]?.label
   const input = h('textarea', { rows: 3, 'aria-label': mode === 'ask' ? t.ask : t.other, enterkeyhint: 'enter' }, text)
   const send = lane(card.steps ? saysOn(card, true) : t.send)
+  const files = attachments(deck.attachMB, card.steps && replyNow(card).files)
+  let waiting = false
   const close = () => { composer?.remove(); composer = undefined; shown = ''; draw() }
   const submit = async () => {
-    const text = input.value.trim()
+    if (waiting) return
+    waiting = true
+    send.classList.add('sent')
+    const mine = composer, given = await files.ready()
+    waiting = false
+    send.classList.remove('sent')
+    if (!given || composer !== mine) return
+    const text = wordsOf(input.value.trim(), given)
     if (card.steps) {
-      write(card, text)
+      write(card, text, undefined, given)
       close()
       const own = stage.querySelector('.lane[data-other]')
       return text && !card.steps[progress(card).at].several && own ? pushStep(card, own) : undefined
@@ -383,8 +395,8 @@ function compose(mode, option, text = '') {
     input.blur()
     send.classList.add('sent')
     const done = mode === 'ask'
-      ? await ask(text, about === undefined ? undefined : Number(option))
-      : await answer(card, { text }, text)
+      ? await ask(text, about === undefined ? undefined : Number(option), given)
+      : await answer(card, { text, files: given }, text)
     if (done) close()
     else send.classList.remove('sent')
   }
@@ -392,7 +404,8 @@ function compose(mode, option, text = '') {
     h('.box', {},
       h('.head', {}, icon(mode === 'ask' ? 'chat-circle-dots' : 'pencil-simple'), h('span', {}, about ?? (card.steps ? card.steps[progress(card).at].question : card.question)),
         h('button.x', { onclick: close, 'aria-label': t.close }, icon('x'))),
-      input, send))
+      input, files.row, deck.attachMB ? h('.foot', {}, files.button, send) : send))
+  composer.files = files
   composer.addEventListener('keydown', e => {
     if (e.key === 'Escape') close()
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
@@ -425,6 +438,7 @@ let held = false   // the button was held down, which opens the box listening
 }
 let repos          // { repos, hidden, recent, folders, clones }, from the last time they were asked for
 let programs       // { programs, chosen }, the same
+let waitingFiles   // the ones of the task that is not sent yet: they go on arriving with the box closed
 
 /**
  * The task and its repo. What is written stays on this device until an agent has it. `failed` is one that did not
@@ -437,7 +451,7 @@ const choiceOf = ({ program, model, effort }) => ({ program, model, effort })
 
 function create({ task, was, failed, listening } = {}) {
   if (composer) return
-  const kept = task === undefined ? '' : localStorage.task ?? ''
+  const kept = task === undefined ? '' : localStorage.task ?? '', saved = JSON.parse(localStorage.taskFiles ?? '[]'), keptFiles = task === undefined ? [] : saved
   const wasOn = !!mic
   // A place that is not in the lists yet, and the model it had, come back with it.
   let chosen = was?.repo, byHand = !!was, sending = false, extra = was && { id: was.repo, name: was.where }
@@ -455,12 +469,21 @@ function create({ task, was, failed, listening } = {}) {
   const ear = h('button.ear', { type: 'button', 'aria-label': t.dictate, onclick: () => { input.blur(); if (!mic) return hark(); finish(); hush() } }, icon('microphone'))
   const go = h('button.go', { type: 'button', onclick: () => submit() })
   const box = h('.box')
+  const files = task === undefined ? waitingFiles ?? attachments(deck.attachMB, saved) : attachments(deck.attachMB, was?.files)
+  waitingFiles = task === undefined ? files : undefined
+  files.changed = () => {
+    if (composer?.files === files) { if (!failed) store(); return drawFoot() }
+    // The box was closed before this one was there. The words may be others by now.
+    if (waitingFiles === files) storeFiles(files.sent)
+  }
 
   const store = () => {
     const words = [kept, input.value.trim()].filter(Boolean).join('\n\n')
     words ? localStorage.task = words : localStorage.removeItem('task')
+    storeFiles([...keptFiles, ...files.sent])
   }
-  const again = () => failed?.canRetry && input.value.trim() === failed.task && chosen === failed.repo && JSON.stringify(want ?? {}) === JSON.stringify(choiceOf(failed))
+  const storeFiles = all => { all.length ? localStorage.taskFiles = JSON.stringify(all) : localStorage.removeItem('taskFiles') }
+  const again = () => failed?.canRetry && input.value.trim() === failed.task && chosen === failed.repo && JSON.stringify(want ?? {}) === JSON.stringify(choiceOf(failed)) && JSON.stringify(files.sent) === JSON.stringify(failed.files ?? [])
   const known = () => [...repos?.repos ?? [], ...repos?.hidden ?? [], ...repos?.folders ?? [], ...extra ? [extra] : []].find(r => r.id === chosen)
   const name = () => known()?.name
   const program = () => programs?.programs.find(p => p.id === want?.program)
@@ -513,9 +536,14 @@ function create({ task, was, failed, listening } = {}) {
         sending = go.disabled = false
         return !composer ? undefined : task ? pick() : input.focus()
       }
-      const made = again() ? await retryLaunch(failed.id) : await launch(chosen, task, want)
+      const mine = composer, given = await files.ready()
+      if (composer !== mine) return
+      if (!given) return sending = go.disabled = false
+      const made = again() ? await retryLaunch(failed.id) : await launch(chosen, task, want, given)
       if (failed && made.id !== failed.id) undoLaunch(failed.id).catch(() => {})
       kept ? localStorage.task = kept : localStorage.removeItem('task')
+      storeFiles(keptFiles)
+      waitingFiles = undefined
       leave()
       const step = { launch: made.id, until: Date.now() + deck.undoSeconds * 1000 }
       taken.push(step)
@@ -530,7 +558,7 @@ function create({ task, was, failed, listening } = {}) {
     box.replaceChildren(
       h('.head', {}, icon('plus'), h('span', {}, t.newAgent), h('button.x', { onclick: close, 'aria-label': t.close }, icon('x'))),
       ...(failed ? [h('.error', { role: 'alert' }, icon('warning'), h('span', {}, failed.unsure ? t.maybe : t.notStarted(failed.error)))] : []),
-      notice, input, live, h('.foot.how', {}, brain, force), h('.foot', {}, place, halt, deck.voice ? ear : '', go))
+      notice, input, live, files.row, h('.foot.how', {}, brain, force, deck.attachMB ? files.button : ''), h('.foot', {}, place, halt, deck.voice ? ear : '', go))
     drawFoot()
   }
   function pick() {
@@ -705,6 +733,7 @@ function create({ task, was, failed, listening } = {}) {
   })
   input.addEventListener('input', () => { if (!failed) store(); drawFoot() })
   composer.task = true
+  composer.files = files
   composer.drawEar = drawEar
   composer.hear = ({ text, repo: named }) => {
     composer.tail = ''
@@ -982,6 +1011,26 @@ document.addEventListener('keydown', e => {
   if (composer || document.querySelector('dialog') || e.target.closest?.('textarea')) return
   if (e.key === 'ArrowUp') later()
   if (e.key === 'ArrowDown') back()
+})
+
+// Files let go or pasted anywhere on the page: with what is being written, with the card on screen, or for a new agent
+function give(files) {
+  if (!files.length || busy || document.querySelector('dialog')) return
+  if (!composer && stage.querySelector('.lane[data-other]')) compose('answer', undefined, draftNow())
+  else if (!composer && deck.canCreate) create()
+  composer?.files.add(files)
+}
+const over = on => document.body.classList.toggle('over', on)
+const carries = e => deck?.attachMB && e.dataTransfer?.types.includes('Files')
+document.addEventListener('dragover', e => { if (carries(e)) { e.preventDefault(); over(true) } })
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) over(false) })
+document.addEventListener('drop', e => { over(false); if (carries(e)) { e.preventDefault(); give([...e.dataTransfer.files]) } })
+document.addEventListener('paste', e => {
+  const from = e.clipboardData
+  // Office programs add a picture of the text that is copied.
+  if (!deck?.attachMB || !from?.files.length || (e.target.closest?.('textarea, input') && from.types.includes('text/html') && from.getData('text/plain'))) return
+  e.preventDefault()
+  give([...from.files])
 })
 
 // The keyboard covers the bottom of the page on iOS instead of shrinking it.

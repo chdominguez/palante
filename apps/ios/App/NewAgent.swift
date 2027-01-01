@@ -19,8 +19,10 @@ import SwiftUI
     private(set) var trouble: String?
     var picking = false
     var thinking = false
-    /// Words that were waiting already when this one came back.
+    let files: Enclosures
+    /// Words that were waiting already when this one came back, and their files.
     @ObservationIgnored private let kept: String
+    @ObservationIgnored private let keptFiles: [Sent]
     @ObservationIgnored private let wasListening: Bool
     @ObservationIgnored private var byHand: Bool
     @ObservationIgnored private var done = false
@@ -29,11 +31,18 @@ import SwiftUI
         get { UserDefaults.standard.string(forKey: "task") ?? "" }
         set { UserDefaults.standard.set(newValue.isEmpty ? nil : newValue, forKey: "task") }
     }
+    private static var draftFiles: [Sent] {
+        get { UserDefaults.standard.data(forKey: "task-files").flatMap { try? JSONDecoder().decode([Sent].self, from: $0) } ?? [] }
+        set { UserDefaults.standard.set(newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue), forKey: "task-files") }
+    }
 
     init(_ model: DeckModel, back launch: Launch? = nil) {
         self.model = model
         failed = launch?.state == .failed ? launch : nil
         kept = launch == nil ? "" : Self.draft
+        keptFiles = launch == nil ? [] : Self.draftFiles
+        files = (launch == nil ? model.waiting : nil) ?? Enclosures(launch.map { $0.files ?? [] } ?? Self.draftFiles, upload: model.upload)
+        model.waiting = launch == nil ? files : nil
         text = launch?.task ?? Self.draft
         repo = launch?.repo ?? model.repos?.recent.first
         extra = launch.map { Repo(id: $0.repo, name: $0.where) }
@@ -41,6 +50,11 @@ import SwiftUI
         byHand = launch != nil
         wasListening = model.voice.listening
         if failed == nil { keep() }
+        files.changed = { [weak self, weak model, weak files] in
+            if let self, !self.done { return self.failed == nil ? self.keep() : () }
+            // The box was closed before this one was there. The words may be others by now.
+            if let files, model?.waiting === files { Self.draftFiles = files.sent }
+        }
     }
 
     private var known: Repo? { ((model.repos?.all ?? []) + (model.repos?.folders ?? []) + (extra.map { [$0] } ?? [])).first { $0.id == repo } }
@@ -48,13 +62,13 @@ import SwiftUI
     var program: Program? { model.programs?.programs.first { $0.id == brain?.program } }
     var thinker: Model? { program?.models.first { $0.id == brain?.model } }
     /// The same task to the same place, which goes on where it was cut.
-    var again: Bool { failed.map { $0.canRetry && repo == $0.repo && brain == $0.brain && words == $0.task } ?? false }
+    var again: Bool { failed.map { $0.canRetry && repo == $0.repo && brain == $0.brain && words == $0.task && files.sent == $0.files ?? [] } ?? false }
     var reason: String? {
         trouble ?? failed.map { $0.unsure ? String(localized: "It may be running already") : String(localized: "Didn't start: \($0.error)") }
     }
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private func keep() { Self.draft = [kept, words].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+    private func keep() { Self.draft = [kept, words].filter { !$0.isEmpty }.joined(separator: "\n\n"); Self.draftFiles = keptFiles + files.sent }
 
     func write(_ text: String) {
         guard text != self.text else { return }
@@ -162,10 +176,15 @@ import SwiftUI
         guard !done else { return }
         guard !words.isEmpty else { return Haptics.failed() }
         guard let repo else { return picking = true }
+        let files = await self.files.ready()
+        guard !done else { return }
+        guard let files else { return Haptics.failed() }
         do {
-            let made = again ? try await model.service.retryLaunch(failed!.id) : try await model.service.launch(repo, task: words, brain: brain)
+            let made = again ? try await model.service.retryLaunch(failed!.id) : try await model.service.launch(repo, task: words, brain: brain, files: files)
             if let failed, failed.id != made.id { _ = try? await model.service.undoLaunch(failed.id) }
             Self.draft = kept
+            Self.draftFiles = keptFiles
+            model.waiting = nil
             done = true
             Haptics.done()
             model.created(made)
@@ -205,6 +224,7 @@ struct NewAgentView: View {
             VStack(spacing: 10) { if !size.isAccessibilitySize { how }; foot }.fixedSize(horizontal: false, vertical: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[2] = $0 }
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
+        .takes(model.deck?.canAttach == true, corner: 34) { box.files.add($0); return true }
         .presentationDetents([.height(heights.reduce(56, +))])
         .presentationBackground(.raised)
         .presentationCornerRadius(34)
@@ -243,6 +263,7 @@ struct NewAgentView: View {
                 let live = model.voice.said(in: box)
                 if !live.isEmpty { Text(live).font(.title2).strong().foregroundStyle(.muted).lineLimit(3).truncationMode(.head).accessibilityHidden(true) }
             }
+            EnclosureRow(files: box.files)
             // The keyboard and the largest text leave no room for it under the words.
             if size.isAccessibilitySize { how }
         }
@@ -250,23 +271,27 @@ struct NewAgentView: View {
     }
 
     @ViewBuilder private var how: some View {
-        if let program = box.program {
+        let attaches = model.deck?.canAttach == true
+        if box.program != nil || attaches {
             HStack(spacing: 10) {
-                Button { box.thinking = true } label: { pill("sparkles", box.thinker?.name ?? program.name) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Model").accessibilityValue([program.name, box.thinker?.name].compactMap(\.self).joined(separator: ", ")).accessibilityIdentifier("choose-model")
-                if let efforts = box.thinker?.efforts, !efforts.isEmpty {
-                    let effort = box.brain?.effort
-                    Menu {
-                        Picker("Effort", selection: Binding { effort } set: { box.push($0) }) {
-                            Text("Default").tag(String?.none)
-                            ForEach(efforts, id: \.self) { Text(Say.effort($0)).tag(Optional($0)) }
-                        }
-                    } label: { pill("gauge.with.dots.needle.50percent", effort.map(Say.effort) ?? String(localized: "Effort")).fixedSize(horizontal: !size.isAccessibilitySize, vertical: false) }
+                if let program = box.program {
+                    Button { box.thinking = true } label: { pill("sparkles", box.thinker?.name ?? program.name) }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Effort").accessibilityValue(effort.map(Say.effort) ?? String(localized: "Default")).accessibilityIdentifier("choose-effort")
+                        .accessibilityLabel("Model").accessibilityValue([program.name, box.thinker?.name].compactMap(\.self).joined(separator: ", ")).accessibilityIdentifier("choose-model")
+                    if let efforts = box.thinker?.efforts, !efforts.isEmpty {
+                        let effort = box.brain?.effort
+                        Menu {
+                            Picker("Effort", selection: Binding { effort } set: { box.push($0) }) {
+                                Text("Default").tag(String?.none)
+                                ForEach(efforts, id: \.self) { Text(Say.effort($0)).tag(Optional($0)) }
+                            }
+                        } label: { pill("gauge.with.dots.needle.50percent", effort.map(Say.effort) ?? String(localized: "Effort")).fixedSize(horizontal: !size.isAccessibilitySize, vertical: false) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Effort").accessibilityValue(effort.map(Say.effort) ?? String(localized: "Default")).accessibilityIdentifier("choose-effort")
+                    }
                 }
                 Spacer(minLength: 0)
+                if attaches { ClipButton(files: box.files, side: 44) }
             }
         }
     }

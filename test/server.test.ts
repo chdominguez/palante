@@ -2,22 +2,23 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { promisify } from 'node:util'
+import { Givens } from '../src/given.ts'
 import { NAME } from '../src/name.ts'
 import { createApp } from '../src/server.ts'
 import { setup } from './helpers.ts'
 
 const origin = 'https://deck.example.com:8490'
 const { store, host, engine } = setup()
-const config = { origin, logins: ['Me@example.com'], undoSeconds: 0.05, language: 'en', port: 0, owner: '', laterMinutes: 1, stateDir: '' } as const
+const config = { origin, logins: ['Me@example.com'], undoSeconds: 0.05, language: 'en', port: 0, owner: '', laterMinutes: 1, stateDir: mkdtempSync(join(tmpdir(), 'palante-state-')) } as const
 let heard = ''
 const app = createApp({ config: { ...config, logins: [...config.logins] }, store, engine, token: 'abc123', web: join(import.meta.dirname, '../web'), transcribe: async () => heard })
 await new Promise<void>(resolve => app.listen(0, '127.0.0.1', resolve))
-after(() => { engine.stop(); app.close() })
+after(() => { engine.stop(); app.close(); rmSync(config.stateDir, { recursive: true }) })
 
 const owner = { host: 'deck.example.com:8490', 'tailscale-user-login': 'me@example.com', origin, 'content-type': 'application/json' }
 function call(method: string, path: string, headers: Record<string, string>, body?: unknown): Promise<{ status: number; json: any }> {
@@ -200,4 +201,82 @@ test('palante close, and palante ask that stops waiting', async () => {
   while (!(card = engine.view().cards.find(c => c.question === 'Still there?'))) await new Promise(resolve => setTimeout(resolve, 50))
   await run('close', card.id)
   await assert.rejects(waiting, { code: 1, stderr: 'Closed without an answer\n' })
+})
+
+test('a file goes up once and its path goes to the agent with the words, never to the browser', async () => {
+  const send = (name: string, text: string, headers: Record<string, string> = {}) => new Promise<{ status: number; json: any }>((resolve, reject) => {
+    request({ port: (app.address() as AddressInfo).port, method: 'POST', path: `/api/files?name=${encodeURIComponent(name)}`, headers: { ...owner, 'content-type': 'application/octet-stream', ...headers } }, async res => {
+      let all = ''
+      for await (const chunk of res) all += chunk
+      resolve({ status: res.statusCode!, json: JSON.parse(all) })
+    }).on('error', reject).end(text)
+  })
+  assert.equal((await send('a.png', 'x', { authorization: 'Bearer abc123' })).status, 403, 'not for programs')
+  assert.equal((await send('a.png', 'x', { origin: 'https://evil.example' })).status, 403)
+  assert.equal((await send('a.png', '')).status, 400)
+  const { json: file } = await send('../../.ssh/Screen\nshot 1.png', 'pixels')
+  assert.deepEqual(file, { id: file.id, name: 'ssh-Screen-shot-1.png' })
+  const path = join(config.stateDir, 'given', file.id, file.name)
+  assert.equal(readFileSync(path, 'utf8'), 'pixels')
+  assert.equal(statSync(path).mode & 0o077, 0, 'nobody else reads it')
+
+  const ask = async (id: string) => {
+    host.say(id, 'Q: Which one? | This | That')
+    await engine.tick()
+    return engine.view().cards.find(c => c.session === id)!.id
+  }
+  const words = `Like this\n\nAttached files:\n- ${path}`
+  const card = await ask('given')
+  for (const files of [[{ id: '../inbox-token' }], [{ id: '0'.repeat(36) }], [null], 'x']) assert.equal((await call('POST', `/api/cards/${card}/answer`, owner, { text: 'x', files })).status, 400)
+  const { json: held } = await call('POST', `/api/cards/${card}/answer`, owner, { text: 'Like this', files: [file] })
+  assert.ok(!JSON.stringify(held).includes(config.stateDir))
+  await new Promise(resolve => setTimeout(resolve, 90))
+  assert.equal(host.sent.at(-1)!.text, `Answer to "Which one?": ${words}`)
+  assert.equal((await call('POST', `/api/cards/${await ask('asked')}/ask`, owner, { text: 'Like this', files: [file] })).status, 200)
+  assert.ok(host.sent.at(-1)!.text.includes(words))
+
+  // A question that a script asked gets it too.
+  const { id } = engine.post({ question: 'Logo?' })
+  await call('POST', `/api/cards/${id}/answer`, owner, { text: 'Like this', files: [file] })
+  await new Promise(resolve => setTimeout(resolve, 90))
+  assert.equal((await call('GET', `/api/questions/${id}`, { authorization: 'Bearer abc123' })).json.answer, words)
+
+  const started: unknown[] = []
+  Object.assign(host, { create: async (...args: unknown[]) => { started.push(args); return 'new' } })
+  const { json: launch } = await call('POST', '/api/launches', owner, { repo: 'orca:r1', task: 'Like this', files: [file] })
+  assert.deepEqual(launch.files, [file])
+  await new Promise(resolve => setTimeout(resolve, 90))
+  assert.deepEqual(started, [['r1', words, { name: 'Like this' }]], 'the workspace is named after the task alone')
+
+  assert.equal((await call('GET', '/api/deck', owner)).json.attachMB, 100)
+  assert.equal((await send('film.mov', 'x'.repeat(1 << 20), { 'content-length': String(100 * 2 ** 20 + 1) }).catch(() => ({ status: 0 }))).status, 413)
+
+  // Old ones go by themselves.
+  const age = (days: number) => utimesSync(join(config.stateDir, 'given', file.id), 0, Date.now() / 1000 - days * 86_400)
+  age(3)
+  new Givens(config.stateDir)
+  assert.ok(existsSync(path))
+  new Givens(config.stateDir, { attachDays: 2 })
+  assert.ok(!existsSync(path))
+})
+
+test('the size of a file is up to the config, and what does not arrive whole leaves nothing', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'palante-given-')), left = () => readdirSync(join(stateDir, 'given'), { recursive: true })
+  const small = createApp({ config: { ...config, logins: [...config.logins], stateDir, limits: { attachMB: 1 } }, store, engine, token: 'abc123', web: join(import.meta.dirname, '../web') })
+  await new Promise<void>(resolve => small.listen(0, '127.0.0.1', resolve))
+  const send = (size: number, cut = false) => new Promise<number>(resolve => {
+    const req = request({ port: (small.address() as AddressInfo).port, method: 'POST', path: '/api/files?name=a.bin', headers: { ...owner, 'content-type': 'application/octet-stream' } }, res => { res.resume(); resolve(res.statusCode!) }).on('error', () => resolve(0))
+    // Without its length, as it is only known at the end.
+    req.write(Buffer.alloc(size))
+    cut ? setTimeout(() => req.destroy(), 100) : req.end()
+  })
+  const gone = async () => { for (let i = 0; left().length && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 20)); return !left().length }
+  try {
+    assert.notEqual(await send(2 ** 20 + 1), 200)
+    assert.ok(await gone())
+    assert.equal(await send(2 ** 19, true), 0)
+    assert.ok(await gone())
+    assert.equal(await send(2 ** 20), 200)
+    assert.equal(left().length, 2, 'its folder and the file')
+  } finally { small.close(); rmSync(stateDir, { recursive: true }) }
 })

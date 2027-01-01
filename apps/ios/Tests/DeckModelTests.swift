@@ -180,6 +180,96 @@ import WebKit
     }
 }
 
+@Suite(.serialized) struct EnclosureTests {
+    let service = SampleDeck(undoSeconds: 0.05)
+    let model: DeckModel
+    init() async {
+        model = DeckModel(service)
+        model.calm = true
+        NewAgent.draft = ""
+        await model.refresh()
+    }
+
+    @Test func aScreenshotLetGoOverTheCardGoesWithTheAnswer() async {
+        #expect(model.take([SampleDeck.screenshot()]))
+        #expect(model.composer?.mode == .answer && model.composer?.files.items.count == 1)
+        // Sent before it is there, it waits. With no words it is the answer.
+        await model.submit()
+        #expect(model.composer == nil && service.log == ["colour = Screenshot.png + Screenshot.png"], "\(service.log)")
+    }
+
+    @Test func whatDoesNotArriveIsNotLeftBehind() async {
+        #expect(model.take([SampleDeck.screenshot()]))
+        model.composer?.text = "Like this"
+        service.broken = .offline
+        await model.submit()
+        #expect(model.composer?.files.items.first?.wrong != nil && model.composer?.sending == false && service.log.isEmpty)
+        service.broken = nil
+        await model.submit()
+        #expect(service.log == ["colour = Like this + Screenshot.png"], "\(service.log)")
+    }
+
+    @Test func aCardWithNoWordsOfYourOwnLeavesItForANewAgent() async {
+        let model = DeckModel(SampleDeck([.finished]))
+        await model.refresh()
+        #expect(model.take([SampleDeck.screenshot()]))
+        #expect(model.composer == nil)
+        #expect(await model.creating?.files.ready()?.map(\.name) == ["Screenshot.png"])
+        // It is still there the next time.
+        model.creating = nil
+        model.create()
+        #expect(model.creating?.files.sent.map(\.name) == ["Screenshot.png"])
+        model.creating!.write("Fix this")
+        model.creating!.choose("web")
+        await model.creating!.submit()
+        #expect(model.deck?.launches?.first?.files?.map(\.name) == ["Screenshot.png"] || model.creating == nil)
+        model.create()
+        #expect(model.creating?.files.items.isEmpty == true)
+    }
+
+    @Test func oneThatArrivesWithTheBoxClosedIsThereTheNextTime() async {
+        model.create()
+        model.creating!.write("Fix this")
+        model.creating!.files.add([SampleDeck.screenshot()])
+        model.creating = nil
+        _ = await model.waiting?.ready()
+        let later = DeckModel(service)
+        await later.refresh()
+        later.create()
+        #expect(later.creating?.text == "Fix this" && later.creating?.files.sent.map(\.name) == ["Screenshot.png"])
+        later.creating!.files.remove(later.creating!.files.items[0].id)
+    }
+
+    @Test func oneOverTheLimitOfTheServerStaysHere() async throws {
+        let place = URL.temporaryDirectory.appending(path: "long.mov")
+        try Data(count: 1_048_577).write(to: place)
+        service.attachMB = 1
+        await model.refresh()
+        await #expect(throws: Trouble.tooLarge) { try await model.upload(place) }
+        try Data(count: 1_048_576).write(to: place)
+        #expect(try await model.upload(place).name == "long.mov")
+    }
+
+    @Test func aPhotoOfTheCameraBecomesOneThatAgentsSee() async throws {
+        let place = URL.temporaryDirectory.appending(path: "IMG_1.HEIC")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 64, height: 64)) }
+        try #require(image.heicData()).write(to: place)
+        let files = Enclosures { Sent(id: "1", name: $0.lastPathComponent) }
+        files.add([place])
+        #expect(await files.ready() == [Sent(id: "1", name: "IMG_1.jpg")])
+    }
+
+    @Test func aQuestionOfSeveralKeepsItsFiles() async {
+        let service = SampleDeck([.export]), model = DeckModel(service)
+        model.calm = true
+        await model.refresh()
+        #expect(model.take([SampleDeck.screenshot()]))
+        await model.submit()
+        #expect(model.half(.export)?.choices.first?.files?.map(\.name) == ["Screenshot.png"])
+        #expect(model.half(.export)?.at == 1)
+    }
+}
+
 @Suite(.serialized) struct NewAgentTests {
     let service = SampleDeck(undoSeconds: 0.2, patience: .milliseconds(100))
     let model: DeckModel
