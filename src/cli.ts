@@ -9,6 +9,7 @@ import { Devices } from './devices.ts'
 import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
 import { LIMITS } from './files.ts'
+import { commandTeller } from './feed.ts'
 import { commandChooser } from './screens.ts'
 import { NAME } from './name.ts'
 import { Orca } from './orca.ts'
@@ -62,7 +63,7 @@ function serve() {
       ...(config.t3 && { t3: new T3({ ...config.t3, language: config.language }) }),
     },
     config.extractor ? commandExtractor(config.extractor, config.owner, config.modelSeconds) : plainExtractor,
-    { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes, projects: config.projects, choose: config.screens ? commandChooser(config.screens, config.modelSeconds) : undefined },
+    { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes, projects: config.projects, choose: config.screens ? commandChooser(config.screens, config.modelSeconds) : undefined, feed: { ...config.feed, tell: config.feed?.command ? commandTeller(config.feed.command, config.modelSeconds) : undefined } },
   )
   // The first lists of models take a while.
   engine.launches.programs.list().catch(error => console.error('programs:', error.message))

@@ -64,7 +64,7 @@ function check(path: string, root: string): string | null {
 }
 
 const idOf = (path: string) => createHash('sha256').update(path).digest('hex').slice(0, 16)
-const kindOf = (path: string) => TYPES[extname(path).toLowerCase()]?.[0]
+export const kindOf = (path: string) => TYPES[extname(path).toLowerCase()]?.[0]
 
 function locate(at: string, { workspace, own }: Folders, drawn: boolean): Named | null {
   let path = at.replace(/^file:\/\/(?=\/)/, '').replace(/^~(?=\/)/, homedir())
@@ -304,7 +304,7 @@ export interface Thing {
 export interface Attached { files: Named[]; /** What the rules show. */ shots: Shot[]; things: Thing[]; /** What the agent says of each option, in their order. */ subs: string[]; /** Which of the texts had any of it. */ used: Set<number> }
 
 /** What goes with a question, from all the agent said about it, oldest first. */
-export function attach(texts: string[], options: { label: string; star?: boolean; stops?: boolean; /** What explains it so far. */ sub?: string }[], folders: Folders): Attached {
+export function attach(texts: string[], options: { label: string; star?: boolean; stops?: boolean; /** What explains it so far. */ sub?: string }[], folders: Folders, /** More files, by their whole path, that nobody named. */ unnamed: string[] = []): Attached {
   const used = new Set<number>(), parts = texts.map(partsOf)
   // The newest words about it win, and a name of its own wins over one that only contains it.
   const no = options.map(o => o.stops ?? saysNo(o.label))
@@ -327,7 +327,7 @@ export function attach(texts: string[], options: { label: string; star?: boolean
 
   const files: Named[] = [], things: Thing[] = [], loose: Shot[] = [], own: Shot[][] = options.map(() => [])
   const all = new Map<string, Mention & { file: Named }>()
-  for (const mention of mentions(texts)) {
+  for (const mention of [...mentions(texts), ...unnamed.map((at): Mention => ({ at, alt: '', text: -1, line: 0, drawn: false, shown: false }))]) {
     const file = locate(mention.at, folders, mention.drawn)
     if (file && !all.has(file.id)) all.set(file.id, { ...mention, file })
   }
@@ -364,7 +364,7 @@ export function attach(texts: string[], options: { label: string; star?: boolean
     }
     // By its caption, then by the part of the message it is in, then by its own name.
     const best = (fits: number[]) => { const top = Math.max(0, ...fits); return top && fits.filter(f => f === top).length === 1 ? fits.indexOf(top) : -1 }
-    const inside = parts[text]!.filter(p => p.set && p.first <= line && line <= p.last).at(-1)
+    const inside = parts[text]?.filter(p => p.set && p.first <= line && line <= p.last).at(-1)
     const i = [
       () => best(options.map(o => captions(alt, o.label))),
       () => best(options.map(o => (inside ? names(inside.lead, o.label) : 0))),

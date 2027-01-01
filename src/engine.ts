@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { byUrgency, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card, type Decision, type Option } from './cards.ts'
+import { randomUUID } from 'node:crypto'
+import { byUrgency, hash, holdsBack, toDecision, toLabel, toReplies, toSteps, type Card, type Decision, type Option } from './cards.ts'
 import { Closings, isFinished, type Inspect } from './closing.ts'
 import { arrange, attach, RULES, type Attached, type Folders } from './files.ts'
+import { Feed, type FeedOptions } from './feed.ts'
 import type { Chooser } from './screens.ts'
 import type { Extraction, Extractor } from './extract.ts'
 import { Conflict, Launches } from './launch.ts'
@@ -21,6 +22,7 @@ export interface EngineOptions {
   settleMs?: number
   /** Chooses what each card shows. Without it, or when it fails, the rules do. */
   choose?: Chooser
+  feed?: Partial<FeedOptions>
   /** Stands in for git in the tests. */
   inspect?: Inspect
 }
@@ -46,7 +48,6 @@ const SAY = {
   },
 }
 
-const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 const sourceOf = (card: Card) => card.source ?? 'orca'
 const lastIndex = (entries: Entry[], role: string) => entries.findLastIndex(e => e.kind === 'message' && e.role === role && e.text)
 /** A message is told by what it answers too: two that say "Go on?" are not the same question. */
@@ -69,6 +70,7 @@ export class Engine {
   error = ''
   launches: Launches
   closings: Closings
+  feed: Feed
   #store: Store
   #sources: Record<string, Source>
   #extract: Extractor
@@ -87,6 +89,7 @@ export class Engine {
     this.#options = options
     this.launches = new Launches(store, sources, options.undoSeconds, options.projects)
     this.closings = new Closings(store, sources, options)
+    this.feed = new Feed(store, options.feed)
     // Once: what was answered before there was a record.
     if (!store.read('recovered')) store.together(() => {
       for (const act of recover(store.cards(), options.laterMinutes)) store.record(act)
@@ -143,6 +146,8 @@ export class Engine {
   async #visit(source: string) {
     const [agents, places] = await Promise.all([this.#sources[source]!.agents(), this.#sources[source]!.places()])
     this.launches.seen(source, agents, places)
+    // It starts models of its own, and no question waits for them.
+    void this.feed.look(source, this.#sources[source]!, agents.filter(a => !this.#excluded(a) && a.updatedAt > Date.now() - this.#options.maxAgeDays * 86_400_000), places, this.#options.settleMs ?? 8000)
     this.#listed.set(source, agents.filter(a => !this.#excluded(a)).map(a => ({
       id: a.id, title: places.get(a.worktree)?.name || a.title, said: a.said ?? '', working: this.#turn(a),
     })))
@@ -427,6 +432,7 @@ export class Engine {
   #hold(card: Card): Card {
     const held = this.#store.save({ ...card, state: 'held', error: '', releaseAt: Date.now() + this.#options.undoSeconds * 1000 })
     this.#releaseLater(held)
+    this.feed.settled(held)
     return held
   }
 
