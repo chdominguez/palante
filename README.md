@@ -27,12 +27,12 @@ It works with [Orca](https://github.com/stablyai/orca) and [T3 Code](https://git
 <table>
   <tr>
     <td width="33%"><img src="docs/images/options.png" alt="One option on a screen of its own, with its picture and what it means"></td>
-    <td width="33%"><img src="docs/images/now.png" alt="The list of agents at work, with the time each one has been running"></td>
+    <td width="33%"><img src="docs/images/new-agent.png" alt="The box for a new agent, with its task, model, effort and repository"></td>
     <td width="33%"><img src="docs/images/recap.png" alt="The recap of a year of decisions"></td>
   </tr>
   <tr>
     <td align="center">A picture for each option</td>
-    <td align="center">What runs now</td>
+    <td align="center">A new agent, from the sofa</td>
     <td align="center">Your year of decisions</td>
   </tr>
 </table>
