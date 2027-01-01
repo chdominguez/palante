@@ -27,7 +27,10 @@ struct Story<Lanes: View>: View {
                 }
             }
         }
-        .overlay(alignment: .trailing) { rail(at, last).environment(\.colorScheme, top && model.filled != nil ? .dark : scheme) }
+        .overlay(alignment: .trailing) {
+            let over = top && model.filled != nil
+            rail(at, last).shadow(color: .black.opacity(over ? 0.5 : 0), radius: 3).environment(\.colorScheme, over ? .dark : scheme)
+        }
         .accessibilityScrollAction { if $0 == .bottom { model.turn(by: 1) } else if $0 == .top { model.turn(by: -1) } }
         // Words that were said wait in their lane, which has to be in sight.
         .onChange(of: top && !(model.words.isEmpty && model.voice.said(on: model.shown).isEmpty)) { if $1 { model.turn(by: last - at) } }
