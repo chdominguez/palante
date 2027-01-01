@@ -45,6 +45,8 @@ const MB = 1 << 20
 
 /** Names that keep secrets, wherever they are and whoever asks for them. */
 const SECRET = /^id_(rsa|dsa|ecdsa|ed25519)|(^|[._-])(env|secrets?|credentials?|passwords?|passwd|tokens?|api[-_.]?keys?|private[-_.]?keys?|service[-_.]?accounts?|pairing)([._-]|$)|\.(tfstate|tfvars|keystore)\b/i
+/** On a Mac, /tmp and /var are links into /private, and programs give either name. */
+const known = (path: string) => path.replace(/^\/private(?=\/(tmp|var)\/)/, '')
 /** What starts with a dot is not for showing: settings, keys and the insides of git. */
 const hidden = (part: string) => (part.startsWith('.') && part !== '.github') || SECRET.test(part)
 
@@ -55,8 +57,7 @@ function check(path: string, root: string): string | null {
     if (root) {
       const inside = relative(realpathSync(root), real)
       if (!inside || isAbsolute(inside) || inside.split(sep).some(part => part === '..' || hidden(part))) return null
-    // On a Mac, /tmp and /var are links themselves.
-    } else if (real.replace(/^\/private(?=\/(tmp|var)\/)/, '') !== path || real.split(sep).some(hidden)) return null
+    } else if (known(real) !== known(path) || real.split(sep).some(hidden)) return null
     const file = statSync(real), kind = TYPES[extname(real).toLowerCase()]?.[0]
     return kind && file.isFile() && file.size > 0 && file.size <= MB * (kind === 'html' ? LIMITS.pageMB : kind === 'text' || kind === 'markdown' ? LIMITS.textMB : LIMITS.fileMB) ? real : null
   } catch { return null }
