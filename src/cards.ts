@@ -3,7 +3,7 @@ import type { By } from './record.ts'
 import type { Asked, Reply } from './source.ts'
 
 /** `sub` explains it. The label alone is what is answered and recorded. */
-export interface Option { label: string; risky: boolean; sub?: string }
+export interface Option { label: string; risky: boolean; sub?: string; /** It only waits or says no, as the model that read it told. */ stops?: boolean }
 /** One of several questions that are answered together. */
 export interface Step { question: string; options: Option[]; several: boolean; fixed: boolean }
 export interface Exchange { q: string; a?: string }
@@ -144,7 +144,7 @@ export function toDecision(raw: any): Decision | null {
   if (!question) return null
   if (question.startsWith('¿') && !question.includes('?')) question += '?'
   const options = (Array.isArray(raw.options) ? raw.options : [])
-    .map((o: any) => ({ label: toLabel(o?.label), risky: isRisky(toLabel(o?.label), o?.risky === true), ...(clean(o?.sub, 200) && { sub: clean(o.sub, 200) }) }))
+    .map((o: any) => ({ label: toLabel(o?.label), risky: isRisky(toLabel(o?.label), o?.risky === true), ...(o?.stops === true && { stops: true }), ...(clean(o?.sub, 200) && { sub: clean(o.sub, 200) }) }))
     .filter((o: Option) => o.label)
     .slice(0, 4)
   const recommended = Number.isInteger(raw.recommended) && options[raw.recommended] ? raw.recommended : -1

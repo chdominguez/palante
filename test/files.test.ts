@@ -260,3 +260,16 @@ test('any program can choose the screens, and the limits are the ones of the set
     assert.deepEqual([names('See mail/letter.html and mail/notes.txt').length, names('See mail/big.html').length], [1, 0])
   } finally { Object.assign(LIMITS, before) }
 })
+
+test('the letter of an option counts after any word', () => {
+  const look = (caption: string, ...labels: string[]) => attach([`![${caption}](a.png)`], labels.map(label => ({ label })), folders).shots.map(s => s.label)
+  put(join(workspace, 'a.png'))
+  for (const word of ['Option', 'Opção', 'Vorschlag', 'Variante', 'Вариант']) {
+    assert.deepEqual(look('A', `${word} A`, `${word} B`), [`${word} A`], word)
+    assert.deepEqual(look(`${word} B: Compact`, 'Tall', 'Compact'), ['Compact'], word)
+  }
+  assert.deepEqual(look('A', '案A', '案B'), ['案A'])
+  const subs = (text: string, ...labels: string[]) => attach([text], labels.map(label => ({ label })), folders).subs
+  assert.deepEqual(subs('- **Vorschlag A: Kompakt** eine Zeile\n- **Vorschlag B: Hoch** zwei Zeilen', 'Kompakt', 'Hoch'), ['Eine Zeile', 'Zwei Zeilen'])
+  assert.deepEqual(subs('- **Nein:** es bleibt so\n- **Ja:** heute noch', 'Nein', 'Ja'), ['Es bleibt so', 'Heute noch'])
+})
