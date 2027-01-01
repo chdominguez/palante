@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { basename, join } from 'node:path'
-import { Clones, failed, originOf, readAddress, same, type Address, type Clone } from './clone.ts'
+import { Clones, failed, originsOf, readAddress, same, type Address, type Clone } from './clone.ts'
 import { Programs, programOf, type Choice } from './programs.ts'
 import { folderAt, lookAt, makeProject, slug, unlisted } from './projects.ts'
 import { Conflict, Unsure, type Agent, type Place, type Repo, type Source } from './source.ts'
@@ -125,8 +125,8 @@ export class Launches {
   /** Brings a repo from its address to the folder of projects and puts it in the list, unless it is there already. */
   async clone(written: unknown): Promise<Clone> {
     if (!this.#projects) throw new Conflict('There is no folder for projects in the config')
-    const address = readAddress(typeof written === 'string' ? written : '')
-    if (!address) return failed('address')
+    const text = typeof written === 'string' ? written : '', address = readAddress(text)
+    if (!address) return failed(/^\s*(?!https:|ssh:)[a-z][a-z\d+.-]*:\/\//i.test(text) ? 'scheme' : 'address')
     const have = await this.#cloned(address)
     if (have) return { ...failed('taken', address), state: 'done', error: undefined, percent: 100, name: have.name, repo: have.id }
     const path = join(this.#projects, address.name)
@@ -143,8 +143,8 @@ export class Launches {
   }
   async #cloned(address: Address): Promise<Repo | undefined> {
     const all = [...(await this.#list()).filter(r => r.path), ...(await this.folders())!.map(r => ({ ...r, path: r.id.slice(FOLDER.length) }))]
-    const origins = await Promise.all(all.map(r => originOf(r.path!)))
-    return all.find((_, i) => origins[i] && same(origins[i], address))
+    const origins = await Promise.all(all.map(r => originsOf(r.path!)))
+    return all.find((_, i) => origins[i]!.some(origin => same(origin, address)))
   }
   async #at(path: string) {
     for (const repo of await this.#list()) if (repo.path && await folderAt(repo.path) === path) return repo

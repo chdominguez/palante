@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { git, remotesOf } from './git.ts'
 import { lookAt, makeProject } from './projects.ts'
 import { run } from './run.ts'
 import type { Store } from './store.ts'
@@ -19,8 +20,8 @@ const PAGE = /^(tree|blob|src|raw|commit|pull|wiki)$/, TAB = /^(commits|branches
 /** The repo that an address means, as git or a browser writes it, or `owner/name` of GitHub. Only https and ssh. */
 export function readAddress(written: string): Address | undefined {
   let text = written.trim()
-  // Also what is written as %0a: git would read it as a line of its own.
-  if (text.length > 2000 || /[\s\\\p{Cc}]|%[01]/iu.test(text)) return
+  // Also what is written as %0a: git would read it as a line of its own. Cs: half a character.
+  if (text.length > 2000 || /[\s\\\p{Cc}\p{Cs}]|%[01]/iu.test(text)) return
   const short = text.match(/^([^@:/]+)@([^@:/]+):(?!\/\/)(.+)$/)
   if (short) {
     const [, user, host, path] = short as unknown as [string, string, string, string]
@@ -52,7 +53,10 @@ export function readAddress(written: string): Address | undefined {
 }
 /** Its folder is one plain word, so it cannot leave the one it goes in. */
 function named(address: Omit<Address, 'name'>, parts: string[]): Address | undefined {
-  const name = (parts.filter(Boolean).at(-1) ?? '').replace(/\.git$/, '').replace(/%[\da-f]{2}|[^\w.-]+/gi, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 100)
+  let name = (parts.filter(Boolean).at(-1) ?? '').replace(/\.git$/, '')
+  try { name = decodeURIComponent(name) } catch { /* A % of its own. */ }
+  // 80: a folder can have 255 bytes.
+  name = name.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 80)
   return name ? { ...address, name } : undefined
 }
 
@@ -60,7 +64,8 @@ function named(address: Omit<Address, 'name'>, parts: string[]): Address | undef
 const LOOSE = /^(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)$/
 function pieces({ url, host }: Address) {
   const [, scheme, user = '', port = '', colon, rest = ''] = url.match(/^(?:(https|ssh):\/\/)?(?:([^@/]*)@)?[^:/]+(?::(\d+)(?=\/))?(:)?(.*)$/)!
-  const path = rest.replace(/^\/+|\/+$/g, '').replace(/\.git$/, '')
+  // The other forms come out of URL with the letters that are not ASCII already written like this.
+  const path = (colon ? encodeURI(rest) : rest).replace(/^\/+|\/+$/g, '').replace(/\.git$/, '')
   return { ssh: scheme !== 'https', user, port, whole: !colon || rest.startsWith('/'), path: LOOSE.test(host) ? path.toLowerCase() : path }
 }
 /** Whether two addresses are of one repo, by https or ssh. In doubt they are not: an agent would work in another repo. */
@@ -77,12 +82,15 @@ export function same(one: Address, other: Address) {
 const byHttps = ({ url, host }: Address) =>
   (LOOSE.test(host) && !url.startsWith('https:') ? readAddress(url.replace(/^(ssh:\/\/[^/]+\/|[^:]+:\/?)/, `https://${host}/`)) : undefined)
 
-/** The address that a folder was cloned from. */
-export const originOf = (path: string) =>
-  run(['git', '-C', path, 'config', '--get', 'remote.origin.url']).then(out => readAddress(out), () => undefined)
+/** Where a folder was cloned from: `origin`, or any of its remotes when none has that name. Next to an `origin`, another one can be what it is a fork of. */
+export async function originsOf(path: string) {
+  const names = await remotesOf(path).catch(() => [])
+  const urls = await Promise.all((names[0] === 'origin' ? ['origin'] : names).map(name => git(path, 'config', '--get', `remote.${name}.url`).catch(() => '')))
+  return urls.flatMap(url => readAddress(url) ?? [])
+}
 
-/** address: it is not one. taken: another thing has its name. missing: not there, or not for us. host: an ssh host nobody has trusted. cut: the server stopped halfway. */
-export type Failure = 'address' | 'taken' | 'missing' | 'denied' | 'offline' | 'full' | 'host' | 'cut' | 'failed'
+/** address: it is not one. scheme: it is, and neither https nor ssh. taken: another thing has its name. missing: not there, or not for us. host: an ssh host nobody has trusted. cut: the server stopped halfway. */
+export type Failure = 'address' | 'scheme' | 'taken' | 'missing' | 'denied' | 'offline' | 'full' | 'host' | 'cut' | 'failed'
 export interface Clone {
   id: string; url: string; host: string; name: string
   state: 'running' | 'done' | 'failed'

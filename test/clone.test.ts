@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { originOf, readAddress, same } from '../src/clone.ts'
+import { originsOf, readAddress, same } from '../src/clone.ts'
 import { Conflict } from '../src/source.ts'
 import { run } from '../src/run.ts'
 import { sshTo } from './ssh.ts'
@@ -46,13 +46,13 @@ test('an address is read as git and browsers write it', () => {
   assert.equal(url('https://www.example.com/acme/shop'), 'https://www.example.com/acme/shop')
   assert.equal(url('git@work_host:acme/shop.git'), 'git@work_host:acme/shop.git')
   assert.equal(url('https://git.example.com/~ana/shop/tree'), 'https://git.example.com/~ana/shop')
-  const names = ['acme/Shop.js', 'acme/.github', 'https://git.example.com/a/My%20Shop', 'git@git.example.com:shop.git'].map(t => readAddress(t)?.name)
-  assert.deepEqual(names, ['Shop.js', 'github', 'My-Shop', 'shop'])
+  const names = ['acme/Shop.js', 'acme/.github', 'https://git.example.com/a/My%20Shop', 'git@git.example.com:shop.git', 'https://git.example.com/équipe/dépôt', 'https://git.example.com/team/%E5%AE%B6%E8%A8%88%E7%B0%BF.git', 'git@git.example.com:команда/проект.git', 'https://git.example.com/a/..%2f..%2fb', 'https://git.example.com/a/50%'].map(t => readAddress(t)?.name)
+  assert.deepEqual(names, ['Shop.js', 'github', 'My-Shop', 'shop', 'dépôt', '家計簿', 'проект', 'b', '50'])
 })
 
 test('nothing but https and ssh is an address, and nothing in it is an option', () => {
   for (const text of ['', 'shop', 'ext::sh -c id', 'ext::id', 'file:///etc', '/etc/passwd', '~/shop', './a/b', '../a/b', 'http://example.com/a/b', 'git://example.com/a/b', 'ftp://example.com/a/b', '--upload-pack=id', '-o/b', 'a b/c',
-    'ssh://-oProxyCommand=id/a', 'ssh://-l@example.com/a', '-oProxyCommand=id@example.com:a/b', 'git@-oProxyCommand=id:a/b', 'https://github.com/acme', 'https://example.com/', 'https://example.com/a/b%0ahost=c', 'https://example.com/a\nb/c', 'acme/..', 'git@example.com:..', 'docs/plan/one', 'a\\b/c', `acme/${'x'.repeat(2000)}`]) {
+    'ssh://-oProxyCommand=id/a', 'ssh://-l@example.com/a', '-oProxyCommand=id@example.com:a/b', 'git@-oProxyCommand=id:a/b', 'https://github.com/acme', 'https://example.com/', 'https://example.com/a/b%0ahost=c', 'https://example.com/a\nb/c', 'acme/..', 'https://git.example.com/a/%2e%2e%2f', 'acme/\ud800', 'git@example.com:..', 'docs/plan/one', 'a\\b/c', `acme/${'x'.repeat(2000)}`]) {
     assert.equal(readAddress(text), undefined, text)
   }
 })
@@ -62,6 +62,7 @@ test('one repo is the same by any of its addresses', () => {
   assert.ok(is('git@github.com:acme/shop.git', 'https://github.com/Acme/Shop'))
   assert.ok(is('ssh://git@git.example.com:2222/acme/shop', 'https://git.example.com/acme/shop.git'))
   assert.ok(is('git@git.example.com:acme/shop.git', 'ssh://git@git.example.com/acme/shop'))
+  assert.ok(is('git@git.example.com:команда/проект.git', 'https://git.example.com/команда/проект'))
   assert.ok(!is('acme/shop', 'other/shop'))
   assert.ok(!is('ana@example.com:shop.git', 'leo@example.com:shop.git'), 'each in its home')
   assert.ok(!is('ana@example.com:/srv/shop.git', 'ana@example.com:srv/shop.git'))
@@ -139,7 +140,7 @@ test('a repo is cloned, listed and the first to choose, and not cloned twice', a
   assert.deepEqual([end?.state, end?.percent, end?.repo], ['done', 100, 'orca:Shop'])
   assert.deepEqual(readdirSync(projects), ['Shop'])
   assert.equal(readFileSync(join(projects, 'Shop', 'a.txt'), 'utf8'), 'a')
-  assert.equal((await originOf(join(projects, 'Shop')))?.url, 'git@git.example.com:acme/Shop.git')
+  assert.deepEqual((await originsOf(join(projects, 'Shop'))).map(a => a.url), ['git@git.example.com:acme/Shop.git'])
   assert.deepEqual([(await launches.repos()).recent, launches.cloning], [['orca:Shop'], []])
 
   const again = await launches.clone('https://git.example.com/acme/Shop')
@@ -159,6 +160,27 @@ test('a repo in the folder of projects is used, even when it is not in the list'
   writeFileSync(join(projects, 'papers', 'a.txt'), 'mine')
   assert.equal((await launches.clone('acme/papers')).error, 'taken')
   assert.equal((await launches.clone('ext::id')).error, 'address')
+  assert.equal((await launches.clone('http://git.example.com/acme/shop.git')).error, 'scheme')
+})
+
+test('the remote of a repo can have any name, but what a fork comes from is another repo', async () => {
+  await ssh.make('acme/tools')
+  const { launches, projects } = deck(), mine = join(projects, 'mine'), git = (...args: string[]) => run(['git', '-C', mine, ...args])
+  await run(['git', 'clone', '-q', '-o', 'upstream', join(hosts, 'acme/tools.git'), mine])
+  await git('remote', 'set-url', 'upstream', 'https://git.example.com/acme/tools')
+  await git('remote', 'add', 'backup', 'https://git.example.com/copies/tools')
+  assert.equal((await launches.clone('git@git.example.com:acme/tools.git')).repo, `folder:${mine}`)
+  await git('remote', 'add', 'origin', 'https://git.example.com/me/tools')
+  assert.equal((await launches.clone('git@git.example.com:me/tools.git')).repo, `folder:${mine}`)
+  assert.equal((await launches.clone('git@git.example.com:acme/tools.git')).state, 'running')
+})
+
+test('a repo with a name in another script is cloned, and known again', async () => {
+  await ssh.make('команда/проект')
+  const world = deck(), { launches, projects } = world
+  const end = await settled(world, (await launches.clone('git@git.example.com:команда/проект.git')).id)
+  assert.deepEqual([end?.state, end?.repo, readdirSync(projects)], ['done', 'orca:проект', ['проект']])
+  assert.equal((await launches.clone('https://git.example.com/команда/проект')).repo, 'orca:проект')
 })
 
 test('an empty repo gets a first commit to start from', async () => {
