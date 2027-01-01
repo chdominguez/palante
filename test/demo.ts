@@ -63,8 +63,18 @@ const app = createApp({
 const devices = new Devices(store, origin, ['me@example.com', 'github:demo'])
 const [handle] = app.listeners('request') as ((...args: any[]) => void)[]
 app.removeAllListeners('request')
+/** What went out since the last time somebody asked. */
+let traffic = { requests: 0, bytes: 0 }
 const demo = (req: IncomingMessage, res: ServerResponse) => {
   const url = new URL(req.url!, origin)
+  if (url.pathname === '/demo/traffic') {
+    res.end(JSON.stringify(traffic))
+    traffic = { requests: 0, bytes: 0 }
+    return
+  }
+  const before = req.socket.bytesWritten
+  traffic.requests++
+  res.on('close', () => { traffic.bytes += req.socket.bytesWritten - before })
   // Stands in for the account server and for the proxy that adds the login.
   if (url.pathname === '/demo/authorize') {
     return res.writeHead(302, { location: `${url.searchParams.get('redirect_uri')}?code=demo&state=${url.searchParams.get('state')}` }).end()

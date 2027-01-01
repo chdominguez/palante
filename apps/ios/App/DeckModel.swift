@@ -485,7 +485,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             // The next screen may have another one.
             try? await Task.sleep(for: .milliseconds(400))
             guard playing == nil else { return }
-            await Film.quiet()
+            await Sound.quiet()
             if playing == nil, UIApplication.shared.applicationState == .active { voice.resume() }
         }
     }

@@ -17,39 +17,64 @@ struct CardPan: UIGestureRecognizerRepresentable {
         pan.delegate = context.coordinator
         context.coordinator.scrolls = { sideways || scrolls($0) }
         pan.touched = touched
+        pan.handle = handle
         return pan
     }
     func updateUIGestureRecognizer(_ pan: Pan, context: Context) {
         context.coordinator.scrolls = { sideways || scrolls($0) }
         pan.touched = touched
+        pan.handle = handle
     }
 
     func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {
-        // The window's coordinates: SwiftUI's .global ones.
-        let now = pan.location(in: nil), by = CGPoint(x: now.x - pan.start.x, y: now.y - pan.start.y)
-        switch pan.state {
-        case .began:
-            handle(.began(vertical: abs(by.y) >= abs(by.x), at: pan.start))
-            handle(.moved(CGSize(width: by.x, height: by.y)))
-        case .changed: handle(.moved(CGSize(width: by.x, height: by.y)))
-        // Up and down, in points a second.
-        case .ended: handle(.ended(cancelled: false, speed: pan.velocity(in: nil).y))
-        case .cancelled, .failed: handle(.ended(cancelled: true))
-        default: break
-        }
+        pan.tell()
     }
 
     /// Measures from where the finger landed. The system's own translation leaves out the first stretch of a quick push.
     final class Pan: UIPanGestureRecognizer {
         private(set) var start = CGPoint.zero
         var touched: (Bool) -> Void = { _ in }
+        var handle: (Phase) -> Void = { _ in }
+        private var told = State.possible
+        private var finished: (by: CGSize, speed: CGFloat)?
+
+        // The window's coordinates: SwiftUI's .global ones.
+        private var by: CGSize { let now = location(in: nil); return CGSize(width: now.x - start.x, height: now.y - start.y) }
+
+        func tell() {
+            told = state
+            switch state {
+            case .began: begin(by)
+            case .changed: handle(.moved(by))
+            // Up and down, in points a second.
+            case .ended: handle(.ended(cancelled: false, speed: velocity(in: nil).y))
+            case .cancelled, .failed: handle(.ended(cancelled: true))
+            default: break
+            }
+        }
+        private func begin(_ by: CGSize) {
+            handle(.began(vertical: abs(by.height) >= abs(by.width), at: start))
+            handle(.moved(by))
+        }
+
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             if numberOfTouches == 0, let touch = touches.first { start = touch.location(in: nil) }
             super.touchesBegan(touches, with: event)
             touched(true)
         }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesEnded(touches, with: event)
+            if state == .ended { finished = (by, velocity(in: nil).y) }
+        }
         override func reset() {
             super.reset()
+            // Now and then SwiftUI passes on nothing of a whole swipe: it counts all the same.
+            if let finished, told != .ended {
+                if told == .possible { begin(finished.by) }
+                handle(.ended(cancelled: false, speed: finished.speed))
+            }
+            finished = nil
+            told = .possible
             touched(false)
         }
     }

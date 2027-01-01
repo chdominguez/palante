@@ -18,10 +18,10 @@ struct Story<Lanes: View>: View {
                     Group {
                         if i == 0 { QuestionPage(card: card, model: model, top: top, head: head) }
                         else if i == last { lanes }
-                        else { ShotPage(card: card, shot: card.story[i - 1], model: model, head: head, near: abs(i - at) < 3, here: top && i == at, screen: CGSize(width: room.size.width, height: tall)) }
+                        else { ShotPage(card: card, shot: card.story[i - 1], model: model, head: head, near: abs(i - at) < 3, ready: abs(i - at) < 2, here: top && i == at, screen: CGSize(width: room.size.width, height: tall)) }
                     }
                     .frame(width: room.size.width, height: room.size.height)
-                    .offset(y: CGFloat(i - at) * tall + (top ? model.drag : 0))
+                    .modifier(Turning(model: model, top: top, rest: CGFloat(i - at) * tall))
                     .accessibilityHidden(i != at)
                     .allowsHitTesting(i == at)
                 }
@@ -43,6 +43,14 @@ struct Story<Lanes: View>: View {
         .padding(.trailing, 6)
         .accessibilityHidden(true)
     }
+}
+
+/// Follows the finger by itself, so that a drag does not make the screens again at every step.
+private struct Turning: ViewModifier {
+    let model: DeckModel
+    let top: Bool
+    let rest: CGFloat
+    func body(content: Content) -> some View { content.offset(y: rest + (top ? model.drag : 0)) }
 }
 
 private struct QuestionPage: View {
@@ -78,8 +86,10 @@ struct ShotPage: View {
     let shot: Shot
     let model: DeckModel
     let head: CGFloat
-    /// Close enough to the one on screen to get it ready.
+    /// Close enough to the one on screen to bring its file.
     let near: Bool
+    /// Next to the one on screen. Only then a film has a player, which holds a decoder and its memory.
+    let ready: Bool
     /// The one on screen.
     let here: Bool
     /// When it has the screen for itself, and not a place in a long page.
@@ -110,13 +120,17 @@ struct ShotPage: View {
     var body: some View {
         Group { if fills, let screen { full(screen) } else { framed } }
             .fullScreenCover(item: $open) { FileView(file: $0.file, url: $0.url) }
-            .task(id: "\(near)\(isFilm || room != .zero)\(look.colorScheme)\(turn)") {
-                guard near else { return film = nil }
+            .task(id: "\(near)\(ready)\(isFilm || room != .zero)\(look.colorScheme)\(turn)") {
+                if !ready { film = nil }
+                guard near else { return }
                 guard isFilm || room != .zero else { return }
                 lost = false
                 do {
-                    if !isFilm { picture = try await model.pictures.picture(shot, of: card, look: look, room: room) }
-                    else if film == nil, let file { film = try await Film(model.pictures.url(file, of: card.id)) }
+                    if !isFilm { picture = try await model.pictures.picture(shot, of: card, look: look, room: room, screen: screen) }
+                    else if film == nil, let file {
+                        let url = try await model.pictures.url(file, of: card.id)
+                        if ready { film = try await Film(url) }
+                    }
                 } catch is CancellationError {} catch { lost = true }
             }
             .onChange(of: here, initial: true) {
@@ -124,7 +138,7 @@ struct ShotPage: View {
                 if !here { film?.rewind() }
             }
             .onChange(of: plays) {
-                if plays { film?.play() } else { film?.player.pause() }
+                if plays { film?.play() } else { film?.pause() }
                 model.sound(place, plays)
             }
             // Who opens the microphone wants to be heard.
@@ -228,7 +242,7 @@ struct ShotPage: View {
     /// The same picture fills the screen behind, so that the whole of it can be seen in front.
     private var backdrop: some View {
         Color.ink.overlay {
-            if let picture { Image(uiImage: picture.image).resizable().scaledToFill().scaleEffect(1.2).blur(radius: 50).overlay(Color.ink.opacity(0.72)) }
+            if let behind = picture?.behind { Image(uiImage: behind).resizable().scaledToFill().scaleEffect(1.2).overlay(Color.ink.opacity(0.72)) }
         }
         .clipped().accessibilityHidden(true)
     }
