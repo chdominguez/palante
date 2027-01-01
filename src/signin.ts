@@ -28,7 +28,7 @@ export const PROVIDERS: Record<string, Provider> = {
   },
 }
 
-// The project's first name: another one here would end every session.
+// Another name here ends every session.
 const SESSION = '__Host-palante'
 const FLOW = '__Host-palante-flow'
 const YEAR = 365 * 86_400
