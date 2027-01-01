@@ -49,7 +49,11 @@ The feed of the app has what your agents make while they work, also when they as
 | `feed.changed` | Also offers pictures, films, pages and documents that changed in the workspace and that the agent does not name. Git says which, so what it ignores stays out, and so does a workspace that several agents share. |
 | `feed.perFolder` | How many files of one folder are offered at a time, the newest: more of them are often the frames of a film. |
 
-The command gets what the agent said, its task, the titles of its last screens and a list of the files, and picks them by number. It never sees the files themselves. `npm run measure:feed` counts how often yours is right, how long it takes and what it costs.
+The command gets what the agent said, its task, the titles of its last screens and a list of the files, and picks them by number. It never sees the files themselves.
+
+With an `extractor` that has `{prompt}` in it, this is on by itself. It asks the model again for each piece of news, which counts against your plan or costs money, besides what your questions take: about 4 or 5 calls an hour for each agent at work, measured for 25 minutes with about 12 of them, and one more for each agent when it starts. `"feed": { "command": false }` turns it off, and the feed goes on with the fixed rules.
+
+`npm run measure:feed` counts how often yours is right, how long it takes and what it costs.
 
 ## By hand
 
