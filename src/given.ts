@@ -14,7 +14,9 @@ export class Missing extends Error {}
 
 /** The path goes among the words for the agent, so the name has nothing that breaks a line or a path. */
 function safe(name: string) {
-  const clean = name.normalize('NFC').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[.-]+/, '') || 'file'
+  const clean = name.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-')
+    // With nothing left before its ending, that still says what it is.
+    .replace(/^[.-]*-(?=\.[^.-]+$)/, 'file').replace(/^[.-]+/, '') || 'file'
   return clean.length > 60 ? clean.slice(0, 50) + extname(clean).slice(0, 10) : clean
 }
 

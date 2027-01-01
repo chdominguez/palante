@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { request } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { connect, type AddressInfo } from 'node:net'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -217,6 +217,7 @@ test('a file goes up once and its path goes to the agent with the words, never t
   assert.equal((await send('a.png', '')).status, 400)
   const { json: file } = await send('../../.ssh/Screen\nshot 1.png', 'pixels')
   assert.deepEqual(file, { id: file.id, name: 'ssh-Screen-shot-1.png' })
+  for (const [name, kept] of [['🙂.png', 'file.png'], ['🙂.🙂.png', 'file.png'], ['🙂', 'file'], ['.notes', 'notes'], ['हिन्दी रिपोर्ट.pdf', 'हिन्दी-रिपोर्ट.pdf'], ['รูปที่ ๑.jpg', 'รูปที่-๑.jpg']] as const) assert.equal((await send(name, 'x')).json.name, kept.normalize('NFC'))
   const path = join(config.stateDir, 'given', file.id, file.name)
   assert.equal(readFileSync(path, 'utf8'), 'pixels')
   assert.equal(statSync(path).mode & 0o077, 0, 'nobody else reads it')
@@ -250,7 +251,14 @@ test('a file goes up once and its path goes to the agent with the words, never t
   assert.deepEqual(started, [['r1', words, { name: 'Like this' }]], 'the workspace is named after the task alone')
 
   assert.equal((await call('GET', '/api/deck', owner)).json.attachMB, 100)
-  assert.equal((await send('film.mov', 'x'.repeat(1 << 20), { 'content-length': String(100 * 2 ** 20 + 1) }).catch(() => ({ status: 0 }))).status, 413)
+  assert.equal((await send('film.mov', 'x'.repeat(1 << 20), { 'content-length': String(100 * 2 ** 20 + 1) }).catch(error => ({ status: error.code }))).status, 413)
+  // The connection stays while the rest is on its way, or the answer can get lost.
+  const late = connect((app.address() as AddressInfo).port, '127.0.0.1'), events: string[] = []
+  late.on('data', data => events.push(String(data).slice(9, 12))).on('end', () => events.push('end')).on('error', (error: NodeJS.ErrnoException) => events.push(error.code!))
+  late.write(`POST /api/files?name=film.mov HTTP/1.1\r\n${Object.entries({ ...owner, 'content-type': 'application/octet-stream', connection: 'close', 'content-length': 2 ** 30 }).map(([k, v]) => `${k}: ${v}\r\n`).join('')}\r\n`)
+  for (let i = 0; i < 10; i++) { late.write(Buffer.alloc(1 << 16)); await new Promise(resolve => setTimeout(resolve, 20)) }
+  late.destroy()
+  assert.deepEqual(events, ['413'])
 
   // Old ones go by themselves.
   const age = (days: number) => utimesSync(join(config.stateDir, 'given', file.id), 0, Date.now() / 1000 - days * 86_400)

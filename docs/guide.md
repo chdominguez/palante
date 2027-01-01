@@ -37,7 +37,7 @@ The app asks for the deck with `GET /api/deck?feed`, and gets the order to see t
 
 The clip next to your own words adds photos and files to an answer, a question or the task of a new agent. You can also let them go anywhere on the deck: they open the box of the card on screen, or the one of a new agent when that card takes no words of your own. On the iPhone that works with a screenshot you just took: hold its thumbnail, open the app with another finger and let it go. On a computer you can also paste.
 
-Each one goes to your server, up to 100 MB unless [`limits`](configuration.md) says another size, and the agent gets its path. With no words the files are the answer. They are in the folder `given` of the state folder for 30 days, or what `limits` says.
+Each one goes to your server, up to 100 MB unless [`limits`](configuration.md) says another size, and the agent gets its path. With no words the files are the answer. They are in the folder `given` of the state folder for 30 days, or what `limits` says. An agent that may only read its own folder needs leave for that one: for Claude Code, add it to `permissions.additionalDirectories` in its settings.
 
 ## Pictures and files
 

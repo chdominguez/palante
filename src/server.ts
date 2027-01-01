@@ -426,8 +426,13 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       const status = error instanceof HttpError ? error.status : error instanceof Conflict ? 409 : error instanceof Missing ? 400 : 500
       if (status === 500) console.error(`${req.method} ${req.url?.split(/[/?]/)[2] ?? ''}:`, error.message)
       if (res.headersSent) return res.end()
-      res.writeHead(status, { ...HEADERS, 'content-type': 'application/json' })
-        .end(JSON.stringify({ error: status === 500 ? 'Something failed' : error.message }))
+      const words = JSON.stringify({ error: status === 500 ? 'Something failed' : error.message })
+      res.writeHead(status, { ...HEADERS, 'content-type': 'application/json', 'content-length': Buffer.byteLength(words) })
+      if (req.complete || req.destroyed) return res.end(words)
+      // Who is still sending can lose the answer if the connection closes now: it waits a little for them to stop.
+      res.write(words)
+      const close = () => { clearTimeout(late); res.end() }, late = setTimeout(close, 5000)
+      req.once('end', close).once('close', close).resume()
     })
   })
 }
