@@ -36,6 +36,8 @@ tailscale serve --bg --https 8490 http://127.0.0.1:4180
 
 `node src/cli.ts start` runs the server in the background, and `status` says whether it is up. To start it with the computer, use the service in [`deploy/palante.service`](../deploy/palante.service).
 
+After a change in the settings, start it again: `systemctl --user restart palante` with the service. Without it, end the process that the first line of `~/.local/state/palante/serve.log` names, and run `start`.
+
 ## Sign-in
 
 With Tailscale there is nothing to do: it already knows who you are. For a deck on its own address, behind your own HTTPS proxy, register an OAuth app with GitHub or Google and give it the callback `<origin>/auth/github/callback` or `<origin>/auth/google/callback`. Then:
