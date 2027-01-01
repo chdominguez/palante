@@ -57,7 +57,7 @@ struct EndView: View {
             }
             .padding(.top, 12)
             if !history.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) { ForEach(history.prefix(32)) { Thumb(post: $0, model: model) } }.padding(.top, 22)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) { ForEach(history) { Thumb(post: $0, model: model) } }.padding(.top, 22)
             }
         }
         .padding(.horizontal, 20).padding(.top, 92).padding(.bottom, 24)

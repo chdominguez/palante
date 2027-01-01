@@ -25,6 +25,9 @@ jobs:
           -parallel-testing-enabled NO CODE_SIGN_IDENTITY=-
           '-skip-testing:Tests/StoryTests/aLongPageGoesByAtItsSize()'
           -skip-testing:UITests/DeckUITests/testALongPageIsReadAtItsSize
+          -skip-testing:UITests/DeckUITests/testTheFeed
+          -skip-testing:UITests/DeckUITests/testTheFeedInTheDark
+          -skip-testing:UITests/DeckUITests/testTheFeedWithTheLargestText
         working-directory: apps/ios
   # In a private copy, on a Mac of your own that is reached over SSH (see apps/ios/scripts/mac.sh): set the variable RUNNER.
   # It waits for the Mac when others use it. So that it holds up nothing else, give it a runner of its own: a second

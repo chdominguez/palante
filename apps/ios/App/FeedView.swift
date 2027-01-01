@@ -236,20 +236,25 @@ struct TileView: View {
 
     private var told: some View {
         VStack(alignment: .leading, spacing: 0) {
-            who
-            if !post.figure.isEmpty {
-                Text(post.figure).font(.system(size: 112, weight: .semibold)).tracking(-5).monospacedDigit().foregroundStyle(.text).lineLimit(1).minimumScaleFactor(0.35).padding(.top, 22)
-            }
-            Text(post.title).font(.system(size: post.figure.isEmpty ? 40 : 29, weight: .semibold)).tracking(post.figure.isEmpty ? -1 : -0.4).foregroundStyle(.text)
-                .lineLimit(5).minimumScaleFactor(0.6).padding(.top, 18)
-            if !post.text.isEmpty { Text(post.text).font(.title3).foregroundStyle(.body).padding(.top, 14) }
+            // All of it, before any of the file: there is no other place to read it.
+            VStack(alignment: .leading, spacing: 0) { lines }.layoutPriority(1)
             if let file = post.file { paper(file).padding(.top, 22) }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 24).padding(.top, head + 22)
+        .padding(.horizontal, 24).padding(.top, head + 22).padding(.bottom, post.file == nil ? insets.bottom + 14 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { LinearGradient(colors: [Badge.tint(post.by).opacity(0.28), .clear], startPoint: .topLeading, endPoint: .center) }
         .background(.ink)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+    @ViewBuilder private var lines: some View {
+        who
+        if !post.figure.isEmpty {
+            Text(post.figure).font(.system(size: 112, weight: .semibold)).tracking(-5).monospacedDigit().foregroundStyle(.text).lineLimit(1).minimumScaleFactor(0.35).padding(.top, 22)
+        }
+        Text(post.title).font(.system(size: post.figure.isEmpty ? 40 : 29, weight: .semibold)).tracking(post.figure.isEmpty ? -1 : -0.4).foregroundStyle(.text)
+            .lineLimit(5).minimumScaleFactor(0.6).padding(.top, 18)
+        if !post.text.isEmpty { Text(post.text).font(.title3).foregroundStyle(.body).minimumScaleFactor(0.6).padding(.top, 14) }
     }
     /// The first lines of a document, or of code.
     private func paper(_ file: Attachment) -> some View {
@@ -261,7 +266,7 @@ struct TileView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: file.kind == "audio" ? nil : .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: file.kind == "audio" ? nil : 0, maxHeight: file.kind == "audio" ? nil : .infinity, alignment: .topLeading)
         .background(.raised).clipShape(.rect(topLeadingRadius: 22, bottomLeadingRadius: file.kind == "audio" ? 22 : 0, bottomTrailingRadius: file.kind == "audio" ? 22 : 0, topTrailingRadius: 22))
         .allowsHitTesting(false)
     }

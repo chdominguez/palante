@@ -148,7 +148,7 @@ export class Engine {
     const [agents, places] = await Promise.all([this.#sources[source]!.agents(), this.#sources[source]!.places()])
     this.launches.seen(source, agents, places)
     // It starts models of its own, and no question waits for them.
-    void this.feed.look(source, this.#sources[source]!, agents.filter(a => !this.#excluded(a) && a.updatedAt > Date.now() - this.#options.maxAgeDays * 86_400_000), places, this.#options.settleMs ?? 8000)
+    void this.feed.look(source, this.#sources[source]!, agents.filter(a => !this.#excluded(a) && a.updatedAt > Date.now() - this.#options.maxAgeDays * 86_400_000), places, this.#options.settleMs ?? 8000, agents)
     this.#listed.set(source, agents.filter(a => !this.#excluded(a)).map(a => ({
       id: a.id, title: places.get(a.worktree)?.name || a.title, said: a.said ?? '', working: this.#turn(a),
     })))

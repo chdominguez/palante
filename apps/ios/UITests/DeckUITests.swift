@@ -792,6 +792,19 @@ import XCTest
         seen("post-The lake, in the middle")
         shot("feed-largest-down")
     }
+    func testLongWordsFitTheirScreen() {
+        for (name, more) in [("largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]), ("plain", [])] {
+            open(["-taught", "YES", "-server", "words"] + more)
+            question("Which colour for the button?")
+            swipe(-260)
+            for (i, title) in ["Every file is read again from its first line when only one of them comes in late", "Every file is read again"].enumerated() {
+                seen("post-\(title)")
+                sleep(1)
+                shot("words-\(name)-\(i + 1)")
+                swipe(-260)
+            }
+        }
+    }
     private func film(_ title: String, _ value: String, line: UInt = #line) {
         let now = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: any("post-\(title)"))
         XCTAssertEqual(XCTWaiter.wait(for: [now], timeout: 10), .completed, value, line: line)

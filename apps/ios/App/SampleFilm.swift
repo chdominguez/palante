@@ -36,6 +36,13 @@ extension Post {
             post("code", "search", "search", 4, "The filter by dates", file: file("code", "Filter.swift", "text")),
         ]
     }()
+    /// As many words as the server sends at most, alone and over a file.
+    static let long: [Post] = ["Every file is read again from its first line when only one of them comes in late", "Every file is read again"].enumerated().map { n, title in
+        Post(
+            id: "long-\(n)", by: "import", agent: "payments-importer", repo: "sample", at: Date.now.timeIntervalSince1970 * 1000, batch: "import", title: title,
+            text: "The importer reads every file again from its first line when one of them arrives late, so nothing is lost, but it takes twice as long, and the bank that sends the most of them makes the others wait.",
+            figure: n == 0 ? "" : "14 min", again: false, file: n == 0 ? nil : Attachment(id: "plan", name: "plan.md", kind: "markdown", at: "plan.md"), shot: nil, v: "1")
+    }
 }
 
 extension SampleDeck {

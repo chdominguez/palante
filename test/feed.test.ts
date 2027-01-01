@@ -190,6 +190,18 @@ test('a file that nobody named is of nobody when two agents were at work in its 
   assert.ok(asked.some(a => a.things.some(t => t.file.name === 'poster.png')))
 })
 
+test('a file of an agent that is left out is not given to another one', async () => {
+  const asked: News[] = []
+  const { host, put, look } = world({ tell: async news => (asked.push(news), []) }, { exclude: ['helper'] })
+  for (const id of ['builder', 'helper']) { host.say(id, 'On it.', 'working'); host.chats.get(id)!.entries.push({ kind: 'tool' }) }
+  await look()
+  assert.deepEqual(asked.flatMap(a => a.words), ['On it.'], 'nobody reads the one left out')
+  asked.length = 0
+  put('work/chart.png')
+  await look()
+  assert.deepEqual(asked.flatMap(a => a.things.map(t => t.file.name)), [])
+})
+
 test('a page with a part for each option is a screen for each part', async () => {
   const { host, put, look, read } = world()
   put('work/ways.html', '<h2>Side panel</h2><div>a</div><h2>Top bar</h2><div>b</div>')

@@ -217,10 +217,10 @@ export class Feed {
     this.#options = { ...FEED, ...options }
   }
 
-  /** Looks at the agents of a source that have something new. It waits for nobody: one look at a time for each source. */
-  look(name: string, source: Source, agents: Agent[], places: Map<string, Place>, settleMs: number): Promise<void> {
+  /** Looks at the agents of a source that have something new. It waits for nobody: one look at a time for each source. `all` has those left out too, because a file can be theirs. */
+  look(name: string, source: Source, agents: Agent[], places: Map<string, Place>, settleMs: number, all: Agent[]): Promise<void> {
     const going = this.#busy.get(name)
-    this.#where.set(name, agents.map(a => ({ id: a.id, path: places.get(a.worktree)?.path ?? '', until: a.state === 'working' ? Infinity : a.updatedAt })))
+    this.#where.set(name, all.map(a => ({ id: a.id, path: places.get(a.worktree)?.path ?? '', until: a.state === 'working' ? Infinity : a.updatedAt })))
     if (going) return going
     const now = Date.now(), queue = agents.filter(a => {
       if (now - a.updatedAt > this.#options.days * 24 * HOUR && a.state !== 'working') return false
