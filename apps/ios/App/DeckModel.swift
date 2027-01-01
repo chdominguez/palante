@@ -258,7 +258,10 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// What was seen, newest first.
     var history: [Post] {
         var have = Set<String>()
-        let fresh = passed.reversed().compactMap { past in if case .post(let id) = past.screen { id } else { nil } }
+        let fresh = passed.reversed().compactMap { past -> String? in
+            guard case .post(let id) = past.screen else { return nil }
+            return id
+        }
         return (fresh + (deck?.feed?.seen ?? [])).filter { have.insert($0).inserted }.compactMap { posts[$0] }
     }
 
@@ -266,8 +269,10 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// Everything that is drawn, out of sight or not.
     private var near: [(screen: Screen, ready: Bool)] {
         var have = Set<Screen>()
-        return [(here, true), (line.first, true), (before?.screen, true), (passed.last?.screen, false), (line.count > 1 ? line[1] : nil, false)]
-            .compactMap { screen, ready in screen.flatMap { have.insert($0).inserted ? ($0, ready) : nil } }
+        let all: [(Screen?, Bool)] = [(here, true), (line.first, true), (before?.screen, true), (passed.last?.screen, false), (line.dropFirst().first, false)]
+        var near: [(screen: Screen, ready: Bool)] = []
+        for case (let screen?, let ready) in all where have.insert(screen).inserted { near.append((screen, ready)) }
+        return near
     }
     var tiles: [Tile] {
         var have = Set<String>()
@@ -279,12 +284,16 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
                 let about = abouts[id] ?? [], at = strip(id)
                 return about.indices.filter { screen == here ? abs($0 - at) < 2 : $0 == at }.map { (about[$0], ready) }
             }
-        }.compactMap { id, ready in posts[id].flatMap { have.insert(id).inserted ? Tile(post: $0, main: id == main, ready: ready) : nil } }
+        }.compactMap { id, ready -> Tile? in
+            guard let post = posts[id], have.insert(id).inserted else { return nil }
+            return Tile(post: post, main: id == main, ready: ready)
+        }
     }
     var cards: [Card] {
-        near.compactMap { screen, _ in
+        near.compactMap { screen, _ -> Card? in
             guard case .card(let id) = screen else { return nil }
-            return (screen == here ? shown : nil) ?? deck?.cards.first { $0.id == id } ?? passed.last { $0.screen == screen }?.card
+            if screen == here, let shown { return shown }
+            return deck?.cards.first { $0.id == id } ?? passed.last { $0.screen == screen }?.card
         }
     }
     var ended: Bool { here == nil || line.isEmpty }
