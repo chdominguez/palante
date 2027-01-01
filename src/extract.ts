@@ -80,12 +80,12 @@ function fromWords({ options, recommended }: any, said: string) {
 const settles = (words: unknown, later: string[]) =>
   copied(words, later.join('\n')) && (/\S\s+\S/.test(String(words).trim()) || later.some(x => x.replace(/^(user|assistant): /, '').split(/[.!?:,;\n]+/).some(part => copied(part, String(words)))))
 
-export function commandExtractor(command: string[], owner = ''): Extractor {
+export function commandExtractor(command: string[], owner = '', seconds = 120): Extractor {
   const args = command.map(a => a.replace('{prompt}', () => PROMPT).replace('{schema}', () => JSON.stringify(SCHEMA)))
   return async ({ message, prompt, open, since = [], asked }) => {
     const input = tag('owner', owner) + tag('prompt', prompt?.slice(0, 4000)) + tag('open', open && JSON.stringify(open)) + tag('since', open && since.join('\n\n').slice(-40_000)) + tag('asked', asked) +
       tag('message', message.slice(-16_000))
-    const out = JSON.parse(await run(args, { input, timeout: 120_000 }))
+    const out = JSON.parse(await run(args, { input, timeout: seconds * 1000 }))
     const raw = out.structured_output ?? out
     // A command may still answer with a bare `decision`, which says nothing about the rest.
     const outcome: Outcome | undefined = OUTCOMES.find(o => o === raw?.outcome) ?? (raw?.decision === true ? 'asks' : undefined)

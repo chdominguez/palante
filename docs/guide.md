@@ -40,7 +40,7 @@ The line that starts with the name of an option is its explanation. It can also 
 
 > When you ask me to choose between things that can be seen, save a picture of each one and show it with the name of the option as its caption: `![Name](path.png)`. Explain each option in a line that starts with its name.
 
-These work too:
+**What a card shows first.** Your model looks at the question and chooses: the pictures inside a page, each on its own screen, the whole page, the part for each option, a film, or nothing. To go on with the pictures of a letter it shows the pictures, and to act on a report, the report. All the files stay one tap away. Without a model, or when it fails, these rules choose:
 
 | The agent | The option gets |
 |---|---|

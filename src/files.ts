@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { saysNo } from './cards.ts'
@@ -13,6 +13,8 @@ export interface Named {
   path: string
   /** The folder it may not leave. Empty for one that was named by its whole path, somewhere else. */
   root: string
+  /** The hash of a picture that is inside the page at that path, and is no file of its own. */
+  inside?: string
 }
 /** What a screen of its own shows before the lanes: an option, or a picture or film about all of them. */
 export interface Shot {
@@ -34,7 +36,7 @@ const TYPES: Record<string, [Kind, string]> = {
     'c h cc cpp hpp m mm cs java kt kts swift go rs zig dart scala clj ex exs erl hs ml tf gradle strings xcstrings plist').split(' ').map(x => [`.${x}`, ['text', 'text/plain; charset=utf-8']])),
 }
 /** Goes up when more is found in the same words, so that the cards that are open get it too. */
-export const RULES = 3
+export const RULES = 4
 /** A page carries its pictures inside. */
 const MAX_PAGE = 20 << 20
 const MAX = 500 << 20, MAX_TEXT = 2 << 20, MAX_FILES = 24, MAX_SHOTS = 10
@@ -58,6 +60,7 @@ function check(path: string, root: string): string | null {
   } catch { return null }
 }
 
+const idOf = (path: string) => createHash('sha256').update(path).digest('hex').slice(0, 16)
 const kindOf = (path: string) => TYPES[extname(path).toLowerCase()]?.[0]
 
 function locate(at: string, { workspace, own }: Folders, drawn: boolean): Named | null {
@@ -70,7 +73,7 @@ function locate(at: string, { workspace, own }: Folders, drawn: boolean): Named 
   const root = [own, workspace].find(folder => folder && full.startsWith(resolve(folder) + sep)) ?? ''
   if (!root && !whole) return null
   const kind = kindOf(full)
-  return kind && check(full, root) ? { id: createHash('sha256').update(full).digest('hex').slice(0, 16), name: basename(full), kind, at, path: full, root } : null
+  return kind && check(full, root) ? { id: idOf(full), name: basename(full), kind, at, path: full, root } : null
 }
 
 export interface Opened { fd: number; size: number; type: string; kind: Kind }
@@ -87,21 +90,90 @@ export function openNamed({ path, root }: Named): Opened | null {
   return null
 }
 
-/** A page with the pictures that lie next to it put inside, because it is shown where no address of a file means anything. They keep to the folder of the page, as any other file. */
-export function whole(html: string, { path, root }: Named): string {
-  const folder = dirname(path)
+/** A picture that a page names, by a path from its own folder or a whole one, with the checks of any other file. */
+function near(page: Named, src: string): Named | null {
+  let at = src.trim().replaceAll('&amp;', '&').replace(/[?#].*$/, '').replace(/^file:\/\/(?=\/)/, '')
+  if (!at || /^([a-z][a-z\d+.-]*:|\/\/)/i.test(at)) return null
+  try { at = decodeURIComponent(at) } catch {}
+  const full = resolve(dirname(page.path), at), [kind, type] = TYPES[extname(full).toLowerCase()] ?? []
+  const root = isAbsolute(at) && !(page.root && full.startsWith(resolve(page.root) + sep)) ? '' : page.root || dirname(page.path)
+  return kind && type!.startsWith('image/') && check(full, root) ? { id: idOf(full), name: basename(full), kind, at: src, path: full, root } : null
+}
+
+/** What an address with the picture in it holds. */
+function held(src: string): { type: string; data: Buffer } | null {
+  const [, type, base64, body] = src.trim().match(/^data:(image\/[\w.+-]+)(?:;(?!base64)[^;,]*)*(;base64)?,([\s\S]*)$/i) ?? []
+  if (!body) return null
+  try { return { type: type!.toLowerCase(), data: base64 ? Buffer.from(body, 'base64') : Buffer.from(decodeURIComponent(body)) } } catch { return null }
+}
+
+/** The width and the height that the first bytes of a picture tell. */
+export function sizeOf(data: Buffer): [number, number] | null {
+  try {
+    if (data.readUInt32BE(0) === 0x89504e47) return [data.readUInt32BE(16), data.readUInt32BE(20)]
+    if (data.toString('latin1', 0, 3) === 'GIF') return [data.readUInt16LE(6), data.readUInt16LE(8)]
+    if (data.toString('latin1', 8, 12) === 'WEBP') {
+      const kind = data.toString('latin1', 12, 16)
+      if (kind === 'VP8X') return [1 + data.readUIntLE(24, 3), 1 + data.readUIntLE(27, 3)]
+      if (kind === 'VP8L') return [1 + (data.readUInt32LE(21) & 0x3fff), 1 + ((data.readUInt32LE(21) >> 14) & 0x3fff)]
+      return [data.readUInt16LE(26) & 0x3fff, data.readUInt16LE(28) & 0x3fff]
+    }
+    if (data.readUInt16BE(0) === 0xffd8) for (let at = 2; data[at] === 0xff; at += 2 + data.readUInt16BE(at + 2)) {
+      const mark = data[at + 1]!
+      if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) return [data.readUInt16BE(at + 7), data.readUInt16BE(at + 5)]
+    }
+  } catch {}
+  return null
+}
+function start(path: string) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW), data = Buffer.alloc(256 << 10)
+  try { return data.subarray(0, readSync(fd, data, 0, data.length, 0)) } finally { closeSync(fd) }
+}
+
+const attribute = (tag: string, name: string) => { const [, a, b, c] = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i')) ?? []; return a ?? b ?? c ?? '' }
+
+/** The pictures inside a page, each to be seen by itself, without the dots that only count who reads it. */
+function picturesOf(page: Named, html: string): { file: Named; caption: string; size: [number, number] | null }[] {
+  const found: { file: Named; caption: string; size: [number, number] | null }[] = []
+  for (const [tag] of html.matchAll(/<img\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi)) {
+    const src = attribute(tag, 'src'), data = held(src), caption = unescaped(attribute(tag, 'alt') || attribute(tag, 'title'))
+    const svg = data?.type === 'image/svg+xml', inside = data ? createHash('sha256').update(data.data).digest('hex').slice(0, 16) : ''
+    const file: Named | null = data
+      ? { id: inside, name: `${caption.replace(/[\\/]/g, '-').slice(0, 60) || 'picture'}.${svg ? 'svg' : data.type.slice(6).replace('jpeg', 'jpg')}`, kind: svg ? 'html' : 'image', at: `${page.at}#${inside}`, path: page.path, root: page.root, inside }
+      : near(page, src)
+    if (!file || found.some(f => f.file.id === file.id)) continue
+    let size: [number, number] | null = null
+    try { size = sizeOf(data?.data ?? start(file.path)) } catch {}
+    const wide = size?.[0] ?? (Number.parseInt(attribute(tag, 'width')) || Infinity), high = size?.[1] ?? (Number.parseInt(attribute(tag, 'height')) || Infinity)
+    if (Math.min(wide, high) < 2) continue
+    found.push({ file, caption, size })
+  }
+  return found
+}
+
+/** A picture that is inside a page, found again in it: the page may have changed since. */
+export function openInside(file: Named): { type: string; data: Buffer } | null {
+  const page = openNamed(file)
+  if (!page) return null
+  const html = readFileSync(page.fd, 'utf8')
+  closeSync(page.fd)
+  for (const [tag] of html.matchAll(/<img\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi)) {
+    const data = held(attribute(tag, 'src'))
+    if (data && createHash('sha256').update(data.data).digest('hex').slice(0, 16) === file.inside) return data
+  }
+  return null
+}
+
+/** A page with the pictures that it names put inside, because it is shown where no address of a file means anything. */
+export function whole(html: string, page: Named): string {
   let left = MAX_PAGE
-  const inside = (at: string) => {
-    at = at.trim().replaceAll('&amp;', '&').replace(/[?#].*$/, '')
-    if (!at || /^([a-z][a-z\d+.-]*:|\/)/i.test(at)) return ''
-    try { at = decodeURIComponent(at) } catch {}
-    const real = check(resolve(folder, at), root || folder), type = real ? TYPES[extname(real).toLowerCase()]![1] : ''
-    if (!real || !type.startsWith('image/')) return ''
+  const inside = (src: string) => {
+    const file = near(page, src)
     try {
-      if (statSync(real).size > left) return ''
-      const data = readFileSync(real)
+      if (!file || statSync(file.path).size > left) return ''
+      const data = readFileSync(file.path)
       left -= data.length
-      return `data:${type};base64,${data.toString('base64')}`
+      return `data:${TYPES[extname(file.path).toLowerCase()]![1]};base64,${data.toString('base64')}`
     } catch { return '' }
   }
   return html
@@ -204,11 +276,24 @@ function mentions(texts: string[]): Mention[] {
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', hellip: '…', mdash: '—', ndash: '–', middot: '·' }
+const unescaped = (text: string) => text.replace(/&(?:#(\d+)|(\w+));/g, (all, code, name) => (code ? String.fromCodePoint(Math.min(Number(code), 0x10ffff)) : ENTITIES[name] ?? all)).replace(/\s+/g, ' ').trim()
+const written = (html: string) => html.replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, '')
 /** The words of a page that stand alone, as titles do. */
-const titles = (html: string) => [...html.replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, '').matchAll(/>([^<>]{1,80})(?=<)/g)]
-  .map(([, text]) => text!.replace(/&(?:#(\d+)|(\w+));/g, (all, code, name) => (code ? String.fromCodePoint(Math.min(Number(code), 0x10ffff)) : ENTITIES[name] ?? all)).replace(/\s+/g, ' ').trim()).filter(Boolean)
+const titles = (html: string) => [...written(html).matchAll(/>([^<>]{1,80})(?=<)/g)].map(([, text]) => unescaped(text!)).filter(Boolean)
+const headings = (html: string) => [...new Set([...written(html).matchAll(/<h([1-4])\b[^>]*>([^<>]{1,80})<\/h\1>/gi)].map(([, , text]) => unescaped(text!)).filter(Boolean))].slice(0, 12)
 
-export interface Attached { files: Named[]; shots: Shot[]; /** What the agent says of each option, in their order. */ subs: string[]; /** Which of the texts had any of it. */ used: Set<number> }
+/** Something that can have a screen, as it is told to who chooses. */
+export interface Thing {
+  file: Named; caption: string
+  /** The agent put it in sight, and did not only name it. */
+  shown: boolean
+  /** Which of the texts has it. */
+  text: number
+  size: [number, number] | null
+  /** Of a page: its title, the titles of its parts, how many words it has. And of a picture inside one, which page that is. */
+  title?: string; parts?: string[]; words?: number; page?: Named
+}
+export interface Attached { files: Named[]; /** What the rules show. */ shots: Shot[]; things: Thing[]; /** What the agent says of each option, in their order. */ subs: string[]; /** Which of the texts had any of it. */ used: Set<number> }
 
 /** What goes with a question, from all the agent said about it, oldest first. */
 export function attach(texts: string[], options: { label: string; star?: boolean; /** What explains it so far. */ sub?: string }[], folders: Folders): Attached {
@@ -231,21 +316,29 @@ export function attach(texts: string[], options: { label: string; star?: boolean
     return short(a.part.rest)
   })
 
-  const files: Named[] = [], loose: Shot[] = [], own: Shot[][] = options.map(() => [])
+  const files: Named[] = [], things: Thing[] = [], loose: Shot[] = [], own: Shot[][] = options.map(() => [])
   for (const { at, alt, text, line, drawn, shown } of mentions(texts)) {
     if (files.length === MAX_FILES) break
     const file = locate(at, folders, drawn)
     if (!file || files.some(f => f.id === file.id)) continue
     files.push(file)
     if (!/^(image|html|video)$/.test(file.kind)) continue
+    const thing: Thing = { file, caption: bare(alt) === bare(file.name) ? '' : alt, shown, text, size: null }
+    things.push(thing)
+    if (file.kind === 'image') try { thing.size = sizeOf(start(file.path)) } catch {}
     const shot = (i: number, mark?: string): Shot => ({ file: file.id, label: options[i]!.label, ...(subs[i] && { sub: subs[i] }), ...(options[i]!.star && { star: true }), ...(mark && { mark }) })
     if (file.kind === 'html') {
-      const all = titles(readFileSync(file.path, 'utf8'))
+      const html = readFileSync(file.path, 'utf8'), all = titles(html)
+      thing.title = unescaped(html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? '')
+      thing.words = bare(written(html).replace(/<[^>]*>/g, ' ')).split(' ').length
+      thing.parts = headings(html)
+      for (const inside of picturesOf(file, html)) if (!things.some(t => t.file.id === inside.file.id)) things.push({ ...inside, shown, text, page: file })
       const marks = options.map(({ label }) => {
         const fits = all.map(t => captions(t, label)), top = Math.max(0, ...fits)
         return top ? all[fits.indexOf(top)] : undefined
       })
-      const found = marks.filter(Boolean)
+      const found = marks.filter(x => x !== undefined)
+      thing.parts = [...new Set([...found, ...thing.parts])]
       // The same title for two of them tells neither.
       if (found.length > 1 && new Set(found).size === found.length) {
         used.add(text)
@@ -264,5 +357,24 @@ export function attach(texts: string[], options: { label: string; star?: boolean
     if (i >= 0) { used.add(text); own[i]!.push(shot(i)) }
     else if (shown) { used.add(text); loose.push({ file: file.id, label: bare(alt) === bare(file.name) ? '' : alt }) }
   }
-  return { files, shots: [...loose, ...own.flat()].slice(0, MAX_SHOTS), subs, used }
+  return { files, shots: [...loose, ...own.flat()].slice(0, MAX_SHOTS), things: things.slice(0, MAX_FILES), subs, used }
+}
+
+/** One screen, by the number of its thing from 1. */
+export interface Choice { id: number; option?: number; part?: string }
+
+/** The screens that somebody else chose, in their order. Only from what was found: a number that is not there counts for nothing. */
+export function arrange({ files, things, subs, used }: Attached, picks: Choice[], options: { label: string; star?: boolean }[]): Pick<Attached, 'files' | 'shots' | 'used'> {
+  const shots: Shot[] = [], all = [...files], from = new Set(used)
+  for (const { id, option = -1, part } of picks) {
+    const thing = things[id - 1], own = options[option]
+    if (!thing) continue
+    // One part alone cannot be told from the rest of its page.
+    const mark = part && thing.parts?.includes(part) && new Set(picks.filter(p => p.id === id && p.part && thing.parts!.includes(p.part)).map(p => p.part)).size > 1 ? part : undefined
+    if (shots.length === MAX_SHOTS || shots.some(s => s.file === thing.file.id && (!s.mark || !mark || s.mark === mark))) continue
+    shots.push({ file: thing.file.id, label: own?.label ?? mark ?? thing.caption, ...(own && subs[option] && { sub: subs[option] }), ...(own?.star && { star: true }), ...(mark && { mark }) })
+    if (!all.some(f => f.id === thing.file.id)) all.push(thing.file)
+    from.add(thing.text)
+  }
+  return { files: all, shots, used: from }
 }

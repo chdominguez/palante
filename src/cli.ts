@@ -8,6 +8,7 @@ import { configPath, databasePath, inboxToken, loadConfig, type Config } from '.
 import { Devices } from './devices.ts'
 import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
+import { commandChooser } from './screens.ts'
 import { NAME } from './name.ts'
 import { Orca } from './orca.ts'
 import { loadPairing, readLink, savePairing } from './orca-phone.ts'
@@ -57,8 +58,8 @@ function serve() {
       ...(config.orca && { orca: new Orca(config.orca.command, config.orca.agent, existsSync(orcaPairing(config)) ? loadPairing(orcaPairing(config)) : undefined) }),
       ...(config.t3 && { t3: new T3({ ...config.t3, language: config.language }) }),
     },
-    config.extractor ? commandExtractor(config.extractor, config.owner) : plainExtractor,
-    { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes, projects: config.projects },
+    config.extractor ? commandExtractor(config.extractor, config.owner, config.modelSeconds) : plainExtractor,
+    { exclude: [], maxAgeDays: 7, ...config.orca, language: config.language, undoSeconds: config.undoSeconds, laterMinutes: config.laterMinutes, projects: config.projects, choose: config.screens ? commandChooser(config.screens, config.modelSeconds) : undefined },
   )
   // The first lists of models take a while.
   engine.launches.programs.list().catch(error => console.error('programs:', error.message))
