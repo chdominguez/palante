@@ -6,7 +6,7 @@ import { subsOf, type Agent, type Asked, type Entry, type Place, type Reply, typ
 const PROTOCOL = '2'
 /** What a card shows of a question. A longer command is approved where all of it can be read. */
 const VISIBLE = 140
-const ALLOW = { en: ['Allow', 'Don\'t allow'], es: ['Permitir', 'No permitir'] }
+const ALLOW = { en: ['Allow', 'Don\'t allow', 'Allow?'], es: ['Permitir', 'No permitir', '¿Permitir?'] }
 
 export interface T3Options { command: string[]; url: string; language: 'en' | 'es' }
 
@@ -112,9 +112,9 @@ export class T3 implements Source {
           }]
         }
         case 'approval_request': {
-          const what = item.prompt ?? item.reason ?? '', [allow, deny] = ALLOW[this.#options.language] as [string, string]
+          const what = item.prompt ?? item.reason ?? '', [allow, deny, ask] = ALLOW[this.#options.language] as [string, string, string]
           return [{
-            kind: 'question', pending, text: `${allow}? ${what || item.requestKind}`, options: [allow, deny], risky: [allow], permission: true,
+            kind: 'question', pending, text: `${ask} ${what || item.requestKind}`, options: [allow, deny], risky: [allow], permission: true,
             id: what && what.length <= VISIBLE && !what.includes('\n') ? item.requestId : undefined,
           }]
         }

@@ -56,6 +56,7 @@ const server = createServer((request, response) => {
 await new Promise(resolve => server.once('listening', resolve))
 after(() => { server.close(); server.closeAllConnections() })
 const t3 = new T3({ command: ['echo'], url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, language: 'en' })
+const spanish = new T3({ command: ['echo'], url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, language: 'es' })
 const payload = () => { const { commandId, ...rest } = sent.at(-1).payload; return rest }
 
 test('the threads of the owner are its agents', async () => {
@@ -80,6 +81,11 @@ test('only a clear yes gives permission', async () => {
   assert.deepEqual(await respond([0]), ['accept', undefined])
   assert.deepEqual(await respond([1]), ['decline', undefined])
   assert.deepEqual(await respond([], 'allow it later'), ['decline', 'allow it later'])
+})
+
+test('a permission is asked in the language of the deck', async () => {
+  assert.equal((await t3.read('clean'))[0]!.text, 'Allow? rm -rf build')
+  assert.equal((await spanish.read('clean'))[0]!.text, '¿Permitir? rm -rf build')
 })
 
 test('several questions go in one answer, each with what its options stand for', async () => {
