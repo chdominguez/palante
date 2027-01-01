@@ -29,6 +29,8 @@ nonisolated struct Fit: Equatable {
     init(_ picture: CGSize, page: Bool = false, on screen: CGSize, head: CGFloat, foot: CGFloat, room: CGFloat?) {
         let margin: CGFloat = page ? 14 : 0, wide = screen.width - 2 * margin, low = screen.height - foot
         size = CGSize(width: wide, height: wide * picture.height / max(1, picture.width))
+        // A page a little too long is seen better whole and smaller than going by.
+        if page, size.height > low - head, size.height * 0.65 <= low - head { size = CGSize(width: size.width * (low - head) / size.height, height: low - head) }
         let under = page ? nil : Film.under(picture, on: screen, least: 130)
         if under == 0 {
             let scale = max(screen.width / picture.width, screen.height / picture.height)
@@ -163,16 +165,17 @@ struct TileView: View {
                 .modifier(Rising(model: model, post: post.id, full: fit.full, risen: fit.risen + (down ? shift(fit) : 0)))
                 .offset(y: down ? -fit.travel : 0)
             }
-            LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: insets.top + 70)
+            LinearGradient(colors: [.black.opacity(isPage ? 0.9 : 0.5), .black.opacity(isPage ? 0.6 : 0.25), .clear], startPoint: .top, endPoint: .bottom).frame(height: insets.top + 70)
             state.frame(height: model.stage.height * 0.8)
             VStack {
                 Spacer(minLength: 0)
                 caption
             }
             .modifier(Leaving(model: model, post: post.id))
-            if let card = model.asking(post.id), model.about(card).count > 1, !post.title.isEmpty {
+            if let card = model.asking(post.id), labelled(card) {
                 Text(post.title).font(.callout).strong().foregroundStyle(.white).lineLimit(1).padding(.horizontal, 14).frame(height: 36).background(.black.opacity(0.6), in: .capsule)
                     .padding(.horizontal, 16)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .offset(y: model.room(over: card) - 48)
                     .modifier(Coming(model: model, post: post.id)).accessibilityHidden(true)
             }
@@ -182,8 +185,11 @@ struct TileView: View {
     /// Over its question a long one goes on until its end is seen in what is left.
     private func shift(_ fit: Fit) -> CGFloat {
         guard fit.travel > 0, let card = model.asking(post.id) else { return 0 }
-        return model.room(over: card) + 6 - (model.stage.height - foot)
+        // Above its name.
+        return model.room(over: card) + (labelled(card) ? -56 : 6) - (model.stage.height - foot)
     }
+    /// One of several says which it is.
+    private func labelled(_ card: String) -> Bool { model.about(card).count > 1 && !post.title.isEmpty }
 
     @ViewBuilder private var state: some View {
         if lost {

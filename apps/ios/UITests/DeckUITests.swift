@@ -674,11 +674,15 @@ import XCTest
         seen("all-clear")
         sleep(1)
         shot("feed-end")
+        app.swipeUp()
+        sleep(1)
+        shot("feed-end-down")
         any("seen-The hill goes on top").tap()
         seen("post-The hill goes on top")
         swipe(-260)
         seen("all-clear")
-        swipe(260)
+        // It is where it was left, and from its top a swipe goes back.
+        for _ in 0..<4 where !any("post-The filter by dates").waitForExistence(timeout: 2) { swipe(260) }
         seen("post-The filter by dates")
     }
     func testTheFeedInTheDark() { feed("dark", "-look", "dark") }

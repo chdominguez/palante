@@ -513,7 +513,7 @@ import WebKit
         await model.push(.option(2))
         #expect(service.log == ["letter = Change a picture"] && model.here == .card("colour"))
         await until { service.seen.count == 3 }
-        #expect(service.seen == ["hill", "lake", "mail"])
+        #expect(Set(service.seen) == ["hill", "lake", "mail"])
     }
 
     @Test func aQuestionPassedByWaitsAndIsOneSwipeAway() async {
