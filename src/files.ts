@@ -277,7 +277,12 @@ function mentions(texts: string[]): Mention[] {
           return ' '
         })
         .replace(/`([^`]+)`/g, (_, path) => (add(path.replace(/:\d+(:\d+)?$/, ''), '', bare(raw) === bare(path)), ' '))
-      for (const [path] of left.matchAll(/(?<![\w/:.@~-])(?:~\/|\.{1,2}\/|\/)?[\w.@+-]+(?:\/[\w.@+-]+)*\.\w{1,10}\b/g)) add(path, '', bare(raw) === bare(path))
+      for (const [path] of left.matchAll(/(?<![\p{L}\p{M}\p{N}_/:.@~-])(?:~\/|\.{1,2}\/|\/)?[\p{L}\p{M}\p{N}_.@+-]+(?:\/[\p{L}\p{M}\p{N}_.@+-]+)*\.\w{1,10}\b/gu)) {
+        add(path, '', bare(raw) === bare(path))
+        // Without spaces between words, the name can start at any letter of those before it. Only the ones that are there count.
+        const before = path.match(/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}ー]+/u)?.[0] ?? ''
+        for (let i = 1; i <= Math.min(before.length, 30); i++) add(path.slice(i), '', false)
+      }
     }
   }
   return found
