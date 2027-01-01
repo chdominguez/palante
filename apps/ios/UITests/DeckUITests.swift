@@ -42,7 +42,7 @@ import XCTest
     }
 
     func testPushAnswersAndUndoBringsItBack() {
-        openDeck()
+        openDeck("-undo", "30")
         shot("card")
         drag(lane("Green"), 110, 0)
         question("Which colour for the button?")
@@ -313,7 +313,7 @@ import XCTest
     }
 
     func testTheTutorialCanBeSkippedAndRepeated() {
-        open(["-fresh", "-server", "sample"])
+        open(["-fresh", "-server", "sample", "-undo", "30"])
         XCTAssert(any("start").waitForExistence(timeout: 8))
         drag(any("start"), 260, 0)
         lesson("Swipe Green to the right")
@@ -445,7 +445,7 @@ import XCTest
 
     func testFinishedWorkspaces() {
         for (more, name) in [(["-look", "dark"], "finished-dark"), (["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], "finished-largest"), ([], "finished")] {
-            open(["-taught", "YES", "-server", "finished"] + more)
+            open(["-taught", "YES", "-server", "finished", "-undo", "30"] + more)
             XCTAssert(any("lane-Close parser").waitForExistence(timeout: 12))
             XCTAssertFalse(any("lane-other").exists)
             shot(name)
@@ -486,7 +486,7 @@ import XCTest
     }
 
     func testSeveralQuestionsOneAtATime() {
-        open(["-fresh", "-taught", "YES", "-server", "steps"])
+        open(["-fresh", "-taught", "YES", "-server", "steps", "-undo", "30"])
         question("Which format do I export?")
         shot("steps-one")
         drag(lane("CSV"), 260, 0)
