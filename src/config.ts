@@ -1,8 +1,9 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Work } from './now.ts'
+import type { PushConfig } from './push.ts'
 import { PROVIDERS, type Client } from './signin.ts'
 
 export interface Config {
@@ -29,6 +30,8 @@ export interface Config {
   work?: Partial<Work>
   /** Folder where new projects go. Without it, only the repos that exist can be chosen. */
   projects?: string
+  /** Notices that arrive at once, through Apple. Without it the app looks for new cards now and then. */
+  push?: PushConfig
   stateDir: string
 }
 
@@ -54,6 +57,15 @@ function clients(path: string, raw: unknown): Record<string, Client> {
   }))
 }
 
+/** The key stays in a file of its own that nobody else can read. */
+function pushing(path: string, raw: any): PushConfig {
+  for (const name of ['key', 'keyId', 'teamId', 'topic']) if (typeof raw[name] !== 'string' || !raw[name]) throw new Error(`${path}: "push" needs "${name}"`)
+  const key = raw.key.replace(/^~(?=\/|$)/, homedir())
+  if (!existsSync(key)) throw new Error(`${path}: no key for "push" at ${key}`)
+  if (statSync(key).mode & 0o077) throw new Error(`Others can read ${key}. Run: chmod 600 ${key}`)
+  return { key, keyId: raw.keyId, teamId: raw.teamId, topic: raw.topic, sandbox: raw.sandbox === true }
+}
+
 /** Without `secrets` there is no sign-in either, for commands that serve nothing: only the service can read them. */
 export function loadConfig(path = configPath(), secrets = true): Config {
   if (!existsSync(path)) throw new Error(`No config at ${path}. Run: node setup.js`)
@@ -76,6 +88,7 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     extractor: raw.extractor,
     transcriber: raw.transcriber && new URL(raw.transcriber).href,
     work: raw.work,
+    push: secrets && raw.push ? pushing(path, raw.push) : undefined,
     projects: raw.projects?.replace(/^~(?=\/|$)/, homedir()),
     stateDir: raw.stateDir ?? dirname(home('XDG_STATE_HOME', '.local/state', name => `${name}.db`)),
   }

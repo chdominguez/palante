@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -37,4 +37,21 @@ test('a config with sign-in does not serve without its secrets', () => {
   put('sign-in.json', JSON.stringify({ origin: 'https://deck.example.com', logins: ['github:me'], signIn: { github: { clientId: 'x' } } }))
   assert.throws(() => loadConfig(join(root, 'sign-in.json')), /github-secret/)
   assert.deepEqual(loadConfig(join(root, 'sign-in.json'), false).logins, ['github:me'])
+})
+
+test('the key for notices is a file that only its owner reads', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'palante-push-')), path = join(folder, 'config.json'), key = join(folder, 'push.p8')
+  const save = (push: unknown) => writeFileSync(path, JSON.stringify({ origin: 'https://deck.example.com', logins: ['me@example.com'], push }))
+  save(undefined)
+  assert.equal(loadConfig(path).push, undefined)
+  save({ key })
+  assert.throws(() => loadConfig(path), /"push" needs "keyId"/)
+  const push = { key, keyId: 'KEY1234567', teamId: 'TEAM123456', topic: 'com.example.deck' }
+  save(push)
+  assert.throws(() => loadConfig(path), /no key/)
+  writeFileSync(key, 'x', { mode: 0o644 })
+  assert.throws(() => loadConfig(path), /chmod 600/)
+  chmodSync(key, 0o600)
+  assert.deepEqual(loadConfig(path).push, { ...push, sandbox: false })
+  assert.equal(loadConfig(path, false).push, undefined)
 })

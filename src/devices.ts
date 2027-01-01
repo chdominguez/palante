@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { Store } from './store.ts'
 
-export interface Device { id: string; name: string; login: string; since: number; seen: number }
+export interface Device { id: string; name: string; login: string; since: number; seen: number; /** Where Apple finds it, when it takes notices. */ push?: string }
 
 const MINUTES = 5
 export const secret = (bytes = 32) => randomBytes(bytes).toString('base64url')
@@ -52,11 +52,26 @@ export class Devices {
     return device
   }
 
+  /** Undefined when it does not want notices any more. */
+  setPush(id: string, push: string | undefined) {
+    for (const [key, d] of this.#store.all<Device>('device:')) {
+      // A phone that was connected again keeps its address, and would be told twice.
+      if (d.id !== id && push && d.push === push) this.#store.write(key, { ...d, push: undefined })
+      if (d.id === id && d.push !== push) this.#store.write(key, { ...d, push })
+    }
+    if (!push) this.#store.forget(`told:${id}`)
+  }
+  /** Only the ones that may still open the deck. */
+  pushed(): { id: string; push: string }[] {
+    return this.list().flatMap(({ id, push, login }) => (push && (!login || this.#logins.has(login)) ? [{ id, push }] : []))
+  }
+
   list(): Device[] { return this.#store.all<Device>('device:').map(([, d]) => d).sort((a, b) => b.since - a.since) }
 
   remove(id: string): boolean {
     const found = this.#store.all<Device>('device:').find(([, d]) => d.id === id)
     if (found) this.#store.forget(found[0])
+    this.#store.forget(`told:${id}`)
     return !!found
   }
 }

@@ -5,6 +5,8 @@ import { DECISIONS, type Act } from './record.ts'
 /** Cards as JSON documents in SQLite, a small key-value table, and the record of what the owner decided, which only grows. */
 export class Store {
   #db: DatabaseSync
+  /** Goes up with each change, so that who waits for one does not read it all again. */
+  version = 0
   constructor(path: string) {
     this.#db = new DatabaseSync(path, { timeout: 3000 })
     this.#db.exec(`PRAGMA journal_mode = WAL;
@@ -20,6 +22,7 @@ export class Store {
   }
   save(card: Card): Card {
     card.updatedAt = Date.now()
+    this.version++
     const live = card.state === 'answered' || card.state === 'gone' ? 0 : 1
     this.#db.prepare('INSERT OR REPLACE INTO cards VALUES (?, ?, ?, ?)').run(card.id, live, card.updatedAt, JSON.stringify(card))
     return card
@@ -62,8 +65,12 @@ export class Store {
       .map(r => [r.key as string, JSON.parse(r.value as string)])
   }
   write(key: string, value: unknown) {
+    this.version++
     this.#db.prepare('INSERT OR REPLACE INTO kv VALUES (?, ?)').run(key, JSON.stringify(value))
   }
-  forget(key: string) { this.#db.prepare('DELETE FROM kv WHERE key = ?').run(key) }
+  forget(key: string) {
+    this.version++
+    this.#db.prepare('DELETE FROM kv WHERE key = ?').run(key)
+  }
   close() { this.#db.close() }
 }

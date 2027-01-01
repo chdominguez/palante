@@ -12,6 +12,7 @@ import { NAME } from './name.ts'
 import { Orca } from './orca.ts'
 import { loadPairing, readLink, savePairing } from './orca-phone.ts'
 import { path, print, qr } from './qr.ts'
+import { apple, Pusher } from './push.ts'
 import { createApp } from './server.ts'
 import { add, configure, HOSTS, panel, publish, type Host } from './setup.ts'
 import { SignIn } from './signin.ts'
@@ -74,6 +75,10 @@ function serve() {
   app.listen(config.port, '127.0.0.1', () => console.log(`${NAME} on 127.0.0.1:${config.port}, process ${process.pid}, open ${config.origin}`))
   engine.tick()
   const timer = setInterval(() => engine.tick(), 4000)
+  if (config.push) {
+    const pusher = new Pusher(store, new Devices(store, config.origin, config.logins), apple(config.push))
+    setInterval(() => { const { cards, later } = engine.view(); void pusher.look(cards, later) }, 2000)
+  }
   const stop = () => { clearInterval(timer); engine.stop(); app.close(); app.closeAllConnections(); store.close(); process.exit(0) }
   process.on('SIGTERM', stop)
   process.on('SIGINT', stop)
