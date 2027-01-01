@@ -54,23 +54,18 @@ Open http://localhost:4190 and push a lane with the mouse.
 On the computer where your agents run, you need:
 
 - Node 24 or later
-- [Orca](https://github.com/stablyai/orca) or [T3 Code](https://github.com/pingdotgg/t3code), open
-- [Tailscale](https://tailscale.com/download), on this computer and on your phone, with [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) on. For a deck on your own domain, see [Sign-in](docs/configuration.md#sign-in)
+- [Orca](https://github.com/stablyai/orca) or [T3 Code](https://github.com/pingdotgg/t3code), open. With neither, the deck takes [the questions of your scripts](docs/guide.md#questions-from-scripts)
+- For your phone, [Tailscale](https://tailscale.com/download) on this computer and on the phone, with [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) on. Without it only this computer opens the deck. For one on your own domain, see [Sign-in](docs/configuration.md#sign-in)
 - Optional: [Claude Code](https://claude.com/claude-code), which finds the question inside a long report, and the [GitHub CLI](https://cli.github.com), which brings the pull requests with their checks. From GitLab, Gitea or Bitbucket Server the cards have the changes, which come from git
 
-**With Orca**, in one of its terminals:
+Then, in a terminal of Orca, or in one where the `t3` command works (`npx t3@latest install` adds it):
 
 ```bash
 git clone https://github.com/chdominguez/palante
 node palante/setup.js
 ```
 
-**With T3 Code**, in a terminal where the `t3` command works (`npx t3@latest install` adds it):
-
-```bash
-git clone https://github.com/chdominguez/palante
-node palante/setup.js t3
-```
+It finds which of the two is there. With both, name the one to add: `node palante/setup.js t3`.
 
 The setup writes the settings, starts the server, gives it an address that only your Tailscale reaches, and ends with the code for your phone. In Orca it also adds a panel to the sidebar, after asking you. Run it again whenever you like: it only does what is missing.
 

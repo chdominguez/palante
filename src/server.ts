@@ -3,7 +3,7 @@ import { closeSync, createReadStream, readFileSync, readdirSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, join } from 'node:path'
 import type { Card } from './cards.ts'
-import type { Config } from './config.ts'
+import { isLocal, type Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { placeOf } from './push.ts'
 import { Conflict, type Engine } from './engine.ts'
@@ -22,6 +22,8 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 }
+/** What a proxy says of whoever it brings. */
+const PROXY = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'via']
 const HEADERS = {
   'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'x-content-type-options': 'nosniff',
@@ -146,7 +148,9 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       if (!login) throw new HttpError(401, 'Sign in')
     } else if (!device) {
       login = String(req.headers['tailscale-user-login'] ?? '').toLowerCase()
-      if (!logins.has(login)) throw new HttpError(403, 'Not allowed')
+      // At localhost there is nobody to ask who comes: it is somebody at this computer, unless a proxy brought them.
+      const here = !login && isLocal(config.origin) && !PROXY.some(name => req.headers[name])
+      if (!here && !logins.has(login)) throw new HttpError(403, 'Not allowed')
     }
     if (req.method !== 'GET' && req.headers.origin !== config.origin) throw new HttpError(403, 'Wrong origin')
     return device ? { who: 'device', device: device.id, name: device.name } : { who: 'owner', login }

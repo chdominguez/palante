@@ -1,15 +1,17 @@
 # Configuration
 
-[The setup](../README.md#install) writes `~/.config/palante/config.json` for you. `PALANTE_CONFIG` names another file.
+[The setup](../README.md#install) writes `~/.config/palante/config.json` for you. `PALANTE_CONFIG` names another file. Only `origin` is always needed. A value that cannot be stops the server with the name of its key, and a key that nobody reads is told in the log.
 
 | Key | Meaning |
 |---|---|
-| `origin` | The exact address you open. |
+| `origin` | The exact address you open. At `http://localhost` and a port, only this computer opens the deck, and nobody has to sign in. |
+| `port` | Where the server listens on this computer. 4180 by default. |
 | `logins` | Who may open the deck: Tailscale logins, or accounts with `signIn`. |
 | `signIn` | GitHub or Google sign-in, for a deck on its own address. |
 | `owner` | Name your agents use for you, so questions can say "you". |
-| `language` | `en` or `es`, for the messages your agents get. The screen follows the browser. |
+| `language` | The code of your language, for the messages your agents get and for auto voice. Those messages are in English and Spanish, and any other language gets them in English. The screen follows the browser. |
 | `undoSeconds`, `laterMinutes` | How long an answer can be undone, and how long "not now" lasts. |
+| `orca.command`, `t3.command` | How to call each program, as a list, when it is not on the path: `["/opt/orca/bin/orca"]`. |
 | `orca.exclude` | Workspace names or session ids to leave out. |
 | `orca.maxAgeDays` | Chats quiet for longer are left out. |
 | `orca.agent` | Which agent starts until you choose another: an id from `orca agent installed`. The first of that list by default. |
@@ -21,6 +23,7 @@
 | `limits` | What a card takes of the files that an agent names: `{ "fileMB": 500, "textMB": 2, "pageMB": 20, "files": 24, "screens": 10 }`. Write only the ones you change. |
 | `work` | What runs on your machines, for the [Now](guide.md#now) list. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
+| `stateDir` | Folder of the decisions. `~/.local/state/palante` by default. |
 
 ## Extractor
 
@@ -39,17 +42,32 @@ tailscale serve --bg --https 8490 http://127.0.0.1:4180
 
 ## Keep it running
 
-`node src/cli.ts start` runs the server in the background, and `status` says whether it is up. To start it with the computer, use the service in [`deploy/palante.service`](../deploy/palante.service).
+`node src/cli.ts start` runs the server in the background, and `status` says whether it is up. To start it with the computer, `service` prints a service with the paths of your clone and the programs on your path. Run it in a terminal where your agents work.
 
-After a change in the settings, start it again: `systemctl --user restart palante` with the service. Without it, end the process that the first line of `~/.local/state/palante/serve.log` names, and run `start`.
+On Linux, with systemd:
+
+```bash
+mkdir -p ~/.config/systemd/user && node src/cli.ts service > ~/.config/systemd/user/palante.service
+systemctl --user daemon-reload && systemctl --user enable --now palante
+loginctl enable-linger
+```
+
+On a Mac:
+
+```bash
+node src/cli.ts service > ~/Library/LaunchAgents/palante.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/palante.plist
+```
+
+After a change in the settings, start it again: `systemctl --user restart palante`, or `launchctl kickstart -k gui/$(id -u)/palante` on a Mac. Without a service, end the process that the first line of `~/.local/state/palante/serve.log` names, and run `start`.
 
 ## Sign-in
 
-With Tailscale there is nothing to do: it already knows who you are. For a deck on its own address, behind your own HTTPS proxy, register an OAuth app with GitHub or Google and give it the callback `<origin>/auth/github/callback` or `<origin>/auth/google/callback`. Then:
+With Tailscale, or on this computer alone, there is nothing to do. For a deck on its own address, behind your own HTTPS proxy, register an OAuth app with GitHub or Google and give it the callback `<origin>/auth/github/callback` or `<origin>/auth/google/callback`. Then:
 
 ```json
 "logins": ["github:your-name", "google:you@example.com"],
 "signIn": { "github": { "clientId": "..." }, "google": { "clientId": "..." } }
 ```
 
-The client secrets are never in the config. Palante reads them as systemd credentials named `github-secret` and `google-secret`, for example with `LoadCredentialEncrypted=github-secret` in the service. You sign in once per browser, and it lasts a year. Removing a login from the config ends its sessions.
+The client secrets are never in the config. Put each one in a file that only you can read, and name it next to its `clientId`: `"secretFile": "~/.config/palante/github-secret"`. With systemd they can also be credentials named `github-secret` and `google-secret`, for example with `LoadCredentialEncrypted=github-secret` in the service. You sign in once per browser, and it lasts a year. Removing a login from the config ends its sessions.

@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { promisify } from 'node:util'
-import type { Config } from './config.ts'
+import { isLocal, type Config } from './config.ts'
 
 /** The programs that run agents, as the config names them. */
 export const HOSTS = ['orca', 't3'] as const
@@ -13,16 +13,22 @@ export type Host = typeof HOSTS[number]
 const root = join(import.meta.dirname, '..')
 const output = async (command: string, ...args: string[]) => (await promisify(execFile)(command, args, { timeout: 60_000, maxBuffer: 32 << 20 })).stdout
 
-/** On a Mac its command may live only inside the app. */
+/** The program that is here, when nobody says which. Another program is called orca too, the screen reader of many Linux desktops: only this one speaks JSON. */
+export async function installed(): Promise<Host | undefined> {
+  const reply = await output('orca', 'agent', 'list', '--json').catch(error => String(error.stdout ?? ''))
+  if (reply.trimStart().startsWith('{')) return 'orca'
+  return output('t3', '--version').then(() => 't3' as const, () => undefined)
+}
+
+/** Undefined when it is not installed. On a Mac its command may live only inside the app. */
 async function tailscale() {
   for (const command of ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']) {
     try {
       const status = JSON.parse(await output(command, 'status', '--json'))
       if (status.BackendState === 'Running') return { command, status }
-      break
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') break }
+    } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue }
+    throw new Error('Tailscale is not on. Turn it on and run this again. For a deck without it, see Sign-in in docs/configuration.md')
   }
-  throw new Error('Tailscale is not on. Install it from https://tailscale.com/download, turn it on and run this again. For a deck without it, see Sign-in in docs/configuration.md')
 }
 /** The ports `tailscale serve` has in use. */
 const taken = async (command: string) => Object.keys(JSON.parse(await output(command, 'serve', 'status', '--json')).TCP ?? {}).map(Number)
@@ -31,27 +37,44 @@ const free = (port: number) => new Promise<boolean>(resolve => {
   const probe = createServer().on('error', () => resolve(false)).listen(port, '127.0.0.1', () => probe.close(() => resolve(true)))
 })
 
-/** Writes the config of a new install: the address of this computer in Tailscale, for whoever is signed in to it here. */
-export async function configure(path: string, source: Host) {
-  const { command, status } = await tailscale(), login = status.User?.[status.Self.UserID]?.LoginName
+/** The address of this computer in Tailscale, for whoever is signed in to it here. Undefined without Tailscale. */
+async function address(path: string) {
+  const found = await tailscale()
+  if (!found) return
+  const { command, status } = found, login = status.User?.[status.Self.UserID]?.LoginName
   // A computer with a tag belongs to nobody.
   if (!login?.includes('@')) throw new Error(`Tailscale does not say who you are here. Copy config.example.json to ${path} and edit it`)
-  const { extractor } = JSON.parse(readFileSync(join(root, 'config.example.json'), 'utf8')), used = await taken(command)
-  let outside = 8490, port = 4180
+  const used = await taken(command)
+  let outside = 8490
   while (used.includes(outside)) outside++
+  return { origin: `https://${status.Self.DNSName.replace(/\.$/, '')}:${outside}`, logins: [login] }
+}
+
+/** Writes the config of a new install. Without Tailscale, the deck is for this computer. */
+export async function configure(path: string, source?: Host) {
+  const { extractor } = JSON.parse(readFileSync(join(root, 'config.example.json'), 'utf8')), far = await address(path)
+  let port = 4180
   while (!await free(port)) port++
   const config = {
-    origin: `https://${status.Self.DNSName.replace(/\.$/, '')}:${outside}`,
+    ...(far ?? { origin: `http://localhost:${port}` }),
     port,
-    logins: [login],
-    language: Intl.DateTimeFormat().resolvedOptions().locale.startsWith('es') ? 'es' : 'en',
-    [source]: {},
+    language: new Intl.Locale(Intl.DateTimeFormat().resolvedOptions().locale).language,
+    ...(source && { [source]: {} }),
     ...(await output(extractor[0], '--version').then(() => ({ extractor }), () => ({}))),
   }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
   console.log(`Settings are in ${path}`)
   if ('extractor' in config) console.log(`Claude picks out the questions of your agents, and that counts against your plan. To turn it off, remove "extractor" there`)
+  else if (source) console.log('No model reads your agents yet, so only plain questions at the end of a message are found. To use one, see Extractor in docs/configuration.md')
+}
+
+/** Gives a deck that only this computer opened its address in Tailscale, once there is one. */
+export async function reach(path: string) {
+  const config = JSON.parse(readFileSync(path, 'utf8')), far = isLocal(config.origin) && !config.signIn && await address(path)
+  if (!far) return false
+  writeFileSync(path, JSON.stringify({ ...config, ...far }, null, 2) + '\n')
+  return true
 }
 
 /** Another program next to the one that is there. */
@@ -71,7 +94,9 @@ const show = (command: string, ...args: string[]) => new Promise<boolean>(resolv
 export async function publish({ origin, port, signIn }: Pick<Config, 'origin' | 'port' | 'signIn'>) {
   const { protocol, hostname, port: outside } = new URL(origin)
   if (signIn || protocol !== 'https:' || !hostname.endsWith('.ts.net')) return
-  const { command } = await tailscale()
+  const found = await tailscale()
+  if (!found) throw new Error(`${origin} needs Tailscale. Install it from https://tailscale.com/download and run this again`)
+  const { command } = found
   if ((await taken(command)).includes(Number(outside || 443))) return
   const args = ['serve', '--bg', '--https', outside || '443', `http://127.0.0.1:${port}`]
   if (await show(command, ...args)) return
@@ -103,4 +128,27 @@ export async function panel(command: string[]) {
   if (reply.ok) reply = await plugin(command, 'open', reply.result.pluginKey)
   if (!reply.ok) console.log(`\nNo panel in Orca: ${reply.error?.message.split('\n')[0]}`)
   return Boolean(reply.ok)
+}
+
+/** What keeps the server on, for the service manager of this system: with the clone, the Node and the programs that are found here now. */
+export function service(system: string = process.platform) {
+  const cli = join(root, 'src/cli.ts'), paths = process.env.PATH ?? ''
+  if (system === 'darwin') {
+    const text = (value: string) => `<string>${value.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</string>`
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key>${text('palante')}
+  <key>ProgramArguments</key><array>${[process.execPath, cli, 'serve'].map(text).join('')}</array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key>${text(paths)}</dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>Umask</key><integer>63</integer>
+</dict></plist>`
+  }
+  const text = (value: string) => `"${value.replaceAll('%', '%%').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+  return readFileSync(join(root, 'deploy/palante.service'), 'utf8').trim()
+    .replace(/^#.*\n/gm, '')
+    .replace(/^ExecStart=.*/m, () => `ExecStart=${[process.execPath, cli].map(text).join(' ')} serve`)
+    .replace(/^Environment=PATH=.*/m, () => `Environment=${text(`PATH=${paths}`)}`)
 }

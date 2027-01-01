@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import type { Limits } from './files.ts'
 import type { Work } from './now.ts'
 import type { PushConfig } from './push.ts'
@@ -11,13 +11,16 @@ export interface Config {
   /** Public address the browser uses. Requests for any other host are refused. */
   origin: string
   port: number
-  /** Who may open the deck: Tailscale logins, or `github:name` and `google:address` with `signIn`. */
+  /** Who may open the deck: Tailscale logins, or `github:name` and `google:address` with `signIn`. None is needed for a deck that only this computer opens. */
   logins: string[]
   /** Accounts elsewhere to sign in with. When it is set, the Tailscale login no longer counts. */
   signIn?: Record<string, Client>
   /** Name the agents use for you, so a question can say "you" instead. */
   owner: string
+  /** Of the words that go to the agents. */
   language: 'en' | 'es'
+  /** What the owner speaks, for the speech server: the same, or a language those words are not in yet. */
+  speech?: string
   undoSeconds: number
   laterMinutes: number
   orca?: { command: string[]; agent?: string; exclude: string[]; maxAgeDays: number }
@@ -54,40 +57,84 @@ export function databasePath(stateDir: string) {
   return places.find(p => existsSync(p)) ?? places[0]!
 }
 
-/** Secrets come from the service manager, never from the config file. */
-function clients(path: string, raw: unknown): Record<string, Client> {
-  return Object.fromEntries(Object.entries(raw as Record<string, any>).map(([name, value]) => {
+const whole = (path: string) => path.replace(/^~(?=\/|$)/, homedir())
+function mine(path: string) {
+  if (statSync(path).mode & 0o077) throw new Error(`Others can read ${path}. Run: chmod 600 ${path}`)
+  return path
+}
+
+/** Secrets come from a file of their own or from systemd, never from the config file. */
+function clients(path: string, raw: Record<string, any>): Record<string, Client> {
+  return Object.fromEntries(Object.entries(raw).map(([name, value]) => {
     if (!Object.hasOwn(PROVIDERS, name) || typeof value?.clientId !== 'string') throw new Error(`${path}: "signIn" takes github or google, each with a "clientId"`)
-    const file = join(process.env.CREDENTIALS_DIRECTORY ?? '', `${name}-secret`)
-    if (!process.env.CREDENTIALS_DIRECTORY || !existsSync(file)) throw new Error(`Sign-in with ${name} needs the systemd credential "${name}-secret"`)
-    return [name, { id: value.clientId, secret: readFileSync(file, 'utf8').trim() }]
+    const file = value.secretFile ? whole(value.secretFile) : join(process.env.CREDENTIALS_DIRECTORY ?? '', `${name}-secret`)
+    if (!(value.secretFile || process.env.CREDENTIALS_DIRECTORY) || !existsSync(file)) throw new Error(`Sign-in with ${name} needs its secret: the file that "secretFile" names, or the systemd credential "${name}-secret"`)
+    return [name, { id: value.clientId, secret: readFileSync(value.secretFile ? mine(file) : file, 'utf8').trim() }]
   }))
 }
 
 /** The key stays in a file of its own that nobody else can read. */
 function pushing(path: string, raw: any): PushConfig {
   for (const name of ['key', 'keyId', 'teamId', 'topic']) if (typeof raw[name] !== 'string' || !raw[name]) throw new Error(`${path}: "push" needs "${name}"`)
-  const key = raw.key.replace(/^~(?=\/|$)/, homedir())
+  const key = whole(raw.key)
   if (!existsSync(key)) throw new Error(`${path}: no key for "push" at ${key}`)
-  if (statSync(key).mode & 0o077) throw new Error(`Others can read ${key}. Run: chmod 600 ${key}`)
-  return { key, keyId: raw.keyId, teamId: raw.teamId, topic: raw.topic, sandbox: raw.sandbox === true }
+  return { key: mine(key), keyId: raw.keyId, teamId: raw.teamId, topic: raw.topic, sandbox: raw.sandbox === true }
 }
+
+type Check = [(value: any) => boolean, string]
+const between = (min: number, max = Infinity, round = false): Check =>
+  [v => typeof v === 'number' && v >= min && v <= max && (!round || Number.isInteger(v)), `has to be a ${round ? 'whole ' : ''}number ${max === Infinity ? `from ${min} up` : `from ${min} to ${max}`}`]
+const words = (min: number): Check => [v => Array.isArray(v) && v.length >= min && v.every(x => typeof x === 'string'), 'has to be a list of texts, like ["one", "two"]']
+const text: Check = [v => typeof v === 'string', 'has to be a text'], group: Check = [v => typeof v === 'object' && !Array.isArray(v), 'has to be a group of settings, like {}']
+const address: Check = [v => typeof v === 'string' && /^https?:$/.test(URL.parse(v)?.protocol ?? ''), 'has to be an address, like http://127.0.0.1:4182']
+const folder: Check = [v => typeof v === 'string' && isAbsolute(whole(v)), 'has to be a whole path, like ~/Projects']
+/** What every setting takes. One that is not here is nobody's, and is told. */
+const SETTINGS: Record<string, Check> = {
+  origin: [v => typeof v === 'string' && URL.parse(v)?.origin === v, 'must be the address you open, like https://box.example.ts.net:8490'],
+  port: between(1, 65_535, true), logins: words(1), signIn: group, owner: text,
+  language: [v => { try { return Intl.getCanonicalLocales(v).length === 1 } catch { return false } }, 'has to be the code of a language, like en or es'],
+  undoSeconds: between(0, 600), laterMinutes: between(0),
+  orca: group, 'orca.command': words(1), 'orca.agent': text, 'orca.exclude': words(0), 'orca.maxAgeDays': between(0),
+  t3: group, 't3.command': words(1), 't3.url': address,
+  extractor: words(1), screens: [v => v === false || words(1)[0](v), 'has to be a list of texts, or false'], modelSeconds: between(1, 3600),
+  limits: group, 'limits.fileMB': between(0), 'limits.textMB': between(0), 'limits.pageMB': between(0), 'limits.files': between(0, 1000, true), 'limits.screens': between(0, 100, true),
+  transcriber: address, projects: folder, stateDir: folder, push: group,
+  work: group, 'work.command': words(1), 'work.machines': group, 'work.here': text,
+}
+/** The settings that nobody reads, which are often one with a slip in its name. */
+function check(path: string, raw: any): string[] {
+  for (const [name, [fits, says]] of Object.entries(SETTINGS)) {
+    const value = name.split('.').reduce((at, key) => at?.[key], raw)
+    if (value !== undefined && value !== null && !fits(value)) throw new Error(`${path}: "${name}" ${says}`)
+  }
+  const names = Object.keys(SETTINGS), groups = ['orca', 't3', 'work', 'limits']
+  return [...Object.keys(raw), ...groups.flatMap(g => Object.keys(raw[g] ?? {}).map(key => `${g}.${key}`))].filter(name => !names.includes(name))
+}
+
+/** A deck at this address is only for who sits at this computer: nobody else can come to it. */
+export const isLocal = (origin: string) => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
 
 /** Without `secrets` there is no sign-in either, for commands that serve nothing: only the service can read them. */
 export function loadConfig(path = configPath(), secrets = true): Config {
   if (!existsSync(path)) throw new Error(`No config at ${path}. Run: node setup.js`)
-  const raw = JSON.parse(readFileSync(path, 'utf8'))
-  if (typeof raw.origin !== 'string' || new URL(raw.origin).origin !== raw.origin) {
-    throw new Error(`${path}: "origin" must be the address you open, like https://box.example.ts.net:8490`)
+  let raw
+  try { raw = JSON.parse(readFileSync(path, 'utf8')) } catch (error) { throw new Error(`${path} is not valid JSON: ${(error as Error).message}`) }
+  const unknown = check(path, raw)
+  if (!raw.origin) throw new Error(`${path}: "origin" ${SETTINGS.origin![1]}`)
+  if (!raw.logins && !isLocal(raw.origin)) throw new Error(`${path}: "logins" must list who may open the deck`)
+  const speech = new Intl.Locale(raw.language ?? 'en').language
+  if (secrets) {
+    if (unknown.length) console.error(`${path}: nothing reads ${unknown.map(name => `"${name}"`).join(', ')}`)
+    if (!['en', 'es'].includes(speech)) console.error(`There are no words in "${speech}" yet: your agents get English`)
   }
-  if (!Array.isArray(raw.logins) || !raw.logins.length) throw new Error(`${path}: "logins" must list who may open the deck`)
   return {
     origin: raw.origin,
     port: raw.port ?? 4180,
-    logins: raw.logins,
+    logins: raw.logins ?? [],
     signIn: secrets && raw.signIn ? clients(path, raw.signIn) : undefined,
     owner: raw.owner ?? '',
-    language: raw.language === 'es' ? 'es' : 'en',
+    language: speech === 'es' ? 'es' : 'en',
+    speech,
     undoSeconds: raw.undoSeconds ?? 5,
     laterMinutes: raw.laterMinutes ?? 60,
     orca: raw.orca && { command: ['orca'], exclude: [], maxAgeDays: 7, ...raw.orca },
@@ -99,8 +146,8 @@ export function loadConfig(path = configPath(), secrets = true): Config {
     transcriber: raw.transcriber && new URL(raw.transcriber).href,
     work: raw.work,
     push: secrets && raw.push ? pushing(path, raw.push) : undefined,
-    projects: raw.projects?.replace(/^~(?=\/|$)/, homedir()),
-    stateDir: raw.stateDir ?? dirname(home('XDG_STATE_HOME', '.local/state', name => `${name}.db`)),
+    projects: raw.projects && whole(raw.projects),
+    stateDir: raw.stateDir ? whole(raw.stateDir) : dirname(home('XDG_STATE_HOME', '.local/state', name => `${name}.db`)),
   }
 }
 

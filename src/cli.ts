@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { configPath, databasePath, inboxToken, loadConfig, type Config } from './config.ts'
+import { configPath, databasePath, inboxToken, isLocal, loadConfig, type Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
@@ -16,15 +16,16 @@ import { loadPairing, readLink, savePairing } from './orca-phone.ts'
 import { path, print, qr } from './qr.ts'
 import { apple, Pusher } from './push.ts'
 import { createApp } from './server.ts'
-import { add, configure, HOSTS, panel, publish, type Host } from './setup.ts'
+import { add, configure, HOSTS, installed, panel, publish, reach, service, type Host } from './setup.ts'
 import { SignIn } from './signin.ts'
 import { Store } from './store.ts'
 import { T3 } from './t3.ts'
 import { httpTranscriber } from './voice.ts'
 
-const HELP = `palante setup [t3]        from a new clone to a phone: settings, server, address and the panel in Orca, or T3 Code
+const HELP = `palante setup [orca|t3]   from a new clone to a phone: settings, server, address and the panel in Orca, or T3 Code
 palante serve
 palante start             the same, in the background
+palante service           prints the service that keeps it running, for systemd or for launchd on a Mac
 palante status [--json]   whether it is running, and the phones that are connected
 palante pair [--json]     a QR code and an address that connect one phone
 palante devices           the phones that are connected
@@ -68,7 +69,7 @@ function serve() {
   const app = createApp({
     config, store, engine, token: inboxToken(config.stateDir), web: join(import.meta.dirname, '../web'),
     signIn: config.signIn && new SignIn(store, config.origin, config.logins, config.signIn),
-    transcribe: config.transcriber ? httpTranscriber(config.transcriber, config.language) : undefined,
+    transcribe: config.transcriber ? httpTranscriber(config.transcriber, config.speech ?? config.language) : undefined,
   })
   app.on('error', (error: NodeJS.ErrnoException) => {
     console.error(error.code === 'EADDRINUSE' ? `Port ${config.port} is taken by another program` : error.message)
@@ -114,10 +115,11 @@ async function start() {
 }
 
 /** Run again, it only does what is missing. */
-async function setup(source: Host = 'orca') {
-  if (!HOSTS.includes(source)) throw new Error(HELP)
-  if (!existsSync(configPath())) await configure(configPath(), source)
-  else if (add(configPath(), source) && await running(settings())) console.log('Restart the server to add it')
+async function setup(asked?: Host) {
+  if (asked && !HOSTS.includes(asked)) throw new Error(HELP)
+  const source = asked ?? await installed(), path = configPath()
+  if (!existsSync(path)) await configure(path, source)
+  else if ([source && add(path, source), await reach(path)].includes(true) && await running(settings())) console.log('Restart the server to take the new settings')
   // Without it the phone would connect to an empty deck.
   if (source === 't3') {
     const { t3, language } = settings(), server = new T3({ ...t3!, language })
@@ -128,8 +130,10 @@ async function setup(source: Host = 'orca') {
     })
     await answers(5)
   }
+  if (!source && !settings().orca && !settings().t3) console.log('Neither Orca nor T3 Code is here. The deck has what your scripts ask with: palante ask')
   await start()
-  await publish(loadConfig(undefined, false))
+  await publish(settings())
+  if (isLocal(settings().origin)) return console.log('Only this computer can open it. For your phone, install Tailscale from https://tailscale.com/download and run this again, or see Sign-in in docs/configuration.md')
   if (source === 'orca' && await panel(settings().orca!.command)) return console.log('\nIn Orca, press "Connect a phone"')
   console.log('Scan this with the app\n')
   pair(false)
@@ -208,6 +212,7 @@ try {
   else if (command === 'ask') await ask(args)
   else if (command === 'close') await close(args)
   else if (command === 'start') await start()
+  else if (command === 'service') console.log(service())
   else if (command === 'status') await status(args.includes('--json'))
   else if (command === 'pair') pair(args.includes('--json'))
   else if (command === 'devices') list()

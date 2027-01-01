@@ -124,4 +124,4 @@ Sound goes to the server in `transcriber`, which can be any with the OpenAI tran
 uv run --script deploy/transcribe.py
 ```
 
-To keep it running, see [`deploy/palante-voice.service`](../deploy/palante-voice.service). The microphone closes when you leave the page. Safari asks for it on every visit until you choose Allow in the settings of the website.
+To keep it running with systemd, see [`deploy/palante-voice.service`](../deploy/palante-voice.service). The microphone closes when you leave the page. Safari asks for it on every visit until you choose Allow in the settings of the website.
