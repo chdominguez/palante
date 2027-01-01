@@ -209,12 +209,12 @@ struct RecapView: View {
         case total, month, noes, flock, sum
         var scheme: ColorScheme { self == .flock || self == .sum ? .light : .dark }
     }
+    private var pages: [Page] { recap.map { recap in Page.allCases.filter { $0 != .noes || recap.denied > 0 } } ?? [] }
 
     var body: some View {
         ZStack {
             Color.ink
             if let recap {
-                let pages = Page.allCases.filter { $0 != .noes || recap.denied > 0 }
                 TabView(selection: $page) {
                     ForEach(pages, id: \.self) { one in
                         Growing(on: page == one) { RecapPage(page: one, recap: recap, grown: $0) }
@@ -231,11 +231,6 @@ struct RecapView: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .overlay(alignment: .bottom) {
-                    // The ones of the system are white, also on white.
-                    HStack(spacing: 9) { ForEach(pages, id: \.self) { Circle().fill(.text.opacity($0 == page ? 1 : 0.25)).frame(width: 7, height: 7) } }
-                        .padding(.bottom, 40).accessibilityHidden(true)
-                }
             } else if let trouble {
                 VStack(spacing: 20) {
                     Label(Say.trouble(trouble), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.caution)
@@ -245,6 +240,11 @@ struct RecapView: View {
             } else { ProgressView() }
         }
         .ignoresSafeArea()
+        .overlay(alignment: .bottom) {
+            // The ones of the system are white, also on white.
+            HStack(spacing: 9) { ForEach(pages, id: \.self) { Circle().fill(.text.opacity($0 == page ? 1 : 0.25)).frame(width: 7, height: 7) } }
+                .padding(.bottom, 14).accessibilityHidden(true)
+        }
         .overlay(alignment: .topTrailing) { RoundButton(icon: "xmark", label: "Close") { dismiss() }.padding(.trailing, 14).padding(.top, 8).accessibilityIdentifier("close") }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .preferredColorScheme(page.scheme)
