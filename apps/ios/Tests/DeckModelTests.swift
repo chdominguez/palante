@@ -676,8 +676,22 @@ import WebKit
             "<section><h2>" + name + "</h2><div style='width:240px;height:200px;background:#246'></div><p style='margin:0;width:240px;line-height:20px'><b>Risk</b> one<br>two<br>three</p></section>"
         }
         let html = "<!doctype html>" + part("A") + part("B")
-        let image = try await Cage.draw(html, part: "A", of: ["A", "B"], look: EnvironmentValues(), room: CGSize(width: 360, height: 560))
+        let (image, more) = try await Cage.draw(html, part: "A", of: ["A", "B"], look: EnvironmentValues(), room: CGSize(width: 360, height: 560))
+        #expect(!more)
         #expect(abs(image.size.width - 260) < 4 && abs(image.size.height - 280) < 4, "\(image.size)")
+    }
+
+    @Test func aLongPageShowsItsStartAtItsSize() async throws {
+        let room = CGSize(width: 360, height: 560)
+        func draw(_ body: String) async throws -> (image: UIImage, more: Bool) { try await Cage.draw("<!doctype html><body style='margin:0'>" + body, part: nil, of: [], look: EnvironmentValues(), room: room) }
+        let words = String(repeating: "<p>" + String(repeating: "Something to read. ", count: 20) + "</p>", count: 20)
+        let long = try await draw(words)
+        #expect(long.more && long.image.size.width <= 380 && abs(long.image.size.height / long.image.size.width - 560 / 360) < 0.02, "\(long.image.size)")
+        // A letter of a fixed width is not cut at its side.
+        let letter = try await draw("<table width=600 style='background:#fff'><tr><td>" + words + "</table>")
+        #expect(letter.more && letter.image.size.width >= 600 && letter.image.size.width < 640, "\(letter.image.size)")
+        let wide = try await draw("<div style='width:1200px;height:500px;background:#246'></div>")
+        #expect(!wide.more && wide.image.size.width >= 1200, "\(wide.image.size)")
     }
 
     @Test func aPageOfAnAgentHasNoStoreNoNetworkAndNoWayOut() async throws {

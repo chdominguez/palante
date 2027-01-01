@@ -686,6 +686,25 @@ import XCTest
         drag(lane("Top bar"), 260, 0)
         question("Which colour for the button?")
     }
+    func testALongPageIsReadAtItsSize() {
+        open(["-taught", "YES", "-server", "letter"])
+        seen("story-question")
+        swipe(-260)
+        seen("shot-The letter")
+        sleep(1)
+        shot("letter")
+        any("shot-The letter").tap()
+        XCTAssert(any("close-file").waitForExistence(timeout: 8))
+        sleep(2)
+        shot("letter-open")
+        app.swipeUp()
+        sleep(1)
+        shot("letter-further")
+        any("close-file").tap()
+        seen("shot-The letter")
+        swipe(-260)
+        question("Send the letter?")
+    }
     func testOptionsWithPicturesInTheDark() { feed("dark", "-look", "dark") }
 
     func testAFilmFillsItsScreenAndPlaysOnlyThere() {

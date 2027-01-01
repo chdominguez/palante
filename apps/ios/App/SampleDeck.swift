@@ -219,6 +219,17 @@ final class SampleDeck: DeckService {
 
 #if DEBUG
 extension SampleDeck {
+    /// A letter of several screens, made as they are for a mail program: a table of a fixed width, with pictures inside.
+    private static var letter: String {
+        let parts = [("Tomatoes on a balcony", "c0563b"), ("A bench from two old doors", "3f6f8f"), ("Bread without kneading", "b98a3a")].map { title, colour in
+            let drawing = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 300'><rect width='600' height='300' fill='#\(colour)'/><circle cx='300' cy='150' r='90' fill='#fff' opacity='.6'/></svg>"
+            return """
+            <tr><td style="padding:24px"><img alt="\(title)" width="552" style="display:block" src="data:image/svg+xml;base64,\(Data(drawing.utf8).base64EncodedString())">
+            <h2>\(title)</h2><p>\(String(repeating: "It takes an afternoon, and most of it is waiting. Start with what you have at home and write down what you change. ", count: 4))</p></td></tr>
+            """
+        }
+        return "<!doctype html><body style=\"margin:0;background:#eee;color:#222;font:16px/1.5 sans-serif\"><table align=center width=600 cellspacing=0 style=\"width:600px;background:#fff\"><tr><td style=\"padding:24px\"><h1>The spring letter</h1><p>Three things to make this month.</p></td></tr>\(parts.joined())</table></body>"
+    }
     static let texts = [
         "page": """
         <!doctype html><style>main{display:flex;flex-wrap:wrap;gap:40px}.phone{width:240px;height:480px;border-radius:30px;background:#eef;border:1px solid #99a;overflow:hidden;position:relative}
@@ -228,6 +239,7 @@ extension SampleDeck {
         <section><header><h2>Bottom sheet</h2><p>One thumb is enough.</p></header><div class="phone"><div class="bar" style="inset:55% 0 0 0"></div></div></section></main>
         <script>document.title = (() => { try { return String(localStorage.length) } catch { return 'caged' } })(); fetch('https://example.com').catch(() => document.title += ' offline'); location.href = 'https://example.com'</script>
         """,
+        "letter": letter,
         "code": "struct Filter {\n    var from: Date?\n    var to: Date?\n}\n",
         "plan": "# Filters\n\n- **Side panel** keeps the list in view\n- `Filter.swift` holds the dates\n",
     ]
@@ -262,6 +274,11 @@ extension Card {
             .init(file: "page", label: "Top bar", sub: "Always in sight, and it takes a row from the list.", mark: "Top bar"),
             .init(file: "page", label: "Bottom sheet", sub: "One thumb is enough. It covers half of the list while it is open.", star: true, mark: "Bottom sheet"),
         ])
+    /// A page to read before a plain yes or no.
+    static let letter = Card(
+        id: "letter", title: "spring-letter", repo: "sample", branch: "letter", question: "Send the letter?", why: "It goes out on Monday",
+        options: [.init(label: "Send it"), .init(label: "Wait")],
+        files: [.init(id: "letter", name: "letter.html", kind: "html", at: "letter.html")], shots: [.init(file: "letter", label: "The letter")])
     /// Options that do not fit.
     static let crowd = Card(
         id: "crowd", title: "Rewrite the payments importer so that it survives partial files", repo: "sample", branch: "import", question: "Which banks?", picker: true, canAsk: false,

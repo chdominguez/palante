@@ -147,6 +147,7 @@ struct ShotPage: View {
 
     private func tap() {
         if isFilm { paused.toggle() }
+        else if let picture, picture.more, let file { open = Opened(file: file, url: picture.url) }
         else if let picture { open = Opened(file: Attachment(id: shot.file, name: shot.label, kind: "image"), url: picture.url) }
     }
 
@@ -201,7 +202,16 @@ struct ShotPage: View {
                 .buttonStyle(.plain)
                 .modifier(Named(shot: shot, model: model, paused: paused))
         } else if let picture {
-            Button(action: tap) { Image(uiImage: picture.image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 14)) }
+            Button(action: tap) {
+                Image(uiImage: picture.image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 14))
+                    .mask { LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: picture.more ? .clear : .black, location: 1)], startPoint: .top, endPoint: .bottom) }
+                    .overlay(alignment: .bottom) {
+                        if picture.more {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.body.weight(.semibold)).foregroundStyle(.text)
+                                .frame(width: 44, height: 44).background(.raised, in: .circle).padding(.bottom, 8).accessibilityHidden(true)
+                        }
+                    }
+            }
                 .buttonStyle(.plain)
                 .modifier(Named(shot: shot, model: model))
                 .transition(.opacity)
