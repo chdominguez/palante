@@ -55,3 +55,11 @@ test('the key for notices is a file that only its owner reads', () => {
   assert.deepEqual(loadConfig(path).push, { ...push, sandbox: false })
   assert.equal(loadConfig(path, false).push, undefined)
 })
+
+test('the command that finds the questions also chooses the screens, when it takes its orders from here', () => {
+  const load = (more: object) => { put('screens.json', JSON.stringify({ origin: 'https://deck.example.com:8490', logins: ['me@example.com'], ...more })); return loadConfig(join(root, 'screens.json')).screens }
+  assert.deepEqual(load({ extractor: ['any', '--system', '{prompt}'] }), ['any', '--system', '{prompt}'])
+  assert.equal(load({ extractor: ['my-own-program'] }), false, 'one with a prompt of its own knows nothing of screens')
+  assert.deepEqual(load({ extractor: ['my-own-program'], screens: ['other'] }), ['other'])
+  assert.equal(load({ extractor: ['any', '{prompt}'], screens: false }), false)
+})

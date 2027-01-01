@@ -3,8 +3,8 @@ import { closeSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { arrange, attach, openInside, openNamed, whole } from '../src/files.ts'
-import type { Chooser } from '../src/screens.ts'
+import { arrange, attach, LIMITS, openInside, openNamed, whole } from '../src/files.ts'
+import { commandChooser, type Chooser } from '../src/screens.ts'
 import { fakeExtract, setup, wait } from './helpers.ts'
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'palante-files-'))), workspace = join(base, 'work'), own = join(base, '.chats', 'one')
@@ -131,6 +131,14 @@ test('a part of a page needs another one to be told from, and an option gives it
   assert.deepEqual(look({ id: 1, part: 'Made up' }, { id: 1, part: 'Card', option: 7 }), [['Three versions', undefined, false, false]])
 })
 
+test('a long list of files leaves room for what is to be looked at, and for the newest', () => {
+  const many = (name: string) => Array.from({ length: 30 }, (_, i) => { put(join(workspace, `${name}/${i}.ts`)); return `- ${name}/${i}.ts` }).join('\n')
+  put(join(workspace, 'new-screen.png'), png(390, 844))
+  const { files, shots, things } = attach([many('first'), `${many('second')}\n\n![The new screen](new-screen.png)`], [], folders)
+  assert.deepEqual([files.length, shots.map(s => s.label), things.length], [24, ['The new screen'], 1])
+  assert.ok(files.slice(0, -1).every(f => f.at.startsWith('second/')))
+})
+
 test('only files that the agent names, inside its folders or by their whole path, and never through a link', () => {
   put(join(workspace, 'src/app.ts'))
   put(join(base, 'outside.txt'))
@@ -237,4 +245,18 @@ test('the model chooses what a card shows, and without it the rules do', async (
   }
   assert.deepEqual(await shown(async ({ things }) => things.flatMap((t, i) => (t.page && t.caption !== 'Logo' ? [{ id: i + 1 }] : []))), { 'Go on with the pictures?': ['Tomatoes & herbs', 'A bench', 'Bread'], 'Posted?': [] })
   assert.deepEqual(await shown(async () => { throw new Error('asleep') }), { 'Go on with the pictures?': ['The letter'], 'Posted?': ['After'] })
+})
+
+test('any program can choose the screens, and the limits are the ones of the settings', async () => {
+  const found = attach(['::orca-visual{file="spring.html" title="The letter"}'], YES, folders), asking = { question: 'Go on?', options: ['Yes', 'No'], message: 'Go on?', things: found.things }
+  // It answers with the bare JSON, and with things that were not asked for.
+  const program = (answer: unknown) => commandChooser([process.execPath, '-e', `process.stdin.resume().on('end', () => console.log(${JSON.stringify(JSON.stringify(answer))}))`, '{prompt}', '{schema}'])
+  assert.deepEqual(await program({ screens: [{ id: 3 }, { id: '2', option: 0 }, { id: 2, option: 'Yes', part: null }, null] })(asking), [{ id: 3, option: -1, part: '' }, { id: 2, option: -1, part: '' }])
+  await assert.rejects(program({ decision: false })(asking))
+  const before = { ...LIMITS }
+  try {
+    Object.assign(LIMITS, { screens: 2, files: 1, pageMB: 1 })
+    assert.equal(arrange(found, [{ id: 2 }, { id: 3 }, { id: 4 }], YES).shots.length, 2)
+    assert.deepEqual([names('See mail/letter.html and mail/notes.txt').length, names('See mail/big.html').length], [1, 0])
+  } finally { Object.assign(LIMITS, before) }
 })

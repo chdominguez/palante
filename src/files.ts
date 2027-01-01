@@ -37,9 +37,11 @@ const TYPES: Record<string, [Kind, string]> = {
 }
 /** Goes up when more is found in the same words, so that the cards that are open get it too. */
 export const RULES = 4
-/** A page carries its pictures inside. */
-const MAX_PAGE = 20 << 20
-const MAX = 500 << 20, MAX_TEXT = 2 << 20, MAX_FILES = 24, MAX_SHOTS = 10
+/** How big a file may be, and how many files and screens a card may have. A page is bigger than a text, as it can carry its pictures inside. */
+export interface Limits { fileMB: number; textMB: number; pageMB: number; files: number; screens: number }
+/** These, unless the settings say others. */
+export const LIMITS: Limits = { fileMB: 500, textMB: 2, pageMB: 20, files: 24, screens: 10 }
+const MB = 1 << 20
 
 /** Names that keep secrets, wherever they are and whoever asks for them. */
 const SECRET = /^id_(rsa|dsa|ecdsa|ed25519)|(^|[._-])(env|secrets?|credentials?|passwords?|passwd|tokens?|api[-_.]?keys?|private[-_.]?keys?|service[-_.]?accounts?|pairing)([._-]|$)|\.(tfstate|tfvars|keystore)\b/i
@@ -56,7 +58,7 @@ function check(path: string, root: string): string | null {
     // On a Mac, /tmp and /var are links themselves.
     } else if (real.replace(/^\/private(?=\/(tmp|var)\/)/, '') !== path || real.split(sep).some(hidden)) return null
     const file = statSync(real), kind = TYPES[extname(real).toLowerCase()]?.[0]
-    return kind && file.isFile() && file.size > 0 && file.size <= (kind === 'html' ? MAX_PAGE : kind === 'text' || kind === 'markdown' ? MAX_TEXT : MAX) ? real : null
+    return kind && file.isFile() && file.size > 0 && file.size <= MB * (kind === 'html' ? LIMITS.pageMB : kind === 'text' || kind === 'markdown' ? LIMITS.textMB : LIMITS.fileMB) ? real : null
   } catch { return null }
 }
 
@@ -166,7 +168,7 @@ export function openInside(file: Named): { type: string; data: Buffer } | null {
 
 /** A page with the pictures that it names put inside, because it is shown where no address of a file means anything. */
 export function whole(html: string, page: Named): string {
-  let left = MAX_PAGE
+  let left = LIMITS.pageMB * MB
   const inside = (src: string) => {
     const file = near(page, src)
     try {
@@ -317,12 +319,19 @@ export function attach(texts: string[], options: { label: string; star?: boolean
   })
 
   const files: Named[] = [], things: Thing[] = [], loose: Shot[] = [], own: Shot[][] = options.map(() => [])
-  for (const { at, alt, text, line, drawn, shown } of mentions(texts)) {
-    if (files.length === MAX_FILES) break
-    const file = locate(at, folders, drawn)
-    if (!file || files.some(f => f.id === file.id)) continue
+  const all = new Map<string, Mention & { file: Named }>()
+  for (const mention of mentions(texts)) {
+    const file = locate(mention.at, folders, mention.drawn)
+    if (file && !all.has(file.id)) all.set(file.id, { ...mention, file })
+  }
+  // When they are too many, what can be looked at stays before the rest, and the newest before the oldest.
+  const sight = ({ file }: { file: Named }) => /^(image|html|video)$/.test(file.kind)
+  const kept = new Set([...all.values()].sort((a, b) => Number(sight(b)) - Number(sight(a)) || b.text - a.text).slice(0, LIMITS.files))
+  for (const mention of all.values()) {
+    if (!kept.has(mention)) continue
+    const { file, alt, text, line, shown } = mention
     files.push(file)
-    if (!/^(image|html|video)$/.test(file.kind)) continue
+    if (!sight(mention)) continue
     const thing: Thing = { file, caption: bare(alt) === bare(file.name) ? '' : alt, shown, text, size: null }
     things.push(thing)
     if (file.kind === 'image') try { thing.size = sizeOf(start(file.path)) } catch {}
@@ -357,7 +366,7 @@ export function attach(texts: string[], options: { label: string; star?: boolean
     if (i >= 0) { used.add(text); own[i]!.push(shot(i)) }
     else if (shown) { used.add(text); loose.push({ file: file.id, label: bare(alt) === bare(file.name) ? '' : alt }) }
   }
-  return { files, shots: [...loose, ...own.flat()].slice(0, MAX_SHOTS), things: things.slice(0, MAX_FILES), subs, used }
+  return { files, shots: [...loose, ...own.flat()].slice(0, LIMITS.screens), things: things.length > LIMITS.files ? [...things.filter(t => !t.page), ...things.filter(t => t.page)].slice(0, LIMITS.files) : things, subs, used }
 }
 
 /** One screen, by the number of its thing from 1. */
@@ -371,7 +380,7 @@ export function arrange({ files, things, subs, used }: Attached, picks: Choice[]
     if (!thing) continue
     // One part alone cannot be told from the rest of its page.
     const mark = part && thing.parts?.includes(part) && new Set(picks.filter(p => p.id === id && p.part && thing.parts!.includes(p.part)).map(p => p.part)).size > 1 ? part : undefined
-    if (shots.length === MAX_SHOTS || shots.some(s => s.file === thing.file.id && (!s.mark || !mark || s.mark === mark))) continue
+    if (shots.length >= LIMITS.screens || shots.some(s => s.file === thing.file.id && (!s.mark || !mark || s.mark === mark))) continue
     shots.push({ file: thing.file.id, label: own?.label ?? mark ?? thing.caption, ...(own && subs[option] && { sub: subs[option] }), ...(own?.star && { star: true }), ...(mark && { mark }) })
     if (!all.some(f => f.id === thing.file.id)) all.push(thing.file)
     from.add(thing.text)

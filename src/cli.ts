@@ -8,6 +8,7 @@ import { configPath, databasePath, inboxToken, loadConfig, type Config } from '.
 import { Devices } from './devices.ts'
 import { Engine } from './engine.ts'
 import { commandExtractor, plainExtractor } from './extract.ts'
+import { LIMITS } from './files.ts'
 import { commandChooser } from './screens.ts'
 import { NAME } from './name.ts'
 import { Orca } from './orca.ts'
@@ -50,6 +51,7 @@ function answerOrca(off: boolean) {
 
 function serve() {
   const config = loadConfig()
+  Object.assign(LIMITS, config.limits)
   mkdirSync(config.stateDir, { recursive: true, mode: 0o700 })
   const store = new Store(databasePath(config.stateDir))
   const engine = new Engine(
