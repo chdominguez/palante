@@ -7,7 +7,7 @@ import type { Config } from './config.ts'
 import { Devices } from './devices.ts'
 import { placeOf } from './push.ts'
 import { Conflict, type Engine } from './engine.ts'
-import { openNamed } from './files.ts'
+import { openNamed, whole } from './files.ts'
 import { placeId, type Launch } from './launch.ts'
 import { NAME } from './name.ts'
 import { Now } from './now.ts'
@@ -315,10 +315,10 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(named.name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16)}`)}`,
     }
     if (file.kind === 'html') {
-      const html = readFileSync(file.fd)
+      const html = whole(readFileSync(file.fd, 'utf8'), named)
       closeSync(file.fd)
       // The app asks for it raw and has a cage of its own. A browser would only show its code.
-      const [type, body] = raw ? ['text/plain; charset=utf-8', html] : ['text/html; charset=utf-8', framed(html.toString('utf8'))]
+      const [type, body] = raw ? ['text/plain; charset=utf-8', Buffer.from(html)] : ['text/html; charset=utf-8', framed(html)]
       return void res.writeHead(200, { ...headers, 'content-security-policy': ISOLATED, 'content-type': type, 'content-length': body.length }).end(body)
     }
     // Players ask for a video in pieces.

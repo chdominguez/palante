@@ -52,7 +52,7 @@ These work too:
 
 `palante ask` takes them in `--text`, from the folder it runs in.
 
-**Files.** A link, a path in `code` or a bare path, from the folder of the workspace or whole, like `docs/plan.md` or `/tmp/report.pdf`. Up to 24 for each card, of 500 MB at most, or 2 MB for text. The browser lists them in the full message, and the screens for each option are only in the app.
+**Files.** A link, a path in `code` or a bare path, from the folder of the workspace or whole, like `docs/plan.md` or `/tmp/report.pdf`. Up to 24 for each card, of 500 MB at most, 20 MB for a page or 2 MB for text. A page shows the pictures it has inside and the ones of its folder that it names by a relative path, like `<img src="img/one.png">`, up to another 20 MB. Pictures from the internet stay out. The browser lists them in the full message, and the screens for each option are only in the app.
 
 ## Questions on screen
 

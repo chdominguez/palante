@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { saysNo } from './cards.ts'
 
 export type Kind = 'image' | 'pdf' | 'video' | 'audio' | 'html' | 'markdown' | 'text'
@@ -35,6 +35,8 @@ const TYPES: Record<string, [Kind, string]> = {
 }
 /** Goes up when more is found in the same words, so that the cards that are open get it too. */
 export const RULES = 3
+/** A page carries its pictures inside. */
+const MAX_PAGE = 20 << 20
 const MAX = 500 << 20, MAX_TEXT = 2 << 20, MAX_FILES = 24, MAX_SHOTS = 10
 
 /** Names that keep secrets, wherever they are and whoever asks for them. */
@@ -52,7 +54,7 @@ function check(path: string, root: string): string | null {
     // On a Mac, /tmp and /var are links themselves.
     } else if (real.replace(/^\/private(?=\/(tmp|var)\/)/, '') !== path || real.split(sep).some(hidden)) return null
     const file = statSync(real), kind = TYPES[extname(real).toLowerCase()]?.[0]
-    return kind && file.isFile() && file.size > 0 && file.size <= (kind === 'text' || kind === 'markdown' || kind === 'html' ? MAX_TEXT : MAX) ? real : null
+    return kind && file.isFile() && file.size > 0 && file.size <= (kind === 'html' ? MAX_PAGE : kind === 'text' || kind === 'markdown' ? MAX_TEXT : MAX) ? real : null
   } catch { return null }
 }
 
@@ -83,6 +85,28 @@ export function openNamed({ path, root }: Named): Opened | null {
   if (ok) return { fd, size: fstatSync(fd).size, type, kind }
   closeSync(fd)
   return null
+}
+
+/** A page with the pictures that lie next to it put inside, because it is shown where no address of a file means anything. They keep to the folder of the page, as any other file. */
+export function whole(html: string, { path, root }: Named): string {
+  const folder = dirname(path)
+  let left = MAX_PAGE
+  const inside = (at: string) => {
+    at = at.trim().replaceAll('&amp;', '&').replace(/[?#].*$/, '')
+    if (!at || /^([a-z][a-z\d+.-]*:|\/)/i.test(at)) return ''
+    try { at = decodeURIComponent(at) } catch {}
+    const real = check(resolve(folder, at), root || folder), type = real ? TYPES[extname(real).toLowerCase()]![1] : ''
+    if (!real || !type.startsWith('image/')) return ''
+    try {
+      if (statSync(real).size > left) return ''
+      const data = readFileSync(real)
+      left -= data.length
+      return `data:${type};base64,${data.toString('base64')}`
+    } catch { return '' }
+  }
+  return html
+    .replace(/(<img\b[^>]*?\ssrc\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi, (all, start, a, b, c) => { const data = inside(a ?? b ?? c); return data ? `${start}"${data}"` : all })
+    .replace(/\burl\(\s*(["']?)([^"'()\s]+)\1\s*\)/gi, (all, _, at) => { const data = inside(at); return data ? `url(${data})` : all })
 }
 
 // What the agent wrote
