@@ -146,6 +146,28 @@ private struct Sheet: ViewModifier {
     }
 }
 
+/// The look of `symbolEffect(.pulse)`, drawn by the system: that one wakes the app for every frame.
+private struct Hourglass: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIImageView {
+        let view = UIImageView(image: UIImage(systemName: "hourglass"))
+        view.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .callout).applying(UIImage.SymbolConfiguration(weight: .semibold))
+        view.tintColor = .muted
+        view.setContentHuggingPriority(.required, for: .horizontal)
+        view.setContentHuggingPriority(.required, for: .vertical)
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1
+        pulse.toValue = 0.3
+        pulse.duration = 1
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        pulse.isRemovedOnCompletion = false // the background would stop it
+        view.layer.add(pulse, forKey: "pulse")
+        return view
+    }
+    func updateUIView(_ view: UIImageView, context: Context) {}
+}
+
 private struct TopBar: View {
     let model: DeckModel
     let spots: Spots
@@ -160,7 +182,7 @@ private struct TopBar: View {
                         Text(deck.cards.count, format: .number).font(.title3).strong().monospacedDigit().contentTransition(.numericText())
                         if deck.waiting > 0 {
                             HStack(spacing: 4) {
-                                Image(systemName: "hourglass").symbolEffect(.pulse)
+                                Hourglass()
                                 Text(deck.waiting, format: .number).monospacedDigit()
                             }
                             .foregroundStyle(.muted)
@@ -276,7 +298,7 @@ private struct ToastView: View {
                     Button { Task { await model.back(step) } } label: {
                         HStack(spacing: 8) {
                             // The time left to change your mind.
-                            TimelineView(.animation) { now in
+                            TimelineView(.animation(minimumInterval: 1 / 30)) { now in
                                 let left = max(0, toast.until.timeIntervalSince(now.date) / (model.deck?.undoSeconds ?? 5))
                                 Circle().trim(from: 0, to: min(1, left)).stroke(style: .init(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)).frame(width: 16, height: 16)
                             }

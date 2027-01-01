@@ -2,6 +2,7 @@
 # Builds and tests the app on a Mac over SSH.
 #   scripts/mac.sh test [xcodebuild args...]   unit and interface tests in a simulator of its own; logs and pictures in build/out
 #   scripts/mac.sh demo                        the app against real servers with made-up agents, run here and reached through a tunnel
+#   scripts/mac.sh perf [xcodebuild args...]   what the app costs, in build/out/metrics.json and test.log: compare two builds made the same way
 #   scripts/mac.sh ipa                         unsigned device build of the release tag at HEAD: build/out/Deck.ipa
 # Settings, from the environment or ~/.config/palante/mac.conf (KEY=value lines):
 #   MAC_HOST    SSH name of the Mac
@@ -19,7 +20,7 @@ conf=${XDG_CONFIG_HOME:-$HOME/.config}/palante/mac.conf
 if [ -f "$conf" ]; then while IFS='=' read -r key value; do [[ $key =~ ^(MAC_[A-Z]+|REPO_URL|XCODEGEN)$ ]] && [ -z "${!key:-}" ] && export "$key=$value"; done < "$conf"; fi
 : "${MAC_HOST:?set MAC_HOST to the SSH name of a Mac, in the environment or in $conf}"
 DIR=${MAC_DIR:-Builds/deck-ios} LOCK=${MAC_LOCK:-Builds/.deck-lock} GEN=${XCODEGEN:-xcodegen} SIM=${MAC_SIM:-iPhone-17}
-what=${1:?test, demo or ipa}; shift
+what=${1:?test, demo, perf or ipa}; shift
 # As people clone it: over https, and never with the token an address may carry.
 REPO_URL=${REPO_URL:-$(git remote get-url origin 2>/dev/null | sed -E 's#^(ssh://)?git@([^:/]+)[:/]#https://\2/#; s#//[^/@]*@#//#; s#\.git$##' || true)}
 
@@ -48,7 +49,7 @@ rsync -az --delete --exclude /build --exclude /Deck.xcodeproj ./ "$MAC_HOST:$DIR
 rm -rf build/out && mkdir -p build/out
 
 tunnel=()
-if [ "$what" = demo ]; then
+if [ "$what" = demo ] || [ "$what" = perf ]; then
   # One as behind Tailscale, and one that asks for an account, which needs https.
   keys=$(mktemp -d)
   openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=localhost -addext subjectAltName=DNS:localhost -addext extendedKeyUsage=serverAuth \
@@ -88,6 +89,10 @@ udid=$(xcrun simctl list devices available | sed -n "s/^ *deck-tests-$sim (\([0-
 trap 'xcrun simctl shutdown "$udid" 2>/dev/null || true; xcrun simctl delete "$udid" || true; rm -rf build/dd' EXIT
 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 2>/dev/null || true
+if [ "$what" = perf ]; then
+  export TEST_RUNNER_DEMO=http://localhost:4190 TEST_RUNNER_PERFORMANCE=1
+  [ $# -gt 0 ] || set -- -only-testing:UITests/PerformanceTests
+fi
 if [ "$what" = demo ]; then
   xcrun simctl keychain "$udid" add-root-cert build/demo.pem
   export TEST_RUNNER_DEMO=http://localhost:4190 TEST_RUNNER_DEMO_SIGN_IN=https://localhost:4443
@@ -96,6 +101,7 @@ fi
 code=0
 xcodebuild test-without-building -project Deck.xcodeproj -scheme Deck -derivedDataPath build/dd -destination "id=$udid" -parallel-testing-enabled NO \
   -resultBundlePath build/out/result.xcresult "$@" > build/out/test.log 2>&1 || code=$?
+[ "$what" != perf ] || { xcrun xcresulttool get test-results metrics --path build/out/result.xcresult > build/out/metrics.json || true; grep 'traffic in' build/out/test.log || true; }
 xcrun xcresulttool export attachments --path build/out/result.xcresult --output-path build/out/shots > /dev/null 2>&1 || true
 grep -E "✘|^/.*error:|\*\* TEST|Test Case.*(failed|passed)|Test run with" build/out/test.log | sort -u | tail -60
 exit $code

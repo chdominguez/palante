@@ -71,7 +71,7 @@ import SwiftUI
         mic = Task { [weak self] in
             guard await AVAudioApplication.requestRecordPermission() else { return self?.fail() ?? () }
             while !Task.isCancelled {
-                guard let stream = try? Ear.listen() else { return self?.fail() ?? () }
+                guard let stream = try? await Ear.listen() else { return Task.isCancelled ? () : self?.fail() ?? () }
                 var phrases = Phrases()
                 self?.stayAwake()
                 for await frame in stream {

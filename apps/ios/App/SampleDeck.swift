@@ -27,7 +27,16 @@ final class SampleDeck: DeckService {
         options: [.init(label: String(localized: "Merge #42", table: "Sample"), risky: true), .init(label: String(localized: "Wait", table: "Sample"))],
         recommended: 0, blocks: String(localized: "the release", table: "Sample"))
 
-    init(_ cards: [Card] = [colour, merge], undoSeconds: Double = 5, patience: Duration = .seconds(1.6)) {
+    /// For the tests, which a busy Mac can hold for longer than that: -undo 30
+    static var undo: Double {
+        #if DEBUG
+        let asked = UserDefaults.standard.double(forKey: "undo")
+        if asked > 0 { return asked }
+        #endif
+        return 5
+    }
+
+    init(_ cards: [Card] = [colour, merge], undoSeconds: Double = undo, patience: Duration = .seconds(1.6)) {
         all = cards
         self.undoSeconds = undoSeconds
         self.patience = patience

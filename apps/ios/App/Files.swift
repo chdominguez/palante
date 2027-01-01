@@ -1,4 +1,5 @@
 import AVKit
+import CoreImage.CIFilterBuiltins
 import ImageIO
 import PDFKit
 import SwiftUI
@@ -322,7 +323,7 @@ final class Cage: NSObject, WKNavigationDelegate {
 
 /// The pictures of the cards, ready to be opened as files too. Each one is made once.
 @Observable final class Pictures {
-    struct Picture { let image: UIImage, url: URL }
+    struct Picture { let image: UIImage, url: URL, behind: UIImage? }
     private let reading: (String, Attachment) async throws -> URL
     @ObservationIgnored private var made: [String: Task<Picture, Error>] = [:]
     @ObservationIgnored private var coming: [String: Task<URL, Error>] = [:]
@@ -335,21 +336,36 @@ final class Cage: NSObject, WKNavigationDelegate {
         defer { coming[key] = nil }
         return try await task.value
     }
-    func picture(_ shot: Shot, of card: Card, look: EnvironmentValues, room: CGSize) async throws -> Picture {
+    func picture(_ shot: Shot, of card: Card, look: EnvironmentValues, room: CGSize, screen: CGSize? = nil) async throws -> Picture {
         guard let file = card.files?.first(where: { $0.id == shot.file }) else { throw Trouble.closed }
         let key = "\(card.id)/\(shot.file)/\(shot.mark ?? "")/\(look.colorScheme)"
         if made.count > 60 { made = [:] }
         let task = made[key] ?? Task {
             let url = try await self.url(file, of: card.id)
-            guard file.kind == "html" else { return Picture(image: try await Self.small(url, side: max(room.width, room.height) * 1.5 * look.displayScale), url: url) }
+            let back = screen ?? room
+            guard file.kind == "html" else {
+                let image = try await Self.small(url, side: max(room.width, room.height) * 1.5 * look.displayScale)
+                return Picture(image: image, url: url, behind: await Self.blurred(image, filling: back))
+            }
             let image = try await Cage.draw(String(decoding: Data(contentsOf: url), as: UTF8.self), part: shot.mark, of: card.story.filter { $0.file == shot.file }.compactMap(\.mark), look: look, room: room)
             let name = (shot.mark ?? file.name).replacing("/", with: "-")
             let picture = url.deletingLastPathComponent().appending(path: "\(name)-\(look.colorScheme == .dark ? "dark" : "light").png")
             try image.pngData()?.write(to: picture)
-            return Picture(image: image, url: picture)
+            return Picture(image: image, url: picture, behind: await Self.blurred(image, filling: back))
         }
         made[key] = task
         do { return try await task.value } catch { made[key] = nil; throw error }
+    }
+    /// What goes behind it, blurred once and not at every frame of a swipe. Small, as nothing in it is sharp.
+    @concurrent nonisolated static func blurred(_ image: UIImage, filling room: CGSize) async -> UIImage? {
+        guard let whole = image.cgImage, whole.width > 0, whole.height > 0 else { return nil }
+        // An eighth of the points it takes on screen, where it goes a fifth bigger.
+        let scale = max(room.width / CGFloat(whole.width), room.height / CGFloat(whole.height)) / 8
+        let filter = CIFilter.gaussianBlur()
+        filter.inputImage = CIImage(cgImage: whole).transformed(by: .init(scaleX: scale, y: scale), highQualityDownsample: true)
+        filter.radius = 50 / 8 / 1.2
+        let size = CGRect(x: 0, y: 0, width: CGFloat(whole.width) * scale, height: CGFloat(whole.height) * scale)
+        return filter.outputImage.flatMap { CIContext().createCGImage($0, from: size) }.map { UIImage(cgImage: $0) }
     }
     /// Never the whole of a big photo in memory.
     @concurrent nonisolated static func small(_ url: URL, side: CGFloat) async throws -> UIImage {

@@ -42,7 +42,7 @@ import XCTest
     }
 
     func testPushAnswersAndUndoBringsItBack() {
-        openDeck()
+        openDeck("-undo", "30")
         shot("card")
         drag(lane("Green"), 110, 0)
         question("Which colour for the button?")
@@ -326,7 +326,7 @@ import XCTest
     }
 
     func testTheTutorialCanBeSkippedAndRepeated() {
-        open(["-fresh", "-server", "sample"])
+        open(["-fresh", "-server", "sample", "-undo", "30"])
         XCTAssert(any("start").waitForExistence(timeout: 8))
         drag(any("start"), 260, 0)
         lesson("Swipe Green to the right")
@@ -458,7 +458,7 @@ import XCTest
 
     func testFinishedWorkspaces() {
         for (more, name) in [(["-look", "dark"], "finished-dark"), (["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], "finished-largest"), ([], "finished")] {
-            open(["-taught", "YES", "-server", "finished"] + more)
+            open(["-taught", "YES", "-server", "finished", "-undo", "30"] + more)
             XCTAssert(any("lane-Close parser").waitForExistence(timeout: 12))
             XCTAssertFalse(any("lane-other").exists)
             shot(name)
@@ -499,7 +499,7 @@ import XCTest
     }
 
     func testSeveralQuestionsOneAtATime() {
-        open(["-fresh", "-taught", "YES", "-server", "steps"])
+        open(["-fresh", "-taught", "YES", "-server", "steps", "-undo", "30"])
         question("Which format do I export?")
         shot("steps-one")
         drag(lane("CSV"), 260, 0)
@@ -660,12 +660,6 @@ import XCTest
         }
         sleep(1)
         swipe(-260)
-        // The first swipe has got lost twice on a slow Mac, and why is not known. Look for the line in test.log.
-        sleep(5)
-        if !any("shot-Ad").isHittable {
-            print("the first swipe got lost")
-            swipe(-260)
-        }
         seen("shot-Ad")
         film("Playing")
         XCTAssertGreaterThan(any("shot-Ad").frame.height, app.windows.firstMatch.frame.height * 0.8)
