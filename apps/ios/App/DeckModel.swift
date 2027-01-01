@@ -4,7 +4,14 @@ import SwiftUI
 nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voice }
 
 @Observable final class DeckModel {
-    struct Step: Equatable { let id: String; let action: Action; let until: Date; let way: Way; var launch = false }
+    struct Step: Equatable { let id: String; let action: Action; let until: Date; var launch = false }
+    /// A screen that went by. A card comes back only while its step can still be taken.
+    struct Past: Equatable {
+        let screen: Screen
+        var card: Card?
+        var step: Step?
+        var alive: Bool { step.map { $0.until > .now } ?? true }
+    }
     struct Toast: Equatable { let id = UUID(); let text: String; var running: String?; var step: Step?; let until: Date }
     struct Draft { let id: String; var text: String; var at: Date }
     struct Composer: Identifiable {
@@ -23,15 +30,39 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     let service: any DeckService
     private(set) var deck: Deck?
     private(set) var trouble: Trouble?
-    /// The card on screen. It stays put while the queue moves behind it.
+    /// What is on screen: what an agent made, or a question. It stays put while the rest moves behind it, and at the end it is nothing.
+    private(set) var here: Screen?
+    /// The card of that question.
     private(set) var shown: Card?
-    /// The card that was on screen when another one came back over it.
-    private var beneath: Card?
-    /// The lane that is on its way.
-    private(set) var sent: LaneID?
+    /// What comes next, as far as it is got ready.
+    private(set) var line: [Screen] = []
+    /// What went by, the last one at the end.
+    private(set) var passed: [Past] = []
+    /// What a swipe down goes back to.
+    private(set) var before: Past?
+    /// Gone back over, so it comes next again.
+    private var ahead: [Screen] = []
+    private var posts: [String: Post] = [:]
+    /// What each question is about.
+    private var abouts: [String: [String]] = [:]
+    /// Which of that is over each question.
+    private var strips: [String: Int] = [:]
+    /// Seen or answered, and the server does not know yet or has not said so.
+    @ObservationIgnored private var gone: Set<Screen> = []
+    /// What the server is being told of each card.
+    @ObservationIgnored private var flying: [String: Int] = [:]
+    /// Cards that come back before the server says so.
+    @ObservationIgnored private var returning: Set<String> = []
+    @ObservationIgnored private var unsent: Set<String> = []
+    @ObservationIgnored private var sending: Task<Void, Never>?
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var answered = 0
+    @ObservationIgnored private var begun = false
+    /// Somebody looks through the end, which stays then.
+    @ObservationIgnored var browsing = false
+    /// The lane that is on its way, and the card it is on.
+    private(set) var sent: Spot?
     private(set) var busy = false
-    /// What can be taken back, oldest first.
-    private(set) var taken: [Step] = []
     private(set) var toast: Toast?
     var composer: Composer?
     /// The box of a new agent.
@@ -52,27 +83,23 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private(set) var push: CGFloat = 0
     private(set) var ready = false
     private(set) var holding = false
-    var offset = CGSize.zero
-    /// How far the finger has moved the screens of a card that has several.
+    /// How far the finger has moved the feed, and what is over a question.
     private(set) var drag: CGFloat = 0
-    /// Which of them each card is on.
-    private var pages: [String: Int] = [:]
-    /// With the largest text a card is one long page.
-    var large = false
-    /// The screen that a film or a photo fills to its edges.
-    private(set) var filled: String?
+    private(set) var slide: CGFloat = 0
+    /// How much of the screen each question takes.
+    private var sheets: [String: CGFloat] = [:]
     /// The screen whose film is heard.
     private(set) var playing: String?
     var covered: Bool { away || looking || composer != nil || creating != nil || details != nil || confirming != nil }
-    @ObservationIgnored private(set) lazy var pictures = Pictures { [service] card, file in try await service.file(file, of: card) }
-    var fade = 1.0
-    /// The offset the card on screen was last drawn with. Nothing without a view.
-    @ObservationIgnored var drawn: CGSize?
+    @ObservationIgnored private(set) lazy var pictures = Pictures { [service] in try await service.file(of: $0) }
+    @ObservationIgnored private var by = CGSize.zero
     @ObservationIgnored private var notch = 0
     @ObservationIgnored private var vertical = false
 
     // Set by the view
     @ObservationIgnored var size = CGSize(width: 390, height: 844)
+    /// Without what is beside the feed on a wide screen.
+    var stage = CGSize(width: 390, height: 844)
     @ObservationIgnored var calm = false
 
     // The tutorial
@@ -91,11 +118,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     init(_ service: any DeckService) { self.service = service }
 
-    var next: Card? { beneath ?? deck?.cards.first { $0.id != shown?.id } }
     var words: String { shown.flatMap(half)?.choice.text ?? (draft?.id == shown?.id ? draft?.text ?? "" : "") }
-    /// How far the card on screen has gone, 0 to 1.
-    var progress: CGFloat { min(1, max(abs(offset.width) / size.width, abs(offset.height) / (size.height * 0.6))) }
-
     // Data
 
     func refresh() async {
@@ -103,30 +126,272 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         await load()
         settle()
         tell()
+        await report()
     }
 
     private func load() async {
+        asked += 1
+        let turn = asked
         do {
-            let fresh = try await service.deck()
-            if fresh != deck { deck = fresh }
+            let fresh = try await service.deck().fed
+            // A later one came first.
+            guard turn > answered else { return }
+            answered = turn
+            if fresh != deck {
+                deck = fresh
+                learn(fresh)
+            }
             trouble = nil
         } catch let error as Trouble {
             trouble = error
             // Out: what was on screen is not for this phone any more.
-            if error == .signIn { deck = nil; shown = nil; details = nil; composer = nil; creating = nil; looking = false; repos = nil; read = [:]; halves = [:] }
+            if error == .signIn { deck = nil; here = nil; shown = nil; passed = []; ahead = []; posts = [:]; details = nil; composer = nil; creating = nil; looking = false; repos = nil; read = [:]; halves = [:] }
         } catch {}
     }
 
-    /// Puts the right card on screen, unless somebody is in the middle of something.
+    private func learn(_ deck: Deck) {
+        let new = Dictionary((deck.posts ?? []).map { ($0.id, $0) }) { $1 }
+        // One on screen stays there, also when the server has a newer one.
+        if posts.count > 600 { let keep = Set((passed.map(\.screen) + ahead + line + [here].compactMap(\.self))); posts = posts.filter { keep.contains(.post($0.key)) } }
+        posts.merge(new) { $1 }
+        for (card, own) in Dictionary(grouping: (deck.posts ?? []).filter { $0.card != nil }, by: { $0.card! }) { abouts[card] = own.map(\.id) }
+        for item in deck.feed?.items ?? [] { if let card = item.card { abouts[card] = (item.about ?? []).filter { posts[$0] != nil } } }
+        let open = Set(deck.cards.map(\.id))
+        // It came back by itself.
+        passed.removeAll { past in past.card.map { past.step?.action == .back && open.contains($0.id) && flying[$0.id] == nil } ?? false }
+        arrange()
+    }
+
+    /// What comes next and what came before.
+    private func arrange() {
+        let open = Set((deck?.cards ?? []).map(\.id))
+        var rest = (deck?.feed?.items ?? []).compactMap(\.screen)
+        // What came in does not get between a thing and the rest of it, nor its question.
+        if case .post(let id)? = here, let at = rest.firstIndex(of: .post(id)) {
+            let run = rest[(at + 1)...].prefix { screen in
+                switch screen {
+                case .post(let other): posts[other]?.batch == posts[id]?.batch
+                case .card(let card): abouts[card]?.contains(id) == true
+                }
+            }
+            rest = run + rest[..<at] + rest[(at + 1 + run.count)...]
+        }
+        rest = ahead + rest.filter { !ahead.contains($0) && !gone.contains($0) }
+        line = Array(rest.lazy.filter { [self] screen in
+            guard screen != here else { return false }
+            return switch screen { case .post(let id): posts[id] != nil; case .card(let id): open.contains(id) }
+        }.prefix(2))
+        before = passed.last(where: \.alive)
+    }
+
+    private static let place = "place"
+    /// Goes to a screen. The one that leaves stays near until it is out of sight.
+    private func go(to screen: Screen?, _ card: Card? = nil, calmly: Bool = false) {
+        let strip: Int? = if case .card(let id)? = screen { self.strip(id) } else { nil }
+        withAnimation(calm || calmly ? nil : .spring(response: 0.34, dampingFraction: 0.9)) {
+            ahead.removeAll { $0 == screen }
+            here = screen
+            shown = nil
+            if case .card(let id)? = screen {
+                shown = card ?? deck?.cards.first { $0.id == id }
+                strips[id] = strip
+                if case .lane(_, let place)? = sent, place.hasPrefix(id) { sent = nil }
+            }
+            drag = 0
+            slide = 0
+            push = 0
+            arrange()
+        }
+        lane = nil
+        // Where to go on the next time.
+        if service is Server { UserDefaults.standard.set(post?.id, forKey: Self.place) }
+        AccessibilityNotification.ScreenChanged().post()
+    }
+    private func pass(_ past: Past) {
+        if passed.count > 100 { passed.removeFirst(50) }
+        passed.append(past)
+        go(to: line.first)
+    }
+
+    /// Puts the right thing on screen, unless somebody is in the middle of something.
     private func settle() {
         guard let deck, !busy, composer == nil, creating == nil, !looking, !holding, confirming == nil else { return }
-        let now = deck.cards.first { $0.id == shown?.id } ?? deck.cards.first
-        if now != shown {
-            if now?.id != shown?.id, offset == .zero, !calm { withAnimation(.smooth(duration: 0.25)) { shown = now } } else { shown = now }
+        arrange()
+        switch here {
+        case .card(let id):
+            if let now = deck.cards.first(where: { $0.id == id }) { if now != shown { shown = now } }
+            else if !returning.contains(id) { go(to: line.first) }
+        case .post(let id):
+            // It was made again while it was looked at.
+            if let old = posts[id], let file = old.file, let posts = deck.posts, !posts.contains(where: { $0.id == id }),
+               let new = posts.first(where: { $0.by == old.by && $0.file?.id == file.id && $0.shot?.mark == old.shot?.mark }) { go(to: .post(new.id), calmly: true) }
+        case nil:
+            guard !browsing, let first = line.first else { break }
+            let saved = service is Server ? UserDefaults.standard.string(forKey: Self.place).map(Screen.post) : nil
+            if !begun, let saved, deck.feed?.items.contains(where: { $0.screen == saved }) == true { go(to: saved, calmly: true) } else { go(to: first, calmly: !begun) }
         }
-        if offset != .zero { offset = .zero }
-        if fade != 1 { fade = 1 }
-        beneath = nil
+        begun = true
+    }
+
+    // The feed
+
+    /// What an agent made, when that is on screen and not a question.
+    var post: Post? { if case .post(let id)? = here { posts[id] } else { nil } }
+    func about(_ card: String) -> [Post] { (abouts[card] ?? []).compactMap { posts[$0] } }
+    /// Which of those is over the question: the one on screen when it comes up.
+    func strip(_ card: String) -> Int {
+        let about = abouts[card] ?? []
+        if case .post(let id)? = here, let i = about.firstIndex(of: id) { return i }
+        return min(strips[card] ?? 0, max(0, about.count - 1))
+    }
+    /// What is looked at: alone, or over a question.
+    var main: Post? {
+        guard let shown else { return post }
+        let about = about(shown.id)
+        return about.isEmpty ? nil : about[strip(shown.id)]
+    }
+    /// The titles of the page that it is a part of.
+    func parts(of post: Post) -> [String] { posts.values.filter { $0.by == post.by && $0.file?.id == post.file?.id }.compactMap(\.shot?.mark) }
+    /// What was seen, newest first.
+    var history: [Post] {
+        var have = Set<String>()
+        let fresh = passed.reversed().compactMap { past in if case .post(let id) = past.screen { id } else { nil } }
+        return (fresh + (deck?.feed?.seen ?? [])).filter { have.insert($0).inserted }.compactMap { posts[$0] }
+    }
+
+    struct Tile: Equatable, Identifiable { let post: Post; let main: Bool; /** On screen with the next swipe. */ let ready: Bool; var id: String { post.id } }
+    /// Everything that is drawn, out of sight or not.
+    private var near: [(screen: Screen, ready: Bool)] {
+        var have = Set<Screen>()
+        return [(here, true), (line.first, true), (before?.screen, true), (passed.last?.screen, false), (line.count > 1 ? line[1] : nil, false)]
+            .compactMap { screen, ready in screen.flatMap { have.insert($0).inserted ? ($0, ready) : nil } }
+    }
+    var tiles: [Tile] {
+        var have = Set<String>()
+        let main = main?.id
+        return near.flatMap { screen, ready -> [(String, Bool)] in
+            switch screen {
+            case .post(let id): return [(id, ready)]
+            case .card(let id):
+                let about = abouts[id] ?? [], at = strip(id)
+                return about.indices.filter { screen == here ? abs($0 - at) < 2 : $0 == at }.map { (about[$0], ready) }
+            }
+        }.compactMap { id, ready in posts[id].flatMap { have.insert(id).inserted ? Tile(post: $0, main: id == main, ready: ready) : nil } }
+    }
+    var cards: [Card] {
+        near.compactMap { screen, _ in
+            guard case .card(let id) = screen else { return nil }
+            return (screen == here ? shown : nil) ?? deck?.cards.first { $0.id == id } ?? passed.last { $0.screen == screen }?.card
+        }
+    }
+    var ended: Bool { here == nil || line.isEmpty }
+
+    /// Where something is: how far to the side and down, and how much of a question is over it, 0 to 1.
+    nonisolated struct Seat: Equatable { var x: CGFloat = 0, y: CGFloat = 0, rise: CGFloat = 0 }
+    private func share(_ card: String) -> CGFloat { max(1, sheets[card] ?? stage.height * 0.5) }
+    /// How much of the screen a question leaves to what it is about.
+    func room(over card: String) -> CGFloat { stage.height - share(card) }
+    /// The question that comes up over a thing, or is over it.
+    func asking(_ post: String) -> String? {
+        if case .card(let id)? = here { return abouts[id]?.contains(post) == true ? id : nil }
+        if case .card(let id)? = line.first, abouts[id]?.contains(post) == true { return id }
+        return nil
+    }
+    func seat(of post: String) -> Seat {
+        if here == .post(post) {
+            guard drag < 0, let card = asking(post) else { return Seat(y: drag) }
+            return Seat(rise: min(1, -drag / share(card)))
+        }
+        func inside(_ screen: Screen?) -> Seat? {
+            guard let screen else { return nil }
+            if screen == .post(post) { return Seat() }
+            guard case .card(let card) = screen, let i = abouts[card]?.firstIndex(of: post) else { return nil }
+            return Seat(x: CGFloat(i - strip(card)) * stage.width, rise: 1)
+        }
+        if case .card(let card)? = here, var seat = inside(here) {
+            seat.x += slide
+            if drag > 0, lowers { seat.rise = 1 - min(1, drag / share(card)) } else { seat.y = drag }
+            return seat
+        }
+        if var seat = inside(line.first) { seat.y = stage.height + drag; return seat }
+        if var seat = inside(before?.screen) { seat.y = -stage.height + drag; return seat }
+        if var seat = inside(passed.last?.screen) { seat.y = -stage.height; return seat }
+        return Seat(y: 2 * stage.height)
+    }
+    /// How far down a question is.
+    func level(of card: String) -> CGFloat {
+        let screen = Screen.card(card)
+        if here == screen { return drag > 0 && lowers ? min(drag, share(card)) : drag }
+        if line.first == screen {
+            guard case .post(let post)? = here, asking(post) == card else { return stage.height + drag }
+            return max(0, share(card) + drag)
+        }
+        if before?.screen == screen { return -stage.height + drag }
+        return passed.last?.screen == screen ? -stage.height : 2 * stage.height
+    }
+    var endLevel: CGFloat { here == nil ? drag : stage.height + drag }
+    func measured(_ card: String, _ height: CGFloat) {
+        guard sheets[card] != height else { return }
+        // Another question of the same card: what is over it makes room as it changes.
+        withAnimation(sheets[card] == nil || calm || here != .card(card) ? nil : .smooth(duration: 0.2)) { sheets[card] = height }
+    }
+
+    /// A question goes down and leaves the whole screen to what it is about.
+    private var lowers: Bool { shown.map { !about($0.id).isEmpty && half($0)?.at ?? 0 == 0 } ?? false }
+    private func can(_ down: Bool) -> Bool { down ? lowers || before != nil && (shown.flatMap(half)?.at ?? 0) == 0 : here != nil }
+
+    /// A swipe up.
+    func forward() {
+        switch here {
+        case .post(let id):
+            see(id)
+            pass(Past(screen: .post(id)))
+        case .card: Task { await later() }
+        case nil: rest()
+        }
+    }
+    /// A swipe down.
+    func backward() {
+        if let half = shown.flatMap(half), half.at > 0 {
+            rest()
+            step(by: -1)
+        } else if lowers, let shown { lower(shown.id) } else { Task { await back() } }
+    }
+    private func lower(_ card: String) {
+        let about = abouts[card] ?? [], at = strip(card)
+        // What came before it, among the same, is still one swipe away.
+        var own: [Past] = []
+        while let last = passed.last, last.step == nil, case .post(let id) = last.screen, about.contains(id) { own.insert(passed.removeLast(), at: 0) }
+        passed += own.filter { past in about.prefix(at).contains { .post($0) == past.screen } }
+        ahead.insert(.card(card), at: 0)
+        go(to: .post(about[at]))
+    }
+    /// The one beside it, over the same question.
+    func turn(by: Int) {
+        guard let shown, (0..<about(shown.id).count).contains(strip(shown.id) + by) else { return rest() }
+        withAnimation(calm ? nil : .spring(response: 0.32, dampingFraction: 0.9)) {
+            strips[shown.id] = strip(shown.id) + by
+            slide = 0
+        }
+    }
+    /// Again, from what was seen.
+    func open(_ post: Post) {
+        browsing = false
+        gone.insert(.post(post.id))
+        go(to: .post(post.id))
+    }
+
+    private func see(_ id: String) {
+        guard gone.insert(.post(id)).inserted, let post = posts[id], post.card == nil else { return }
+        unsent.insert(id)
+        Task { await report() }
+    }
+    /// What did not get there goes again with the next look at the deck.
+    private func report() async {
+        let ids = Array(unsent.prefix(200))
+        guard !ids.isEmpty else { return }
+        unsent.subtract(ids)
+        do { try await service.see(ids) } catch { unsent.formUnion(ids) }
     }
 
     func detail(_ card: Card) async throws -> Detail {
@@ -147,53 +412,68 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         return false
     }
 
-    /// Does it, takes the card away and brings the next one.
-    @discardableResult private func perform(_ id: String, _ action: Action, leaving way: Way? = nil) async -> Bool {
+    /// Does it, takes the card away and brings what comes next.
+    @discardableResult private func leave(_ card: Card, _ action: Action, saying label: String? = nil) async -> Bool {
         guard !busy else { return false }
         busy = true
-        var done = false
-        do {
-            try await service.act(id, action)
-            done = true
-            composer = nil
-            if let way {
-                Haptics.done()
-                await leave(way)
-                // Gone even if the network goes with it.
-                deck?.cards.removeAll { $0.id == id }
-            }
-        } catch {
+        do { try await service.act(card.id, action) } catch {
             Haptics.failed()
             composer?.sending = false
             say(Say.trouble(error))
-            withAnimation(.snappy) { offset = .zero }
+            rest()
+            await load()
+            busy = false
+            sent = nil
+            settle()
+            return false
+        }
+        composer = nil
+        draft = nil
+        Haptics.done()
+        // Time to see the lane full.
+        if !calm { try? await Task.sleep(for: .milliseconds(160)) }
+        let step = Step(id: card.id, action: .undo, until: label == nil ? .distantPast : .now + (deck?.undoSeconds ?? 5))
+        take(card.id)
+        busy = false
+        // Gone even if the network goes with it.
+        deck?.cards.removeAll { $0.id == card.id }
+        pass(Past(screen: .card(card.id), card: card, step: step))
+        if let label { say(label, step) }
+        await load()
+        land(card.id)
+        return true
+    }
+    private func take(_ id: String) {
+        gone.insert(.card(id))
+        flying[id, default: 0] += 1
+    }
+    private func land(_ id: String) {
+        flying[id, default: 1] -= 1
+        if flying[id] == 0 {
+            flying[id] = nil
+            gone.remove(.card(id))
+            returning.remove(id)
+        }
+        settle()
+    }
+    /// Tells the server, in order, without making the finger wait.
+    private func send(_ id: String, _ action: Action, failed: () -> Void = {}) async {
+        let work = Task { [before = sending, service] in
+            await before?.value
+            try await service.act(id, action)
+        }
+        sending = Task { _ = try? await work.value }
+        do { try await work.value } catch {
+            Haptics.failed()
+            say(Say.trouble(error))
+            failed()
         }
         await load()
-        busy = false
-        sent = nil
-        settle()
-        return done
-    }
-
-    private func far(_ way: Way) -> CGSize {
-        switch way {
-        case .right: CGSize(width: size.width * 1.2, height: offset.height)
-        case .left: CGSize(width: -size.width * 1.2, height: offset.height)
-        case .up: CGSize(width: 0, height: -size.height * 1.1)
-        }
-    }
-    private func leave(_ way: Way) async {
-        withAnimation(calm ? .easeOut(duration: 0.15) : .easeIn(duration: 0.24)) { if calm { fade = 0 } else { offset = far(way) } }
-        try? await Task.sleep(for: .milliseconds(calm ? 160 : 240))
+        land(id)
     }
 
     private func answer(_ card: Card, _ action: Action, _ label: String, _ move: Move) async {
-        guard await perform(card.id, action, leaving: .right) else { return }
-        draft = nil
-        let step = Step(id: card.id, action: .undo, until: .now + (deck?.undoSeconds ?? 5), way: .right)
-        taken.append(step)
-        say(label, step)
-        did?(move)
+        if await leave(card, action, saying: label) { did?(move) }
     }
 
     /// A lane pushed all the way, or named aloud.
@@ -207,13 +487,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             guard card.finished == nil else { return }
             let text = words
             if text.isEmpty { return compose(.answer) }
-            sent = .other
+            sent = .lane(.other, card: place(card))
             await answer(card, .reply(text), text, .answer)
         case .option(let i):
             guard card.options.indices.contains(i) else { return }
             let move: Move = card.options[i].risky ? .risky : .answer
             guard gate?(move) ?? true else { return nudge(lane) }
-            sent = lane
+            sent = .lane(lane, card: place(card))
             await answer(card, .answer(option: i), card.options[i].label, move)
         }
     }
@@ -251,7 +531,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         }
         keep(half, card)
         if !half.last { return step(by: 1) }
-        sent = lane
+        sent = .lane(lane, card: place(card))
         await answer(card, .steps(half.choices), half.said, .answer)
     }
 
@@ -279,72 +559,69 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         half.last ? String(localized: "Send") : half.choice.count > 0 && half.ask.several ? String(localized: "Go on with \(half.choice.count)") : String(localized: "Go on")
     }
 
+    /// Goes on without an answer. It stays at the end of the feed, and one swipe away.
     func later() async {
         guard let card = shown, !busy else { return }
         guard allowed(.later) else { return rest() }
-        guard await perform(card.id, .later, leaving: .up) else { return }
-        taken.append(Step(id: card.id, action: .back, until: .distantFuture, way: .up))
+        let past = Past(screen: .card(card.id), card: card, step: Step(id: card.id, action: .back, until: .distantFuture))
+        take(card.id)
+        Haptics.nudge()
+        pass(past)
         did?(.later)
+        await send(card.id, .later) { passed.removeAll { $0 == past } }
     }
 
     func ask(_ text: String, option: Int? = nil) async {
         guard let card = shown, card.canAsk, !busy else { return }
         guard allowed(.ask) else { return rest() }
-        guard await perform(card.id, .ask(text, option: option), leaving: .left) else { return }
-        draft = nil
-        did?(.ask)
+        if await leave(card, .ask(text, option: option)) { did?(.ask) }
     }
 
-    var canGoBack: Bool { taken.contains { $0.until > .now } }
-    /// A swipe down does something: it goes to the question before, or takes a step back.
-    var hasBefore: Bool { canGoBack || (shown.flatMap(half)?.at ?? 0) > 0 }
+    var canGoBack: Bool { passed.contains(where: \.alive) }
 
-    /// Takes back one step, or the newest one that still can be. Repeat to go further back.
+    /// Goes back to the screen before, or to the one that a step took away. Repeat to go further back.
     func back(_ step: Step? = nil) async {
         guard !busy else { return }
-        taken.removeAll { $0.until <= .now }
-        guard let step = step ?? taken.last, taken.contains(step) else { missed?(); return rest() }
-        let move: Move = step.action == .undo ? .undo : .back
-        guard allowed(move) else { return rest() }
-        taken.removeAll { $0 == step }
-        if toast?.step == step { toast = nil }
-        rest()
-        if step.launch { return await undoLaunch(step.id) }
-        if await perform(step.id, step.action) {
-            await show(step.id, from: step.way)
-            did?(move)
+        if let step, step.launch {
+            guard toast?.step == step else { return }
+            toast = nil
+            return await undoLaunch(step.id)
         }
+        passed.removeAll { !$0.alive }
+        guard let at = step == nil ? passed.indices.last : passed.lastIndex(where: { $0.step == step }) else { missed?(); return rest() }
+        let past = passed[at], move: Move = past.step?.action == .undo ? .undo : .back
+        guard allowed(move) else { return rest() }
+        if past.step != nil, toast?.step == past.step { toast = nil }
+        // It has to be there before it can come in.
+        if at != passed.count - 1 {
+            passed.append(passed.remove(at: at))
+            arrange()
+            if !calm { try? await Task.sleep(for: .milliseconds(40)) }
+        }
+        passed.removeAll { $0 == past }
+        if let here { ahead.insert(here, at: 0) }
+        Haptics.nudge()
+        guard let card = past.card, let step = past.step else {
+            go(to: past.screen)
+            did?(move)
+            return
+        }
+        flying[card.id, default: 0] += 1
+        returning.insert(card.id)
+        gone.remove(.card(card.id))
+        go(to: past.screen, card)
+        await send(card.id, step.action) { returning.remove(card.id) }
+        did?(move)
     }
 
     func bring(_ id: String) async {
-        guard !busy, await perform(id, .back) else { return }
-        taken.removeAll { $0.id == id }
-        await show(id, from: .up)
-    }
-
-    private func show(_ id: String, from way: Way) async {
-        guard let card = deck?.cards.first(where: { $0.id == id }) else { return }
-        let before = shown
-        Haptics.nudge()
-        if calm { shown = card; return }
-        beneath = before?.id == id ? nil : before
-        shown = card
-        // It has to be drawn out there once: a card that is put in and moved in the same update stays outside.
-        // A busy phone can take long to draw, or miss the way in: then it comes in again.
-        for _ in 0..<3 {
-            offset = far(way)
-            _ = await seen(offset)
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { offset = .zero } completion: { [weak self] in self?.beneath = nil }
-            if await seen(.zero) { return }
-        }
-    }
-    /// Waits until the card is drawn there. A finger that moves it meanwhile is as good.
-    private func seen(_ place: CGSize) async -> Bool {
-        for _ in 0..<40 {
-            try? await Task.sleep(for: .milliseconds(15))
-            if drawn == nil || drawn == place || offset != place { return true }
-        }
-        return false
+        guard !busy, let card = deck?.later.first(where: { $0.id == id }) else { return }
+        passed.removeAll { $0.step?.id == id }
+        flying[id, default: 0] += 1
+        returning.insert(id)
+        browsing = false
+        go(to: .card(id), card)
+        await send(id, .back) { returning.remove(id) }
     }
 
     func openDetails() {
@@ -401,8 +678,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
     func created(_ launch: Launch) {
         creating = nil
-        let step = Step(id: launch.id, action: .undo, until: .now + (deck?.undoSeconds ?? 5), way: .right, launch: true)
-        taken.append(step)
+        let step = Step(id: launch.id, action: .undo, until: .now + (deck?.undoSeconds ?? 5), launch: true)
         say(String(localized: "Creating"), step)
         Task { await refresh() }
     }
@@ -445,34 +721,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     /// Leaves nothing to take back.
     func forget() {
-        taken = []
+        passed.removeAll { $0.step != nil }
+        arrange()
         withAnimation(calm ? nil : .snappy) { toast = nil }
     }
 
-    // Screens of a card
+    // Sound
 
-    /// The one with the lanes. 0 when there is no other.
-    func last(_ card: Card) -> Int { large || card.story.isEmpty ? 0 : card.story.count + 1 }
-    func page(_ card: Card) -> Int { min(pages[card.id] ?? 0, last(card)) }
-    /// Past the last one the card itself goes, and before the first one the card before comes back.
-    func canTurn(_ by: Int) -> Bool {
-        // Between several questions it is the question that turns.
-        guard let card = shown, by > 0 || page(card) < last(card) || (half(card)?.at ?? 0) == 0 else { return false }
-        return by != 0 && (0...last(card)).contains(page(card) + by)
-    }
-    func turn(by: Int) {
-        guard let card = shown, !busy, canTurn(by) else { return }
-        if pages.count > 50, let deck { pages = pages.filter { id, _ in (deck.cards + deck.later).contains { $0.id == id } } }
-        withAnimation(calm ? nil : .spring(response: 0.32, dampingFraction: 0.9)) {
-            pages[card.id] = page(card) + by
-            drag = 0
-        }
-        AccessibilityNotification.ScreenChanged().post()
-    }
-
-    func fill(_ place: String, _ on: Bool) {
-        if on { filled = place } else if filled == place { filled = nil }
-    }
     /// The microphone is shut meanwhile, or it would take what the film says for an answer.
     func sound(_ place: String, _ on: Bool) {
         if on {
@@ -492,30 +747,27 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     // The finger
 
-    /// The first points decide: along a lane, or the whole card.
+    /// The first points decide: along a lane or what is over the question, or the whole feed.
     func began(vertical: Bool, lane: LaneID?) {
         guard !busy else { return }
         holding = true
+        by = .zero
         self.vertical = vertical
         self.lane = vertical ? nil : lane
         // With nothing chosen there is no going on.
         if lane == .next, shown.flatMap(half)?.choice.count == 0 { self.lane = nil }
         notch = 0
+        // What can no longer be undone does not come back.
+        arrange()
         Haptics.prepare()
     }
 
     func moved(_ by: CGSize, width: CGFloat) {
         guard holding else { return }
-        if vertical, canTurn(by.height < 0 ? 1 : -1) {
-            drag = by.height
-            offset = .zero
-            ready = false
-        } else if vertical {
-            drag = 0
-            // With nothing to go back to, the card resists.
-            let give = by.height > 0 && !hasBefore ? by.height * 0.25 : by.height
-            offset = CGSize(width: 0, height: give)
-            turn(ready: abs(give) > Reach.away, risky: false)
+        self.by = by
+        if vertical {
+            // With nothing there, it resists.
+            drag = by.height * (can(by.height > 0) ? 1 : 0.25)
         } else if let lane {
             push = min(max(by.width, shown?.canAsk == true ? -(width - Reach.knob) : 0), width - Reach.knob)
             let risky = isRisky(lane)
@@ -523,6 +775,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             if now != notch, now < 8, now > 0 { Haptics.notch(now, risky: risky) }
             notch = now
             turn(ready: now == 8 || (Reach.pulled(push) && shown?.canAsk == true), risky: risky && push > 0)
+        } else if let shown, !about(shown.id).isEmpty {
+            slide = by.width * (about(shown.id).indices.contains(strip(shown.id) + (by.width < 0 ? 1 : -1)) ? 1 : 0.25)
         }
     }
 
@@ -532,30 +786,21 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         now ? Haptics.ready(risky: risky) : Haptics.unready()
     }
 
-    func ended(cancelled: Bool, speed: CGFloat = 0) {
+    func ended(cancelled: Bool, speed: CGPoint = .zero) {
         guard holding else { return }
-        if drag != 0 {
-            holding = false
-            let by = drag < 0 ? 1 : -1
-            // A flick is enough, unless it goes back.
-            if !cancelled, abs(speed) > 250 ? (speed < 0) == (drag < 0) : abs(drag) > Reach.away { turn(by: by) }
-            return withAnimation(calm ? nil : .spring(response: 0.32, dampingFraction: 0.9)) { drag = 0 }
-        }
-        let (go, lane, push, height) = (ready && !cancelled, lane, push, offset.height)
+        let (go, lane, push) = (ready && !cancelled, lane, push)
         holding = false
         ready = false
-        guard go else {
-            if !cancelled { missed?() }
+        /// A flick is enough, unless it goes back.
+        func far(_ by: CGFloat, _ speed: CGFloat) -> Bool { !cancelled && (abs(speed) > 250 && abs(by) > 20 ? (speed < 0) == (by < 0) : abs(by) > Reach.away) }
+        if vertical, far(by.height, speed.y) { return by.height < 0 ? forward() : backward() }
+        if slide != 0, far(by.width, speed.x) { return turn(by: by.width < 0 ? 1 : -1) }
+        guard go, let lane else {
+            if !cancelled, slide == 0 { missed?() }
             return rest()
         }
-        if vertical, height > 0, let half = shown.flatMap(half), half.at > 0 {
-            rest()
-            step(by: -1)
-        } else if vertical { Task { height < 0 ? await later() : await back() } }
-        else if let lane {
-            rest()
-            if push > 0 { Task { await self.push(lane) } } else { pull(lane) }
-        }
+        rest()
+        if push > 0 { Task { await self.push(lane) } } else { pull(lane) }
     }
 
     /// Asks about a lane. Pulling your own words sends them as the question.
@@ -568,7 +813,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private func rest() {
         withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.78)) {
             push = 0
-            offset = .zero
+            drag = 0
+            slide = 0
         }
         lane = nil
     }

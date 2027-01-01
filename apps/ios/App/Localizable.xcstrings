@@ -1938,6 +1938,17 @@
           }
         }
       }
+    },
+    "Updated": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizado"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

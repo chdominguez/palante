@@ -31,9 +31,9 @@ import XCTest
 
     func testRestOnACard() { open("sample"); seen("media"); rest() }
     func testRestOnACardWhileAgentsWork() { open("work"); seen("media"); rest() }
-    func testRestOnAPicture() { open("story"); seen("story-question"); sleep(3); swipe(-260); seen("shot-Side panel"); rest() }
-    func testRestOnAFilm() { open("film"); seen("story-question"); sleep(3); swipe(-260); seen("shot-Ad"); rest() }
-    func testRestBesideAFilm() { open("film"); seen("story-question"); rest() }
+    func testRestOnAPicture() { open("story"); seen("post-Side panel"); rest() }
+    func testRestOnAFilm() { open("film"); seen("post-Ad"); rest() }
+    func testRestBesideAFilm() { open("film"); seen("post-Ad"); swipe(-260); seen("post-Cover"); rest() }
     func testRestAtTheEnd() {
         open("sample")
         for lane in ["lane-Blue", "lane-Wait"] {
@@ -54,17 +54,17 @@ import XCTest
         rest()
     }
 
-    private func turning(_ server: String, _ pages: Int) {
+    private func turning(_ server: String, _ first: String, _ pages: Int) {
         open(server)
-        seen("story-question")
+        seen(first)
         sleep(4)
         measure(metrics: [XCTHitchMetric(application: app), XCTCPUMetric(application: app), XCTMemoryMetric(application: app)], options: options) {
             for _ in 0..<pages { swipe(-260) }
             for _ in 0..<pages { swipe(260) }
         }
     }
-    func testTurningPictures() { turning("story", 4) }
-    func testTurningFilms() { turning("film", 3) }
+    func testTurningPictures() { turning("story", "post-Side panel", 2) }
+    func testTurningFilms() { turning("film", "post-Ad", 1) }
 
     func testLaunch() {
         open("sample")

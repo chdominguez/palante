@@ -21,6 +21,8 @@ protocol DeckService: AnyObject {
     func detail(_ id: String) async throws -> Detail
     /// Brings a file of a card to the phone, and says where it is.
     func file(_ file: Attachment, of card: String) async throws -> URL
+    func file(of post: Post) async throws -> URL
+    func see(_ posts: [String]) async throws
     func now() async throws -> Now
     /// The last message of an agent.
     func said(_ agent: String) async throws -> Detail
@@ -77,18 +79,25 @@ final class Server: DeckService {
         return String(part.dropFirst(5))
     }
 
-    func deck() async throws -> Deck { try await get("api/deck") }
+    func deck() async throws -> Deck { try await get("api/deck?feed") }
+    func see(_ posts: [String]) async throws { _ = try await post("api/seen", ["posts": posts]) }
     func detail(_ id: String) async throws -> Detail { try await get("api/cards/\(id)/detail") }
 
     /// Only until the app starts again.
     static let files = URL.temporaryDirectory.appending(path: "files")
-    func file(_ file: Attachment, of card: String) async throws -> URL {
-        let folder = Self.files.appending(path: "\(card)-\(file.id)".filter { $0.isLetter || $0.isNumber || $0 == "-" })
+    func file(_ file: Attachment, of card: String) async throws -> URL { try await bring(file, "cards/\(card)") }
+    func file(of post: Post) async throws -> URL {
+        guard let file = post.file else { throw Trouble.closed }
+        // Another version has another place.
+        return try await bring(file, post.card.map { "cards/\($0)" } ?? "posts/\(post.id)", post.v ?? "")
+    }
+    private func bring(_ file: Attachment, _ owner: String, _ version: String = "") async throws -> URL {
+        let folder = Self.files.appending(path: "\(owner)-\(file.id)-\(version)".filter { $0.isLetter || $0.isNumber || $0 == "-" })
         // The last part alone: a name is not a path.
         let place = folder.appending(path: (file.name as NSString).lastPathComponent)
         if FileManager.default.fileExists(atPath: place.path) { return place }
         let new: URL, response: URLResponse
-        do { (new, response) = try await session.download(for: request("api/cards/\(card)/files/\(file.id)?raw", timeout: 30)) } catch { throw Self.trouble(error) }
+        do { (new, response) = try await session.download(for: request("api/\(owner)/files/\(file.id)?raw", timeout: 30)) } catch { throw Self.trouble(error) }
         if let trouble = Self.trouble(status: (response as? HTTPURLResponse)?.statusCode ?? 0) { throw trouble }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: place)

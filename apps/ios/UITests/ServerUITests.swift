@@ -78,7 +78,7 @@ import XCTest
         words.typeText("Field guide")
         drag(app.descendants(matching: .any)["send"].firstMatch, 260, 0)
         // Options with a picture each, drawn from a file of the server.
-        XCTAssert(app.staticTexts["story-question"].waitForExistence(timeout: 8))
+        XCTAssert(app.descendants(matching: .any)["post-Side panel"].firstMatch.waitForExistence(timeout: 15))
         for name in ["Side panel", "Top bar", "Bottom sheet"] {
             swipeUp()
             XCTAssert(app.descendants(matching: .any)["shot-\(name)"].firstMatch.waitForExistence(timeout: 15), name)

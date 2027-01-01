@@ -49,7 +49,7 @@ struct RootView: View {
 
     private var service: (any DeckService)? {
         #if DEBUG
-        // For the tests: -server sample, or long, steps, crowd, work, late, few, offline and unreachable
+        // For the tests: -server sample, or feed, long, steps, crowd, work, late, few, offline and unreachable
         switch server {
         case "sample": return SampleDeck()
         case "long": return SampleDeck([.long])
@@ -61,6 +61,11 @@ struct RootView: View {
             return deck
         case "story": return SampleDeck([.story, SampleDeck.colour])
         case "film": return SampleDeck([.film, SampleDeck.colour])
+        case "feed":
+            let deck = SampleDeck([.letter, .film, SampleDeck.colour, .crowd])
+            deck.posts = Post.samples
+            deck.work = .sample(late: false)
+            return deck
         case "few":
             let deck = SampleDeck()
             deck.year = .few

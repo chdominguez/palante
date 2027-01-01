@@ -453,67 +453,176 @@ import WebKit
     }
 }
 
-/// Cards that go by like a feed, and the files of a card.
-@Suite struct StoryTests {
-    private func swipe(_ model: DeckModel, _ y: CGFloat, speed: CGFloat = 0) {
-        model.began(vertical: true, lane: nil)
-        model.moved(CGSize(width: 0, height: y), width: 0)
+/// What agents made goes by, and the questions come up over it.
+@Suite struct FeedTests {
+    private func swipe(_ model: DeckModel, _ x: CGFloat = 0, _ y: CGFloat = 0, speed: CGPoint = .zero) {
+        model.began(vertical: y != 0, lane: nil)
+        model.moved(CGSize(width: x, height: y), width: 0)
         model.ended(cancelled: false, speed: speed)
     }
-
-    @Test func aCardWithPicturesTurnsItsScreensBeforeItGoes() async {
-        let service = SampleDeck([.story, SampleDeck.colour]), model = DeckModel(service)
+    private func deck(_ cards: [Card], _ posts: [Post] = []) async -> (SampleDeck, DeckModel) {
+        let service = SampleDeck(cards), model = DeckModel(service)
+        service.posts = posts
         model.calm = true
         await model.refresh()
-        #expect(model.last(.story) == 4 && model.page(.story) == 0)
-        swipe(model, -40)
-        #expect(model.page(.story) == 0 && model.drag == 0, "too short")
-        swipe(model, -40, speed: -900)
-        #expect(model.page(.story) == 1, "a flick")
-        swipe(model, -200, speed: 900)
-        #expect(model.page(.story) == 1, "it went back")
-        for _ in 0..<3 { swipe(model, -200) }
-        #expect(model.page(.story) == 4 && model.shown?.id == "story" && service.log.isEmpty)
+        return (service, model)
+    }
+    private func post(_ id: String, by: String = "a", batch: String = "1") -> Post { Post(id: id, by: by, agent: by, batch: batch, title: id) }
+
+    @Test func aQuestionComesUpOverItsOwnAndGoesDownAgain() async {
+        let (service, model) = await deck([.letter, SampleDeck.colour], Post.samples)
+        #expect(model.here == .post("hill") && model.shown == nil)
+        swipe(model, 0, -40)
+        #expect(model.here == .post("hill") && model.drag == 0, "too short")
+        swipe(model, 0, -40, speed: CGPoint(x: 0, y: -900))
+        #expect(model.here == .post("lake"), "a flick")
+        swipe(model, 0, -200, speed: CGPoint(x: 0, y: 900))
+        #expect(model.here == .post("lake"), "it went back")
+        swipe(model, 0, -200)
+        #expect(model.here == .post("mail"))
+
+        model.measured("letter", 400)
+        model.began(vertical: true, lane: nil)
+        model.moved(CGSize(width: 0, height: -100), width: 0)
+        #expect(model.seat(of: "mail") == .init(rise: 0.25) && model.level(of: "letter") == 300, "the picture stays and the question follows the finger")
+        model.moved(CGSize(width: 0, height: -200), width: 0)
+        model.ended(cancelled: false)
+        #expect(model.shown?.id == "letter" && model.main?.id == "mail" && model.seat(of: "mail") == .init(rise: 1))
+
         swipe(model, 200)
-        #expect(model.page(.story) == 3)
+        #expect(model.main?.id == "lake" && model.shown?.id == "letter", "sideways, without leaving the question")
         swipe(model, -200)
         swipe(model, -200)
-        try? await Task.sleep(for: .milliseconds(600))
-        #expect(model.shown?.id == "colour", "after the lanes comes the next card")
-        await model.back()
-        #expect(model.shown?.id == "story" && model.page(.story) == 4, "and it comes back where it was")
+        #expect(model.main?.id == "mail", "and no further than the last one")
+        swipe(model, 200)
+        swipe(model, 0, 200)
+        #expect(model.here == .post("lake") && service.log.isEmpty, "down, and what is left is the picture")
+        swipe(model, 0, -200)
+        #expect(model.shown?.id == "letter" && model.main?.id == "lake")
+        swipe(model, 0, 200)
+        swipe(model, 0, 200)
+        #expect(model.here == .post("hill"), "before it comes what was before it")
+        swipe(model, 0, -200)
+        #expect(model.shown?.id == "letter")
         await model.push(.option(2))
-        #expect(service.log.last == "story = Bottom sheet")
+        #expect(service.log == ["letter = Change a picture"] && model.here == .card("colour"))
+        #expect(service.seen == ["hill", "lake", "mail"])
     }
 
-    @Test func withTheLargestTextOrNoPicturesThereIsOnlyOneScreen() async {
-        let model = DeckModel(SampleDeck([.story]))
+    @Test func aQuestionPassedByWaitsAndIsOneSwipeAway() async {
+        let (service, model) = await deck([SampleDeck.colour, SampleDeck.merge])
+        swipe(model, 0, -200)
+        for _ in 0..<20 where model.shown?.id != "merge" { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.shown?.id == "merge")
+        await model.later()
+        #expect(model.here == nil && model.deck?.later.count == 2)
+        await model.back()
+        await model.back()
+        #expect(model.shown?.id == "colour" && service.log == ["colour later", "merge later", "merge back", "colour back"])
+        await model.later()
+        #expect(model.shown?.id == "merge", "what was gone back over comes next again")
+    }
+
+    @Test func aServerThatIsAwayDoesNotHoldTheFeed() async {
+        let (service, model) = await deck([.letter], Post.samples)
+        service.broken = .unreachable
+        swipe(model, 0, -200)
+        #expect(model.here == .post("lake"))
         await model.refresh()
-        model.large = true
-        #expect(model.last(.story) == 0 && !model.canTurn(1))
-        let plain = DeckModel(SampleDeck())
-        await plain.refresh()
-        #expect(plain.last(SampleDeck.colour) == 0 && !plain.canTurn(1))
+        #expect(model.here == .post("lake") && service.seen.isEmpty)
+        service.broken = nil
+        await model.refresh()
+        #expect(service.seen == ["hill"], "what was seen is told later")
+        #expect(model.here == .post("lake"))
     }
 
+    @Test func whatComesInDoesNotGetBetweenAThingAndItsQuestion() async {
+        let urgent = Card(id: "urgent", question: "Stop it?", options: [.init(label: "Stop")])
+        let posts = [post("one", by: "letter"), post("two", by: "letter")]
+        let (service, model) = await deck([.letter], posts)
+        try? await service.act("letter", .back)
+        service.add(urgent)
+        await model.refresh()
+        #expect(model.deck?.feed?.items.first?.card == "urgent" && model.here == .post("one"))
+        for next in [Screen.post("two"), .card("letter")] { swipe(model, 0, -200); #expect(model.here == next) }
+        await model.push(.option(0))
+        #expect(model.here == .card("urgent"))
+    }
+
+    @Test func aNewerVersionTakesThePlaceOfTheOneOnScreen() async {
+        func version(_ id: String) -> Post { var post = post(id); post.file = Attachment(id: "f", name: "a.png", kind: "image"); return post }
+        let (service, model) = await deck([], [version("old")])
+        #expect(model.here == .post("old"))
+        service.posts = [version("new")]
+        await model.refresh()
+        #expect(model.here == .post("new"))
+    }
+
+    @Test func theEndKeepsWhatWentBy() async {
+        let (service, model) = await deck([], [post("one"), post("two", batch: "2")])
+        swipe(model, 0, -200)
+        swipe(model, 0, -200)
+        #expect(model.here == nil && model.history.map(\.id) == ["two", "one"])
+        swipe(model, 0, -200)
+        #expect(model.here == nil && model.drag == 0)
+        model.open(model.history[1])
+        #expect(model.here == .post("one"))
+        swipe(model, 0, -200)
+        #expect(model.here == nil)
+        // While somebody looks through it nothing new covers it.
+        model.browsing = true
+        service.posts.append(post("three", batch: "3"))
+        await model.refresh()
+        #expect(model.here == nil)
+        model.browsing = false
+        await model.refresh()
+        #expect(model.here == .post("three"))
+    }
+
+    @Test func aServerFromBeforeTheFeedShowsThePicturesOfACardBeforeIt() async {
+        let (service, model) = await deck([.story, SampleDeck.colour])
+        #expect(model.here == .post("story/0"))
+        for _ in 0..<3 { swipe(model, 0, -200) }
+        #expect(model.shown?.id == "story" && model.about("story").map(\.title) == ["Side panel", "Top bar", "Bottom sheet"])
+        #expect(model.parts(of: model.about("story")[0]).sorted() == ["Bottom sheet", "Side panel", "Top bar"])
+        await model.push(.option(2))
+        #expect(service.log.last == "story = Bottom sheet" && service.seen.isEmpty)
+    }
+
+    @Test func aPictureIsAsWideAsTheScreenAndALongOneGoesBy() {
+        let phone = CGSize(width: 400, height: 870)
+        func fit(_ width: CGFloat, _ height: CGFloat, page: Bool = false, room: CGFloat? = 450) -> Fit { Fit(CGSize(width: width, height: height), page: page, on: phone, head: 120, foot: 150, room: room) }
+        let film = fit(1080, 1920)
+        #expect(film.size.width == 400 && film.full == 0 && film.risen < 0 && film.risen > -80, "its top half stays over a question")
+        let wide = fit(1600, 900)
+        #expect(wide.size == CGSize(width: 400, height: 225) && wide.full == 307.5 && wide.risen == 139.5 && wide.travel == 0, "whole in both")
+        let page = fit(372, 2000, page: true)
+        #expect(page.size.width == 372 && page.full == 120 && page.travel == 1400)
+        #expect(fit(372, 400, page: true).travel == 0)
+    }
+}
+
+/// The pictures, the films and the files of a card.
+@Suite struct StoryTests {
     @Test func eachOptionGetsAPictureOfItsPart() async throws {
         let model = DeckModel(SampleDeck([.story]))
         var look = EnvironmentValues()
         look.displayScale = 3
         var seen: Set<Data> = []
-        for shot in Card.story.story {
-            let image = try await model.pictures.picture(shot, of: .story, look: look, room: CGSize(width: 360, height: 560)).image
+        let parts = Card.story.made
+        for shot in parts {
+            let image = try await model.pictures.picture(shot, parts: parts.compactMap(\.shot?.mark), look: look, room: CGSize(width: 360, height: 560)).image
             // A phone of 240 by 480 and its margin, and not the titles nor the other two.
-            #expect(abs(image.size.width - 262) < 4 && abs(image.size.height - 502) < 4, "\(shot.label): \(image.size)")
+            #expect(abs(image.size.width - 262) < 4 && abs(image.size.height - 502) < 4, "\(shot.title): \(image.size)")
             seen.insert(image.pngData() ?? Data())
         }
         #expect(seen.count == 3)
     }
 
     @Test func aFilmGoesOnAgainAndAgainUntilItsScreenIsLeft() async throws {
-        let model = DeckModel(SampleDeck([.film])), file = Card.film.files![0]
-        #expect(Card.film.story.map(\.file) == ["ad", "cover"])
-        let film = try await Film(model.pictures.url(file, of: "film"))
+        let model = DeckModel(SampleDeck([.film])), made = Card.film.made
+        #expect(made.map(\.file?.id) == ["ad", "cover"])
+        let film = try await Film(model.pictures.url(made[0]))
         film.play()
         var seen: [Double] = []
         for _ in 0..<60 { try await Task.sleep(for: .milliseconds(100)); seen.append(film.player.currentTime().seconds) }
@@ -543,12 +652,8 @@ import WebKit
         #expect(model.playing == "b", "the one before says late that it ended")
         model.sound("b", false)
         #expect(model.playing == nil && !model.covered)
-        model.openDetails()
+        model.looking = true
         #expect(model.covered)
-        model.fill("a", true)
-        model.fill("b", true)
-        model.fill("a", false)
-        #expect(model.filled == "b")
     }
 
     @Test func aPictureKeepsAllTheWordsUnderIt() async throws {

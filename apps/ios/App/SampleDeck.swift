@@ -47,7 +47,8 @@ final class SampleDeck: DeckService {
         let open = all.filter { card in asked[card.id] == nil && !held.contains { $0.card.id == card.id } }
         return Deck(
             cards: open.filter { !put.contains($0.id) }, later: open.filter { put.contains($0.id) }, asked: asked.count,
-            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true, working: work.rows.count, recaps: [year.period])
+            done: held.reversed().map { Done(id: $0.card.id, answer: $0.answer, title: $0.card.title) }, undoSeconds: undoSeconds, voice: true, launches: launches, canCreate: true, working: work.rows.count, recaps: [year.period],
+            feed: feed(open.filter { !put.contains($0.id) }), posts: posts.isEmpty ? nil : posts)
     }
 
     func detail(_ id: String) async throws -> Detail {
@@ -67,6 +68,27 @@ final class SampleDeck: DeckService {
             ])]))
     }
 
+    /// What agents made, for a deck with a feed. Each card takes the ones of its own agent.
+    var posts: [Post] = []
+    private(set) var seen: [String] = []
+    private func feed(_ open: [Card]) -> Feed? {
+        guard !posts.isEmpty else { return nil }
+        let fresh = posts.filter { !seen.contains($0.id) }, by = Set(open.map(\.id))
+        func about(_ card: Card) -> [Post] { posts.filter { $0.by == card.id } }
+        return Feed(
+            items: open.flatMap { card in fresh.filter { $0.by == card.id }.map { Feed.Item(post: $0.id) } + [Feed.Item(card: card.id, about: about(card).map(\.id))] } + fresh.filter { !by.contains($0.by) }.map { Feed.Item(post: $0.id) },
+            seen: seen.reversed())
+    }
+    /// One that cannot wait.
+    func add(_ card: Card) { all.insert(card, at: 0) }
+    func see(_ posts: [String]) async throws {
+        if let broken { throw broken }
+        seen += posts.filter { !seen.contains($0) }
+    }
+    func file(of post: Post) async throws -> URL {
+        guard let file = post.file else { throw Trouble.closed }
+        return try await self.file(file, of: post.id)
+    }
     func file(_ file: Attachment, of card: String) async throws -> URL {
         #if DEBUG
         if let data = Self.texts[file.id].map({ Data($0.utf8) }) ?? Self.media(file.id) {
@@ -187,6 +209,10 @@ extension SampleDeck {
         <section><header><h2>Top bar</h2><p>Always in sight.</p></header><div class="phone"><div class="bar" style="inset:0 0 82% 0"></div></div></section>
         <section><header><h2>Bottom sheet</h2><p>One thumb is enough.</p></header><div class="phone"><div class="bar" style="inset:55% 0 0 0"></div></div></section></main>
         <script>document.title = (() => { try { return String(localStorage.length) } catch { return 'caged' } })(); fetch('https://example.com').catch(() => document.title += ' offline'); location.href = 'https://example.com'</script>
+        """,
+        "mail": """
+        <!doctype html><style>body{margin:0;background:#fbf8f2;color:#1c241f;font:17px/1.5 system-ui}h1{font-size:34px;line-height:1.1;margin:28px 24px 0}p{margin:14px 24px}.a,.b,.c{height:220px;background:linear-gradient(#8fd0d8,#3f8f5c)}.b{background:linear-gradient(#5b62c9,#2f6fd0)}.c{background:linear-gradient(#f0b27a,#a8553a)}a{display:block;margin:24px;padding:16px;border-radius:12px;background:#1f5a43;color:#fff;text-align:center;font-weight:600}</style>
+        <div class="a"></div><h1>Spring is for walking</h1><p>Three new ways of one day, to begin slowly.</p><div class="b"></div><p>The lake, by canoe and without a hurry. We leave at nine.</p><div class="c"></div><p>And the long one, for who wants more.</p><a>See the ways</a>
         """,
         "code": "struct Filter {\n    var from: Date?\n    var to: Date?\n}\n",
         "plan": "# Filters\n\n- **Side panel** keeps the list in view\n- `Filter.swift` holds the dates\n",

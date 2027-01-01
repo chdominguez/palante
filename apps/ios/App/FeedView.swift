@@ -1,0 +1,353 @@
+import SwiftUI
+
+/// Who made it: always the same colour for the same agent.
+struct Badge: View {
+    let by: String
+    let name: String
+    var body: some View {
+        Text(name.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? "")
+            .font(.footnote.weight(.semibold)).foregroundStyle(.black.opacity(0.85))
+            .frame(width: 28, height: 28).background(Self.tint(by), in: .rect(cornerRadius: 9))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityHidden(true)
+    }
+    static func tint(_ by: String) -> Color {
+        Color(hue: Double(by.utf8.reduce(UInt32(5381)) { $0 &* 33 &+ UInt32($1) } % 360) / 360, saturation: 0.45, brightness: 0.95)
+    }
+}
+
+/// Where a picture goes. It is as wide as the screen, or covers it when that loses next to nothing.
+nonisolated struct Fit: Equatable {
+    var size: CGSize
+    /// Its top edge with the screen for itself, and with a question over the rest.
+    var full: CGFloat
+    var risen: CGFloat
+    /// How much of a long one goes by before its end is seen.
+    var travel: CGFloat = 0
+
+    /// `foot` is what its words take, and `room` what a question leaves free.
+    init(_ picture: CGSize, page: Bool = false, on screen: CGSize, head: CGFloat, foot: CGFloat, room: CGFloat?) {
+        let margin: CGFloat = page ? 14 : 0, wide = screen.width - 2 * margin, low = screen.height - foot
+        size = CGSize(width: wide, height: wide * picture.height / max(1, picture.width))
+        let under = page ? nil : Film.under(picture, on: screen, least: 130)
+        if under == 0 {
+            let scale = max(screen.width / picture.width, screen.height / picture.height)
+            size = CGSize(width: picture.width * scale, height: picture.height * scale)
+            full = 0
+        } else if under != nil { full = 0 }
+        else if size.height <= low - head { full = head + (low - head - size.height) / 2 }
+        else if !page, size.height <= screen.height { full = 0 }
+        else {
+            full = page ? head : 0
+            travel = size.height - (low - full)
+        }
+        risen = full
+        guard let room else { return }
+        let top: CGFloat = 54
+        if size.height <= room - top { risen = top + (room - top - size.height) / 2 }
+        else if travel == 0 { risen = -(size.height - room) * 0.24 }
+    }
+}
+
+/// One thing of the feed. It is the same view alone and over its question, so a film goes on as the question comes up.
+struct TileView: View {
+    let tile: DeckModel.Tile
+    let model: DeckModel
+    let insets: EdgeInsets
+    @State private var picture: Pictures.Picture?
+    @State private var film: Film?
+    @State private var words: String?
+    @State private var paused = true
+    @State private var lost = false
+    @State private var again = 0
+    @State private var open: Opened?
+    /// A long picture is at its end.
+    @State private var down = false
+    @State private var foot: CGFloat = 150
+    @Environment(\.self) private var look
+    @Environment(\.scenePhase) private var phase
+
+    private var post: Post { tile.post }
+    private var isFilm: Bool { post.file?.kind == "video" }
+    private var isPage: Bool { post.file?.kind == "html" || post.file?.kind == "pdf" }
+    private var plays: Bool { tile.main && film != nil && !paused && phase == .active && !model.covered }
+    private var head: CGFloat { insets.top + 62 }
+    private var fit: Fit? {
+        (film?.size ?? picture?.image.size).map { size in
+            Fit(size, page: isPage, on: model.stage, head: head, foot: foot, room: model.asking(post.id).map { model.room(over: $0) + 20 })
+        }
+    }
+
+    var body: some View {
+        Group { if post.isPicture { seen } else { told } }
+            .frame(width: model.stage.width, height: model.stage.height)
+            .clipped()
+            .modifier(Named(post: post, model: model, paused: isFilm ? paused : nil, tap: post.file == nil ? nil : tap))
+            .fullScreenCover(item: $open) { FileView(file: $0.file, url: $0.url) }
+            .task(id: "\(tile.ready)\(look.colorScheme)\(again)\(post.v ?? "")") { await load() }
+            .onChange(of: tile.main, initial: true) {
+                paused = !(tile.main && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
+                if !tile.main {
+                    film?.rewind()
+                    down = false
+                }
+            }
+            .onChange(of: plays) {
+                if plays { film?.play() } else { film?.pause() }
+                model.sound(post.id, plays)
+            }
+            // Who opens the microphone wants to be heard.
+            .onChange(of: model.voice.listening) { if model.voice.listening, plays { paused = true } }
+            .task(id: tile.main && fit?.travel ?? 0 > 0) {
+                guard tile.main, let travel = fit?.travel, travel > 0, !model.calm, !UIAccessibility.isVoiceOverRunning else { return }
+                try? await Task.sleep(for: .seconds(1))
+                // Slow enough to read it, and never so long that nobody waits for the end.
+                if !Task.isCancelled { withAnimation(.easeInOut(duration: min(14, max(2, travel / 130)))) { down = true } }
+            }
+            .onDisappear {
+                film?.rewind()
+                model.sound(post.id, false)
+            }
+    }
+
+    private func load() async {
+        // Only next to the screen: a player holds a decoder and its memory.
+        if !tile.ready { film = nil }
+        lost = false
+        do {
+            if isFilm {
+                let url = try await model.pictures.url(post)
+                if film == nil, tile.ready { film = try await Film(url) }
+            } else if post.isPicture {
+                picture = try await model.pictures.picture(post, parts: model.parts(of: post), look: look, room: CGSize(width: model.stage.width - 28, height: model.stage.height - head - foot))
+            } else if let file = post.file, file.kind != "audio" {
+                let url = try await model.pictures.url(post)
+                // Enough for a screen.
+                words = try String(decoding: FileHandle(forReadingFrom: url).read(upToCount: 4000) ?? Data(), as: UTF8.self)
+            }
+        } catch is CancellationError {} catch { lost = true }
+    }
+
+    private func tap() {
+        if isFilm, !lost { return paused.toggle() }
+        if lost { return again += 1 }
+        guard let file = post.file else { return }
+        // A part of a page is a picture of its own.
+        if let picture, file.kind == "image" || post.shot?.mark != nil { return open = Opened(file: Attachment(id: file.id, name: post.title.isEmpty ? file.name : post.title, kind: "image"), url: picture.url) }
+        Task { if let url = try? await model.pictures.url(post) { open = Opened(file: file, url: url) } }
+    }
+
+    // A picture, a film or a page
+
+    private var seen: some View {
+        ZStack(alignment: .top) {
+            Color.black
+            if let behind = picture?.behind {
+                Image(uiImage: behind).resizable().scaledToFill().frame(width: model.stage.width, height: model.stage.height).scaleEffect(1.2).overlay(.black.opacity(0.5))
+            }
+            if let fit {
+                Group {
+                    if let film { Screening(player: film.player, fills: true) } else if let picture { Image(uiImage: picture.image).resizable() }
+                }
+                .frame(width: fit.size.width, height: fit.size.height)
+                .clipShape(.rect(cornerRadius: isPage ? 14 : 0))
+                .modifier(Rising(model: model, post: post.id, full: fit.full, risen: fit.risen + (down ? shift(fit) : 0)))
+                .offset(y: down ? -fit.travel : 0)
+            }
+            LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: insets.top + 70)
+            state.frame(height: model.stage.height * 0.8)
+            VStack {
+                Spacer(minLength: 0)
+                caption
+            }
+            .modifier(Leaving(model: model, post: post.id))
+            if let card = model.asking(post.id), model.about(card).count > 1, !post.title.isEmpty {
+                Text(post.title).font(.callout).strong().foregroundStyle(.white).lineLimit(1).padding(.horizontal, 14).frame(height: 36).background(.black.opacity(0.6), in: .capsule)
+                    .padding(.horizontal, 16)
+                    .offset(y: model.room(over: card) - 48)
+                    .modifier(Coming(model: model, post: post.id)).accessibilityHidden(true)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+    /// Over its question a long one goes on until its end is seen in what is left.
+    private func shift(_ fit: Fit) -> CGFloat {
+        guard fit.travel > 0, let card = model.asking(post.id) else { return 0 }
+        return model.room(over: card) + 6 - (model.stage.height - foot)
+    }
+
+    @ViewBuilder private var state: some View {
+        if lost {
+            VStack(spacing: 12) {
+                Image(systemName: isFilm ? "video.slash" : "photo.badge.exclamationmark").font(.largeTitle).foregroundStyle(.muted)
+                Text("Try again").strong().foregroundStyle(.text)
+            }
+            .accessibilityHidden(true)
+        } else if fit == nil { ProgressView().tint(.white) }
+        else if isFilm, paused { Image(systemName: "play.fill").font(.system(size: 68)).foregroundStyle(.white.opacity(0.9)).shadow(color: .black.opacity(0.4), radius: 12).accessibilityHidden(true) }
+    }
+
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            who
+            if post.shot?.star == true { Label("Recommended", systemImage: "star.fill").font(.callout).strong().foregroundStyle(.goText) }
+            if !post.title.isEmpty { Text(post.title).font(.title2).fontWeight(.semibold).tracking(-0.4).foregroundStyle(.white).lineLimit(3) }
+            if !post.text.isEmpty { Text(post.text).font(.body).foregroundStyle(.white.opacity(0.85)).lineLimit(4) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 20).padding(.trailing, 28).padding(.top, 14).padding(.bottom, insets.bottom + 14)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
+        .background { LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .center).padding(.top, -70) }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private var who: some View {
+        HStack(spacing: 9) {
+            Badge(by: post.by, name: post.agent)
+            Text(post.agent).strong().lineLimit(1)
+            TimelineView(.everyMinute) { _ in
+                Text(post.age, format: .units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1)).opacity(0.75).monospacedDigit().fixedSize()
+            }
+            if post.again { Label("Updated", systemImage: "arrow.triangle.2.circlepath").labelStyle(.iconOnly).opacity(0.75) }
+        }
+        .font(.subheadline).foregroundStyle(post.isPicture ? .white : .text)
+    }
+
+    // Words
+
+    private var told: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            who
+            if !post.figure.isEmpty {
+                Text(post.figure).font(.system(size: 112, weight: .semibold)).tracking(-5).monospacedDigit().foregroundStyle(.text).lineLimit(1).minimumScaleFactor(0.35).padding(.top, 22)
+            }
+            Text(post.title).font(.system(size: post.figure.isEmpty ? 40 : 29, weight: .semibold)).tracking(post.figure.isEmpty ? -1 : -0.4).foregroundStyle(.text)
+                .lineLimit(5).minimumScaleFactor(0.6).padding(.top, 18)
+            if !post.text.isEmpty { Text(post.text).font(.title3).foregroundStyle(.body).padding(.top, 14) }
+            if let file = post.file { paper(file).padding(.top, 22) }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24).padding(.top, head + 22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { LinearGradient(colors: [Badge.tint(post.by).opacity(0.28), .clear], startPoint: .topLeading, endPoint: .center) }
+        .background(.ink)
+    }
+    /// The first lines of a document, or of code.
+    private func paper(_ file: Attachment) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(file.name, systemImage: file.icon).font(.callout).strong().foregroundStyle(.muted).lineLimit(1).truncationMode(.middle)
+            if let words {
+                if file.kind == "markdown" { Prose(words) } else { Text(words).font(.code(.footnote)).foregroundStyle(.body).frame(maxWidth: .infinity, alignment: .leading) }
+            } else if file.kind != "audio" { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: file.kind == "audio" ? nil : .infinity, alignment: .topLeading)
+        .background(.raised).clipShape(.rect(topLeadingRadius: 22, bottomLeadingRadius: file.kind == "audio" ? 22 : 0, bottomTrailingRadius: file.kind == "audio" ? 22 : 0, topTrailingRadius: 22))
+        .allowsHitTesting(false)
+    }
+
+    private struct Named: ViewModifier {
+        let post: Post
+        let model: DeckModel
+        /// Nothing for what is not a film.
+        let paused: Bool?
+        let tap: (() -> Void)?
+        func body(content: Content) -> some View {
+            content
+                .contentShape(.rect)
+                .onTapGesture { tap?() }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label)
+                .accessibilityValue(paused.map { $0 ? Text("Paused") : Text("Playing") } ?? Text(verbatim: ""))
+                .accessibilityAddTraits(tap == nil ? .isStaticText : .isButton)
+                .accessibilityAction { tap?() }
+                .accessibilityActions { Swipes(model: model) }
+                .accessibilityIdentifier("post-\(post.title)")
+        }
+        private var label: Text {
+            let words = [post.agent, post.figure, post.title, post.text].filter { !$0.isEmpty }.joined(separator: ". ")
+            return words.isEmpty ? paused == nil ? Text("Picture") : Text("Video") : Text(verbatim: words)
+        }
+    }
+}
+
+// Each of these follows the finger by itself, so that a drag does not make the screens again at every step.
+
+/// From its place on the whole screen to the one over a question.
+private struct Rising: ViewModifier {
+    let model: DeckModel
+    let post: String
+    let full: CGFloat
+    let risen: CGFloat
+    func body(content: Content) -> some View { content.offset(y: full + (risen - full) * model.seat(of: post).rise) }
+}
+private struct Leaving: ViewModifier {
+    let model: DeckModel
+    let post: String
+    func body(content: Content) -> some View { content.opacity(1 - min(1, 2 * model.seat(of: post).rise)) }
+}
+private struct Coming: ViewModifier {
+    let model: DeckModel
+    let post: String
+    func body(content: Content) -> some View { content.opacity(model.seat(of: post).rise) }
+}
+struct Seated: ViewModifier {
+    let model: DeckModel
+    let post: String
+    func body(content: Content) -> some View {
+        let seat = model.seat(of: post)
+        content.offset(x: seat.x, y: seat.y)
+    }
+}
+struct Level: ViewModifier {
+    let model: DeckModel
+    /// Nothing for the end.
+    let card: String?
+    func body(content: Content) -> some View { content.offset(y: card.map(model.level) ?? model.endLevel) }
+}
+
+/// Which one of what it is about is over a question.
+struct Dots: View {
+    let count: Int
+    let at: Int
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<count, id: \.self) { Capsule().fill($0 == at ? Color.text : .muted.opacity(0.5)).frame(width: $0 == at ? 18 : 6, height: 6) }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A small one, to go back to it.
+struct Thumb: View {
+    let post: Post
+    let model: DeckModel
+    @State private var picture: UIImage?
+    @Environment(\.self) private var look
+
+    var body: some View {
+        Button { model.open(post) } label: {
+            Color.raised
+                .aspectRatio(9 / 15, contentMode: .fit)
+                .overlay { if let picture { Image(uiImage: picture).resizable().scaledToFill() } else { words } }
+                .overlay(alignment: .bottomLeading) { if picture != nil, post.file?.kind == "video" { Image(systemName: "play.fill").font(.footnote).foregroundStyle(.white).shadow(radius: 3).padding(7) } }
+                .clipShape(.rect(cornerRadius: 10))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(post.title.isEmpty ? post.agent : post.title)
+        .accessibilityIdentifier("seen-\(post.title)")
+        .task(id: post.id) { picture = await model.pictures.thumb(post, look: look) }
+    }
+    private var words: some View {
+        Group {
+            if !post.figure.isEmpty { Text(post.figure).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5) }
+            else { Text(post.title.isEmpty ? post.agent : post.title).font(.caption.weight(.semibold)).lineLimit(5) }
+        }
+        .foregroundStyle(.black.opacity(0.85)).padding(7)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Badge.tint(post.by))
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}

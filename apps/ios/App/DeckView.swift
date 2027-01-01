@@ -16,25 +16,44 @@ struct DeckView: View {
         GeometryReader { room in
             ZStack {
                 Color.ink
-                if model.shown == nil { ending(room.safeAreaInsets) }
-                ForEach([model.next, model.shown].compactMap(\.self)) { card in
+                if model.ended { ending(room.safeAreaInsets).transition(.opacity) }
+                ForEach(model.tiles) { tile in
+                    TileView(tile: tile, model: model, insets: room.safeAreaInsets)
+                        .modifier(Seated(model: model, post: tile.id))
+                        .allowsHitTesting(tile.main)
+                        .accessibilityHidden(!tile.main)
+                        .transition(.identity)
+                }
+                ForEach(model.cards) { card in
                     let top = card.id == model.shown?.id
-                    CardView(card: card, model: model, spots: spots, top: top, head: Spots.head, zoom: zoom)
+                    CardView(card: card, model: model, spots: spots, top: top, head: Spots.head, zoom: zoom, insets: room.safeAreaInsets)
                         .safeAreaPadding(room.safeAreaInsets)
                         .coordinateSpace(.named("card"))
-                        .modifier(Sheet(model: model, top: top))
+                        .modifier(Level(model: model, card: card.id))
+                        .allowsHitTesting(top)
+                        .accessibilityHidden(!top)
+                        .transition(.identity)
+                }
+            }
+            .accessibilityScrollAction { edge in
+                switch edge {
+                case .bottom: model.forward()
+                case .top: model.backward()
+                case .leading: model.turn(by: -1)
+                case .trailing: model.turn(by: 1)
                 }
             }
             .frame(maxWidth: 560)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.origin = $0.origin; spots.size = $0.size }
+            .clipped()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.origin = $0.origin; spots.size = $0.size; model.stage = $0.size }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect)
-            .gesture(CardPan(scrolls: { spots.scrolls(model.shown.map(model.place), at: $0) }, touched: { spots.touched = $0 }, handle: pan))
+            .gesture(CardPan(scrolls: { spots.scrolls(model.shown.map(model.place), at: $0, down: $1) }, touched: { spots.touched = $0 }, handle: pan))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { model.size = $0 }
             .ignoresSafeArea()
         }
         .overlay(alignment: .top) {
-            TopBar(model: model, spots: spots, openSettings: lesson == nil ? openSettings : nil).frame(maxWidth: 560).environment(\.colorScheme, model.filled == nil ? scheme : .dark)
+            TopBar(model: model, spots: spots, openSettings: lesson == nil ? openSettings : nil).frame(maxWidth: 560).environment(\.colorScheme, pictured ? .dark : scheme)
                 // A film has its title up there. They come back when it is paused.
                 .opacity(watching ? 0 : 1).animation(.smooth(duration: 0.2), value: watching)
                 .allowsHitTesting(!watching).accessibilityHidden(watching)
@@ -43,7 +62,7 @@ struct DeckView: View {
         .overlay { GuideLayer(model: model, lesson: lesson, spots: spots).frame(maxWidth: 560).ignoresSafeArea() }
         .background(.ink)
         // On a wide screen the clock is beside the card.
-        .onChange(of: model.filled != nil && !model.covered && model.size.width <= 560) { WhiteClock.show($1) }
+        .onChange(of: pictured && !model.covered && model.size.width <= 560, initial: true) { WhiteClock.show($1) }
         .sheet(item: $model.composer, onDismiss: model.closeComposer) { ComposerView(model: model, last: $0) }
         .sheet(item: $model.creating, onDismiss: { Task { await model.refresh() } }) { NewAgentView(box: $0, model: model) }
         .sheet(isPresented: $model.looking, onDismiss: { Task { await model.refresh() } }) { NowView(model: model) }
@@ -70,7 +89,10 @@ struct DeckView: View {
         }
     }
 
-    private var watching: Bool { model.filled != nil && model.playing != nil }
+    /// What is behind the buttons is dark, whatever the phone is in.
+    private var pictured: Bool { model.main?.isPicture == true }
+    /// A film that has the screen for itself.
+    private var watching: Bool { model.post != nil && model.playing != nil }
     private var asking: String { model.confirming.map { "\(label($0))?" } ?? "" }
     private func label(_ lane: LaneID) -> String {
         switch lane {
@@ -85,7 +107,7 @@ struct DeckView: View {
             if let trouble = model.trouble { TroubleView(trouble: trouble, model: model, openSettings: openSettings).safeAreaPadding(insets) }
             else { RamView(scene: .wait).frame(maxWidth: 180).accessibilityRepresentation { ProgressView() } }
         } else {
-            EndView(model: model, spots: spots).safeAreaPadding(insets).offset(model.offset)
+            EndView(model: model, spots: spots).safeAreaPadding(insets).modifier(Level(model: model, card: nil))
         }
     }
 
@@ -100,50 +122,6 @@ struct DeckView: View {
         }
     }
     @State private var width: CGFloat = 0
-}
-
-/// Makes a card of the screen while it moves: it lifts, turns a little and shows the next one under it.
-private struct Sheet: ViewModifier {
-    let model: DeckModel
-    let top: Bool
-
-    // One chain for both: a branch would make a new card, and lose its state, when the one below comes up.
-    func body(content: Content) -> some View {
-        let offset = top ? model.offset : .zero
-        let moving = offset != .zero
-        let below = top ? 0 : 1 - model.progress
-        content
-            .overlay { Color.ink.opacity(0.6 * below).allowsHitTesting(false) }
-            .clipShape(.rect(cornerRadius: moving || !top ? 44 : 0))
-            .overlay { RoundedRectangle(cornerRadius: 44).strokeBorder(.line).opacity(moving ? 1 : 0) }
-            .shadow(color: .black.opacity(moving ? 0.35 : 0), radius: 30)
-            .overlay(alignment: offset.height < 0 ? .bottom : .top) { if top { hint } }
-            .scaleEffect(model.calm ? 1 : 1 - 0.08 * below)
-            .rotationEffect(.degrees(offset.width / 40), anchor: .bottom)
-            .offset(offset)
-            .opacity(top ? model.fade : 1)
-            .onChange(of: top ? offset : nil, initial: true) { _, now in if let now { model.drawn = now } }
-            .zIndex(top ? 1 : 0)
-            .allowsHitTesting(top)
-            .accessibilityHidden(!top)
-    }
-
-    /// What letting go would do, in the room the card leaves.
-    @ViewBuilder private var hint: some View {
-        let y = model.offset.height
-        if y != 0, model.offset.width == 0, y < 0 || model.hasBefore {
-            Label(y < 0 ? "Not now" : "Back", systemImage: y < 0 ? "clock" : "arrow.uturn.backward")
-                .font(.body).strong()
-                .foregroundStyle(model.ready ? .ink : .text)
-                .padding(.horizontal, 18).frame(height: 48)
-                .background(model.ready ? Color.text : .raised, in: .capsule)
-                .scaleEffect(model.ready ? 1.05 : 1)
-                .opacity(min(1, abs(y) / 60))
-                .offset(y: y < 0 ? 64 : -64)
-                .animation(.bouncy(duration: 0.2), value: model.ready)
-                .accessibilityHidden(true)
-        }
-    }
 }
 
 /// The look of `symbolEffect(.pulse)`, drawn by the system: that one wakes the app for every frame.
@@ -206,8 +184,7 @@ private struct TopBar: View {
                 }
                 Spacer(minLength: 0)
                 let create = openSettings != nil && model.deck?.canCreate == true
-                // Not over a picture that goes up to the edge, where it would cover the title.
-                if create, model.filled == nil { CreateButton(model: model) }
+                if create { CreateButton(model: model) }
                 if let deck = model.deck, deck.voice { VoiceButton(voice: model.voice, short: create || notice != nil).floating(.voice, in: spots) }
                 if let openSettings { RoundButton(icon: "gearshape.fill", label: "Settings", action: openSettings).accessibilityIdentifier("settings") }
             }

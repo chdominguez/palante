@@ -72,7 +72,7 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
 
     @Test func readsWhatTheServerSends() async throws {
         Stub.reply = { request, _ in
-            #expect(request.url?.absoluteString == "https://deck.example.com:8490/api/deck")
+            #expect(request.url?.absoluteString == "https://deck.example.com:8490/api/deck?feed")
             return (200, #"{"asked":1,"error":"","cards":[{"id":"a","title":"parser","repo":"sample","branch":"x","since":1798653733164,"picker":false,"question":"Merge?","why":"","options":[{"label":"Merge","risky":true}],"recommended":0,"blocks":"","pr":42,"state":"open","busy":false,"laterUntil":0,"thread":[{"q":"why?","a":"because"}],"answer":"","releaseAt":0,"error":"changed","updatedAt":1,"canAsk":true}],"later":[],"done":[{"id":"b","answer":"Red","title":"t"}],"undoSeconds":5,"voice":true,"signOut":false}"#)
         }
         let deck = try await server.deck()
@@ -80,6 +80,24 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         #expect(deck.cards[0].thread == [Exchange(q: "why?", a: "because")])
         #expect(deck.voice && deck.asked == 1 && deck.done.count == 1)
         #expect(deck.canCreate == nil && deck.waiting == 1, "a server from before new agents still works")
+    }
+
+    @Test func theFeedComesWithItsPostsAndTheirFiles() async throws {
+        Stub.reply = { _, _ in
+            (200, #"{"asked":0,"error":"","cards":[{"id":"a","title":"letter","repo":"sample","branch":"","since":1,"picker":false,"question":"Send it?","why":"","options":[],"recommended":-1,"blocks":"","thread":[],"error":"","canAsk":true}],"later":[],"done":[],"undoSeconds":5,"voice":false,"signOut":false,"feed":{"items":[{"post":"p1"},{"card":"a","about":["p1"]}],"seen":["p0"]},"posts":[{"id":"p1","by":"c1","agent":"letter","repo":"sample","at":5,"batch":"b","title":"The hill","text":"","figure":"","worth":2,"again":false,"seen":false,"file":{"id":"f1","name":"hill.png","kind":"image","at":"hill.png"},"shot":{"file":"f1","label":"The hill"},"v":"9"}]}"#)
+        }
+        let deck = try await server.deck().fed, post = try #require(deck.posts?.first)
+        #expect(deck.feed?.items.map(\.screen) == [.post("p1"), .card("a")] && deck.feed?.items[1].about == ["p1"])
+        Stub.reply = { request, _ in
+            #expect(request.url?.path() == "/api/posts/p1/files/f1")
+            return (200, "hill")
+        }
+        #expect(try String(contentsOf: await server.file(of: post), encoding: .utf8) == "hill")
+        Stub.reply = { request, body in
+            #expect(request.url?.path() == "/api/seen" && String(decoding: body, as: UTF8.self) == #"{"posts":["p1"]}"#)
+            return (200, "{}")
+        }
+        try await server.see(["p1"])
     }
 
     @Test func aRecapIsOfAYearAndTheZoneOfThePhone() async throws {
