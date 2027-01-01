@@ -74,6 +74,7 @@ test('a setting that cannot be is told with its name, and one that nobody reads 
   assert.throws(() => load({ t3: { url: 'here' } }), /"t3.url"/)
   assert.throws(() => load({ limits: { files: '24' } }), /"limits.files"/)
   assert.throws(() => load({ screens: true }), /"screens"/)
+  for (const [name, feed] of Object.entries({ command: true, everySeconds: '60', days: -1, changed: 'yes', perFolder: 1.5 })) assert.throws(() => load({ feed: { [name]: feed } }), new RegExp(`"feed.${name}"`), name)
   put('broken.json', '{')
   assert.throws(() => loadConfig(join(root, 'broken.json')), /not valid JSON/)
 
@@ -99,6 +100,7 @@ test('the secret of a sign-in can be a file, where there is no systemd', () => {
   assert.throws(() => loadConfig(path), /chmod 600/)
   chmodSync(join(root, 'client'), 0o600)
   assert.deepEqual(loadConfig(path).signIn, { github: { id: 'x', secret: 'hidden' } })
+})
 
 test('the model of the feed is the one of the questions when that one takes orders, unless the settings say another', () => {
   const of = (more: object) => { put('feed.json', JSON.stringify({ origin: 'https://deck.example.com', logins: ['me@example.com'], ...more })); return loadConfig(join(root, 'feed.json')).feed }

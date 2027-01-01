@@ -188,12 +188,17 @@ export function order(fresh: Post[], cards: Card[], about: (card: Card) => Post[
 
 /** What was read of an agent. `since` is when its files were last looked for, and `told` when something of it was last told. */
 interface Mark { at: number; updatedAt: number; heard: string[]; since: number; told: number }
-const KEPT = 400, LAST = 8, ABOUT = 8, SEEN = 60
+const LAST = 8, ABOUT = 8, SEEN = 60
+
+/** The same file, and the same part of it when it is a page with several. */
+const isOf = (post: Post, shot: Shot) => post.file?.id === shot.file && post.shot?.mark === shot.mark
 
 export class Feed {
   #store: Store
   #options: FeedOptions
   #busy = new Map<string, Promise<void>>()
+  /** Where the agents of each source work, and when each was last at it. */
+  #where = new Map<string, { id: string; path: string; until: number }[]>()
   constructor(store: Store, options: Partial<FeedOptions> = {}) {
     this.#store = store
     this.#options = { ...FEED, ...options }
@@ -202,6 +207,7 @@ export class Feed {
   /** Looks at the agents of a source that have something new. It waits for nobody: one look at a time for each source. */
   look(name: string, source: Source, agents: Agent[], places: Map<string, Place>, settleMs: number): Promise<void> {
     const going = this.#busy.get(name)
+    this.#where.set(name, agents.map(a => ({ id: a.id, path: places.get(a.worktree)?.path ?? '', until: a.state === 'working' ? Infinity : a.updatedAt })))
     if (going) return going
     const now = Date.now(), queue = agents.filter(a => {
       if (now - a.updatedAt > this.#options.days * 24 * HOUR && a.state !== 'working') return false
@@ -231,10 +237,12 @@ export class Feed {
     const known = new Set(old?.heard)
     // The first time, what came before its task is old.
     const news = entries.filter((e, i) => i < upTo && said(e) && e.role === 'assistant' && (old ? !known.has(hash(e.text!)) : i > task)).map(e => e.text!)
-    const mark = { at: began, updatedAt: agent.updatedAt, heard: old?.heard ?? [], since: old?.since ?? began, told: old?.told ?? began }
+    const heard = (to: number) => entries.slice(0, to).filter(e => said(e) && e.role === 'assistant').map(e => hash(e.text!))
+    const mark = { at: began, updatedAt: agent.updatedAt, heard: old?.heard ?? heard(task + 1), since: old?.since ?? began, told: old?.told ?? began }
     const folders = { workspace: place?.path ?? '', own: source.folder?.(agent.id) }
-    // Who wrote a file cannot be told where several work.
-    const files = await made(folders, mark.since, this.#options.changed && (place?.agents ?? 1) < 2, this.#options.perFolder)
+    // Who wrote a file cannot be told where another one was at work since then, whatever it runs in.
+    const alone = ![...this.#where.values()].flat().some(a => a.id !== agent.id && a.path === folders.workspace && a.until >= mark.since)
+    const files = await made(folders, mark.since, this.#options.changed && alone, this.#options.perFolder)
     const { things, files: named } = attach(news, [], folders, files)
     for (const file of named) if (!/^(image|html|video)$/.test(file.kind)) things.push({ file, caption: '', shown: false, text: 0, size: null })
     const mine = this.#store.posts(agent.id)
@@ -259,16 +267,16 @@ export class Feed {
         const before = asked.feed[replaces - 1]
         if (before) this.#store.drop(before.id)
       }
-      this.#store.write(key, { ...mark, heard: [...mark.heard, ...news.map(hash)].slice(-KEPT), since: began, told: began })
+      this.#store.write(key, { ...mark, heard: heard(upTo), since: began, told: began })
     })
   }
 
-  /** The newest version of a file takes the place of the others. */
+  /** The newest version of a file, or of one part of a page, takes the place of the others. */
   #add(post: Omit<Post, 'id' | 'stamp' | 'again' | 'seenAt'>) {
     const stamp = stampOf(post.file)
     if (stamp === null) return
-    const before = post.file ? this.#store.posts(post.session).filter(p => p.file?.id === post.file!.id) : []
-    const same = before.find(p => p.stamp === stamp)
+    const before = post.file ? this.#store.posts(post.session).filter(p => p.file?.id === post.file!.id && (!post.shot?.mark || p.shot?.mark === post.shot.mark || !p.shot?.mark && !p.seenAt)) : []
+    const same = before.find(p => p.stamp === stamp && p.shot?.mark === post.shot?.mark)
     if (same) {
       // The question came first and had no words for it.
       if (!same.title && !same.seenAt) this.#store.post({ ...same, title: post.title, text: post.text })
@@ -280,11 +288,10 @@ export class Feed {
 
   /** What a card shows is in the feed too, also when nobody told it there. It is of now: an old question still needs it in sight. */
   #adopt(card: Card) {
-    const session = card.session || card.id, have = new Set(this.#store.posts(session).map(p => p.file?.id))
+    const session = card.session || card.id, mine = this.#store.posts(session)
     for (const [n, shot] of (card.screens ?? []).entries()) {
       const file = card.files?.find(f => f.id === shot.file)
-      if (!file || have.has(file.id)) continue
-      have.add(file.id)
+      if (!file || mine.some(p => isOf(p, shot) && p.stamp === stampOf(file))) continue
       this.#add({ session, agent: card.title, repo: card.repo, at: Date.now(), batch: card.id, n, turn: card.hash.split(':')[1] ?? '', title: shot.label, text: shot.sub ?? '', figure: '', worth: 3, file, shot })
     }
   }
@@ -292,7 +299,7 @@ export class Feed {
   /** What a question is about: what it shows, or else what was made for the same task. */
   #about(card: Card, posts: Post[]) {
     const own = posts.filter(p => p.session === (card.session || card.id)), shown = card.screens ?? []
-    const named = own.filter(p => shown.some(s => s.file === p.file?.id))
+    const named = own.filter(p => shown.some(s => isOf(p, s)))
     const turn = card.hash.split(':')[1]
     return named.length ? named : own.filter(p => turn && p.turn === turn).slice(-ABOUT)
   }
