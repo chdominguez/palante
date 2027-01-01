@@ -554,6 +554,27 @@ import XCTest
         shot("now-largest")
     }
 
+    func testTheRecap() {
+        for (name, server, language, more) in [("year", "sample", "es", []), ("few", "few", "en", []), ("largest", "sample", "en", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+            open(["-taught", "YES", "-server", server] + more, in: language)
+            XCTAssert(app.buttons["settings"].waitForExistence(timeout: 8))
+            app.buttons["settings"].tap()
+            let row = app.buttons["recap-\(server == "few" ? "2027" : "2026")"]
+            for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+            row.tap()
+            XCTAssert(app.buttons["close"].waitForExistence(timeout: 5))
+            // A year without a no has no page for it.
+            for page in 1...(server == "few" ? 4 : 5) {
+                if page > 1 { page == 3 ? app.swipeLeft() : app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap() }
+                Thread.sleep(forTimeInterval: 2.2)
+                shot("recap-\(name)-\(page)")
+            }
+            XCTAssert(app.buttons["share-recap"].isHittable)
+            app.buttons["close"].tap()
+            XCTAssert(row.waitForExistence(timeout: 5))
+        }
+    }
+
     func testWithoutAServer() {
         for (server, says) in [("offline", "Offline"), ("unreachable", "Server not answering")] {
             open(["-taught", "YES", "-server", server])

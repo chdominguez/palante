@@ -47,7 +47,7 @@ struct RootView: View {
 
     private var service: (any DeckService)? {
         #if DEBUG
-        // For the tests: -server sample, or long, steps, crowd, work, late, offline and unreachable
+        // For the tests: -server sample, or long, steps, crowd, work, late, few, offline and unreachable
         switch server {
         case "sample": return SampleDeck()
         case "long": return SampleDeck([.long])
@@ -56,6 +56,10 @@ struct RootView: View {
         case "work", "late":
             let deck = SampleDeck()
             deck.work = .sample(late: server == "late")
+            return deck
+        case "few":
+            let deck = SampleDeck()
+            deck.year = .few
             return deck
         case "loose": return SampleDeck([.loose])
         case "finished": return SampleDeck([.finished])
@@ -98,6 +102,7 @@ struct SettingsView: View {
     @State private var learning = false
     @State private var moving = false
     @State private var denied = false
+    @State private var year: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -121,6 +126,20 @@ struct SettingsView: View {
                     if denied { Button("Allow in Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
                     Button("Repeat the tutorial") { learning = true }.foregroundStyle(.text).accessibilityIdentifier("tutorial")
                 }
+                if let years = model.deck?.recaps, !years.isEmpty {
+                    Section("Recap") {
+                        ForEach(years, id: \.self) { one in
+                            Button { year = one } label: {
+                                HStack {
+                                    Text(one).foregroundStyle(.text)
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.muted)
+                                }
+                            }
+                            .accessibilityIdentifier("recap-\(one)")
+                        }
+                    }
+                }
                 Section { LabeledContent("Version", value: App.version) }
             }
             .strong()
@@ -134,6 +153,7 @@ struct SettingsView: View {
             if alerts, model.service is Server { denied = await !Alerts.ask() } else { denied = false }
             if let deck = model.deck, model.service is Server { Alerts.saw(deck) }
         }
+        .fullScreenCover(isPresented: Binding { year != nil } set: { if !$0 { year = nil } }) { if let year { RecapView(year: year, model: model) } }
         .fullScreenCover(isPresented: $learning) { TutorialView { learning = false } }
         .fullScreenCover(isPresented: $moving) { ConnectView(close: { moving = false }) { moving = false; server = $0.absoluteString } }
     }

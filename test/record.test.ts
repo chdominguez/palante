@@ -35,8 +35,8 @@ test('own words answer or ask, and to a permission they are a no', () => {
   assert.equal(words('Do it on Monday'), 'reply')
   assert.equal(words('Cuando acabe, súbelo'), 'reply')
   assert.equal(words('Does it break the old app?'), 'ask')
-  for (const text of ['Por que falló', 'Que significa eso', 'Pero como llego a cambiarlo', 'No funciona?']) assert.equal(words(text), 'ask', text)
-  for (const text of ['Que lo haga otro', 'Como quieras', 'Cuanto antes', 'No esperes, súbelo ya', 'Nada de eso sirve']) assert.equal(words(text), 'reply', text)
+  for (const text of ['Por que falló', 'Que significa eso', 'Pero como llego a cambiarlo', 'No funciona?', 'Esto pa que sirve']) assert.equal(words(text), 'ask', text)
+  for (const text of ['Que lo haga otro', 'Como quieras', 'Cuanto antes', 'No esperes, súbelo ya', 'Nada de eso sirve', 'Usa el que sirve']) assert.equal(words(text), 'reply', text)
   for (const text of ['Sí', 'sí, hazlo', 'ok adelante', 'Yes, go']) assert.equal(words(text), 'accept', text)
   for (const text of ['No', 'no, espera', 'Wait']) assert.equal(words(text), 'deny', text)
   assert.equal(words('Why do you need it?', { permission: true }), 'deny')
@@ -73,10 +73,27 @@ test('totals follow the clocks of the zone, and a slip is not counted', () => {
     act('accept', { recommended: 0, choice: 0 }), act('choose', { recommended: 0, choice: 1 }), act('deny'), act('reply'), act('ask'),
     act('later', { id: 'x' }), act('back', { id: 'x' }, at + 4000), act('later', { id: 'y' }), act('back', { id: 'y' }, at + 90_000),
   ]
-  const all = { decisions: 4, accepted: 1, denied: 1, chosen: 1, replied: 1, asked: 1, later: 1, recommended: { offered: 2, taken: 1 }, recovered: 0 }
+  const all = {
+    flock: ['accept', 'choose', 'deny', 'reply'], month: { at: '2027-01', decisions: 4, from: 0 }, day: { at: '2027-01-01', decisions: 4 }, hour: 0,
+    no: { at, repo: 'web', question: 'Go?', answer: '' },
+    decisions: 4, accepted: 1, denied: 1, chosen: 1, replied: 1, asked: 1, later: 1, recommended: { offered: 2, taken: 1 }, recovered: 0,
+  }
   assert.deepEqual(totals(acts, '2027', 'Europe/Madrid'), { period: '2027', zone: 'Europe/Madrid', ...all })
-  assert.equal(totals(acts, '2026', 'Europe/Madrid').decisions, 0)
+  const before = totals(acts, '2026', 'Europe/Madrid')
+  assert.deepEqual([before.decisions, before.flock, before.no], [0, undefined, undefined])
   assert.equal(totals(acts, '2026-12', 'Europe/London').decisions, 4)
+})
+
+test('a recap has the best month, its best day, the hour, and a no that was not expected', () => {
+  const act = (when: string, kind: Kind, more: Partial<Card> = {}) => toAct(card(more), kind, Date.parse(when))
+  const recap = totals([
+    act('2026-03-02T10:00:00Z', 'accept'), act('2026-03-02T10:30:00Z', 'accept'), act('2026-03-02T11:00:00Z', 'ask'),
+    act('2026-05-04T09:00:00Z', 'deny', { question: 'New logo?', answer: 'Keep it', recommended: 0, choice: 1 }), act('2026-05-05T10:10:00Z', 'deny', { question: 'Later?', recommended: 1, choice: 1 }),
+    act('2026-05-05T12:00:00Z', 'reply'), act('2026-07-01T10:00:00Z', 'choose'),
+  ], '2026', 'UTC')
+  assert.deepEqual(recap.month, { at: '2026-05', decisions: 3, from: 2 })
+  assert.deepEqual([recap.day, recap.hour, recap.no?.question], [{ at: '2026-05-05', decisions: 2 }, 10, 'New logo?'])
+  assert.deepEqual(recap.flock, ['accept', 'accept', 'deny', 'deny', 'reply', 'choose'])
 })
 
 test('a decision is kept when it goes out, and what was undone or did not arrive is not one', async () => {

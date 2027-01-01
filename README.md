@@ -109,7 +109,7 @@ Tap the count for the agents that are at work and for how long. With a queue of 
 
 Every decision is kept for good in the database of the server, with its question, when it came and when you answered, the project, the agent, the device, and whether you pushed, typed or said it. What you undo is not a decision. It never leaves your server.
 
-`GET /api/recap?period=2026-12&zone=Europe/Madrid` counts a month or a year. Without them it is this year, in the time zone of the server.
+`GET /api/recap?period=2026-12&zone=Europe/Madrid` counts a month or a year. Without them it is this year, in the time zone of the server. It also has what the recap of the iPhone app draws: every decision in order, the best month and its best day, the hour with the most, and one of your noes. The app has a recap for each year in its settings.
 
 | Count | It is |
 |---|---|

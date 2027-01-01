@@ -2,6 +2,7 @@ import { saysNo, type Card } from './cards.ts'
 
 /** What the owner did with a card. The first four are decisions. `back` takes a `later` back. */
 export type Kind = 'accept' | 'deny' | 'choose' | 'reply' | 'ask' | 'later' | 'back'
+export const DECISIONS: Kind[] = ['accept', 'deny', 'choose', 'reply']
 /** From where, and whether it was a lane, typed or said. */
 export interface By { client?: 'app' | 'web'; device?: string; how?: 'lane' | 'text' | 'voice' }
 
@@ -37,7 +38,7 @@ const YES = /^(sí|yes|ok|okay|vale|adelante|go ahead|allow|permit\w*|aprob\w*|a
 const REJECTS = /^(cancel|reject|declin|deny|deneg|denieg|rechaz)/iu
 const QUESTION = /\?\s*$|^[¿\s]*((y|pero|and|but)\s+)?(por qu[eé]|qué|cómo|cuál(es)?|cuándo|dónde|cuánt[oa]s?|quién(es)?|why|what|how|which|where|who)(?!\p{L})/iu
 /** Without its accents, only what cannot be an order: "que lo haga" and "como quieras" are. */
-const BARE = /^((y|pero)\s+)?(que (significa|es|son|pasa|paso|ha|han|hace|hay|hiciste|diferencia)|como (es|va|funciona|lleg\w+)|cual(es)? (es|son)|donde esta|cuanto (cuesta|tarda|falta|queda))(?!\p{L})/iu
+const BARE = /^((y|pero)\s+)?(que (significa|es|son|pasa|paso|ha|han|hace|hay|hiciste|diferencia)|como (es|va|funciona|lleg\w+)|cual(es)? (es|son)|donde esta|cuanto (cuesta|tarda|falta|queda))(?!\p{L})|(^|\s)(pa|para) que (sirve|es)\s*$/iu
 const LEAVES = /^(keep|leave|dej|mant)/iu
 
 /** The first words of a label tell: "Wait, I will look at it". */
@@ -103,17 +104,35 @@ export function recover(cards: Card[], laterMinutes: number): Act[] {
 
 /** `period` is a year or a month, like 2026 or 2026-12, as the clocks of `zone` tell it. */
 export function totals(acts: Act[], period: string, zone: string) {
-  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' })
-  const here = acts.filter(a => day.format(a.at).startsWith(period))
+  const clock = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' })
+  // Like 2026-12-31 18
+  const times = new Map(acts.map(a => [a, clock.format(a.at)]))
+  const here = acts.filter(a => times.get(a)!.startsWith(period))
   // One that comes back at once was a slip.
   const slip = (a: Act) => here.some(b => b.kind === 'back' && b.card === a.card && b.at >= a.at && b.at - a.at < 60_000)
   const count = (kind: Kind) => here.filter(a => a.kind === kind).length
   const [accepted, denied, chosen, replied] = [count('accept'), count('deny'), count('choose'), count('reply')]
-  const offered = here.filter(a => a.recommended >= 0 && ['accept', 'deny', 'choose', 'reply'].includes(a.kind))
+  const decisions = here.filter(a => DECISIONS.includes(a.kind)), offered = decisions.filter(a => a.recommended >= 0)
+  /** The part of the time that most of them share, the first one when several do. */
+  const most = (from: number, to: number, among = decisions) => {
+    const counts = new Map<string, number>()
+    for (const a of among) { const key = times.get(a)!.slice(from, to); counts.set(key, (counts.get(key) ?? 0) + 1) }
+    const [at, count] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a), ['', 0])
+    return { at, decisions: count }
+  }
+  const month = most(0, 7), inMonth = (a: Act) => times.get(a)!.startsWith(month.at)
+  // The last one, and better one that the agent did not expect.
+  const noes = decisions.filter(a => a.kind === 'deny' && a.question), no = noes.findLast(a => a.recommended >= 0 && a.choice !== a.recommended) ?? noes.at(-1)
   return {
     period, zone, decisions: accepted + denied + chosen + replied, accepted, denied, chosen, replied, asked: count('ask'),
     later: here.filter(a => a.kind === 'later' && !slip(a)).length,
     recommended: { offered: offered.length, taken: offered.filter(a => a.choice === a.recommended).length },
     recovered: here.filter(a => a.recovered).length,
+    ...(decisions.length && {
+      /** Every decision, in order. Those of the best month are together, from `from`. */
+      flock: decisions.map(a => a.kind),
+      month: { ...month, from: decisions.findIndex(inMonth) }, day: most(0, 10, decisions.filter(inMonth)), hour: Number(most(11, 13).at),
+      no: no && { at: no.at, repo: no.repo, question: no.question, answer: no.answer },
+    }),
   }
 }

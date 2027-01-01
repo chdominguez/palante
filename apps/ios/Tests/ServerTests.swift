@@ -82,6 +82,18 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         #expect(deck.canCreate == nil && deck.waiting == 1, "a server from before new agents still works")
     }
 
+    @Test func aRecapIsOfAYearAndTheZoneOfThePhone() async throws {
+        Stub.reply = { request, _ in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            #expect(request.url?.path() == "/api/recap" && query == [.init(name: "period", value: "2026"), .init(name: "zone", value: TimeZone.current.identifier)])
+            return (200, #"{"period":"2026","zone":"Europe/Madrid","decisions":2,"accepted":1,"denied":1,"chosen":0,"replied":0,"asked":3,"later":1,"recommended":{"offered":2,"taken":1},"recovered":0,"flock":["accept","deny"],"month":{"at":"2026-12","decisions":2,"from":0},"day":{"at":"2026-12-31","decisions":2},"hour":9,"no":{"at":1798653733164,"repo":"sample","question":"Merge?","answer":"Wait"}}"#)
+        }
+        let recap = try await server.recap("2026")
+        #expect(recap.asked == 3 && recap.flock == [.accept, .deny] && recap.no?.answer == "Wait" && recap.isBest(1))
+        Stub.reply = { _, _ in (200, #"{"period":"2025","zone":"UTC","decisions":0,"accepted":0,"denied":0,"chosen":0,"replied":0,"asked":0,"later":0,"recommended":{"offered":0,"taken":0},"recovered":0}"#) }
+        #expect(try await server.recap("2025").flock == nil)
+    }
+
     @Test func newAgentsGoWithTheirRepo() async throws {
         nonisolated(unsafe) var seen: [String] = []
         Stub.reply = { request, body in

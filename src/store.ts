@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Card } from './cards.ts'
-import type { Act } from './record.ts'
+import { DECISIONS, type Act } from './record.ts'
 
 /** Cards as JSON documents in SQLite, a small key-value table, and the record of what the owner decided, which only grows. */
 export class Store {
@@ -39,6 +39,11 @@ export class Store {
   record(act: Act) { this.#db.prepare('INSERT INTO decisions (at, kind, doc) VALUES (?, ?, ?)').run(act.at, act.kind, JSON.stringify(act)) }
   acts(from: number, to: number): Act[] {
     return this.#db.prepare('SELECT doc FROM decisions WHERE at >= ? AND at < ? ORDER BY at').all(from, to).map(r => JSON.parse(r.doc as string))
+  }
+  /** The years with a decision, newest first, by the clock of this machine. */
+  years(): string[] {
+    return this.#db.prepare(`SELECT DISTINCT strftime('%Y', at / 1000, 'unixepoch', 'localtime') AS year FROM decisions WHERE kind IN (${DECISIONS.map(() => '?').join()}) ORDER BY year DESC`)
+      .all(...DECISIONS).map(r => r.year as string)
   }
   live(): Card[] {
     return this.#db.prepare('SELECT doc FROM cards WHERE live = 1').all().map(r => JSON.parse(r.doc as string))
