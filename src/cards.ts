@@ -51,10 +51,14 @@ export interface Card extends Decision {
   permission?: boolean
   /** The questions on screen, when a lane is not enough to answer them. */
   steps?: Step[]
-  /** What the agent named. None yet on a card from before there were files. */
+  /** What the agent named. */
   files?: Named[]
   /** The screens that go between the question and its lanes. */
+  screens?: Shot[]
+  /** The same without the films, for the apps from before they had a screen. */
   shots?: Shot[]
+  /** Which rules found them. */
+  rules?: number
   replies?: Reply[]
   /** The agent is in a turn, so the question may be about to change. */
   busy: boolean

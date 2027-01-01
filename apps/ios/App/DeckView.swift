@@ -9,6 +9,7 @@ struct DeckView: View {
     @Namespace private var zoom
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         @Bindable var model = model
@@ -32,10 +33,11 @@ struct DeckView: View {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { model.size = $0 }
             .ignoresSafeArea()
         }
-        .overlay(alignment: .top) { TopBar(model: model, spots: spots, openSettings: lesson == nil ? openSettings : nil).frame(maxWidth: 560) }
+        .overlay(alignment: .top) { TopBar(model: model, spots: spots, openSettings: lesson == nil ? openSettings : nil).frame(maxWidth: 560).environment(\.colorScheme, model.filled == nil ? scheme : .dark) }
         .overlay(alignment: .top) { ToastView(model: model, spots: spots).frame(maxWidth: 560) }
         .overlay { GuideLayer(model: model, lesson: lesson, spots: spots).frame(maxWidth: 560).ignoresSafeArea() }
         .background(.ink)
+        .statusBarHidden(model.filled != nil)
         .sheet(item: $model.composer, onDismiss: model.closeComposer) { ComposerView(model: model, last: $0) }
         .sheet(item: $model.creating, onDismiss: { Task { await model.refresh() } }) { NewAgentView(box: $0, model: model) }
         .sheet(isPresented: $model.looking, onDismiss: { Task { await model.refresh() } }) { NowView(model: model) }
@@ -50,7 +52,7 @@ struct DeckView: View {
         .task(id: phase) {
             guard phase == .active else { return model.voice.hush() }
             await model.refresh()
-            model.voice.resume()
+            if model.playing == nil { model.voice.resume() }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
                 if !Task.isCancelled { await model.refresh() }

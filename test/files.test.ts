@@ -61,10 +61,21 @@ test('explanations come from lists, tables and titles', () => {
   assert.deepEqual(subs('- Keep the red one: bright and loud', 'Red one', 'The red one'), ['', ''], 'one that would explain both')
 })
 
-test('a yes or no stays quick, with its pictures in the files', () => {
+test('a yes or no has a screen for what is to be looked at, and keeps a drawn page in its files', () => {
   put(join(workspace, 'after.png'))
-  const { files, shots } = attach(['It looks like this: ![After](after.png)\n\nMerge it?'], [{ label: 'Merge it' }, { label: 'Wait' }], folders)
-  assert.deepEqual([files.length, shots.length], [1, 0])
+  put(join(own, 'report.html'), '<h1>Report</h1>')
+  const look = (text: string) => { const { files, shots } = attach([text], [{ label: 'Merge it' }, { label: 'Wait' }], folders); return [files.length, shots.map(s => s.label)] }
+  assert.deepEqual(look('It looks like this: ![After](after.png)\n\nMerge it?'), [1, ['After']])
+  assert.deepEqual(look('Changed after.png.\n\nMerge it?'), [1, []], 'named, and not shown')
+  assert.deepEqual(look('::orca-visual{file="report.html" title="Report"}\n\nMerge it?'), [1, []])
+})
+
+test('a film has a screen like a picture, also as a link, and without its file name for a title', () => {
+  for (const name of ['compact.mp4', 'b.mov', 'all.mp4', 'raw.mp4', 'sound.mp3']) put(join(workspace, name))
+  const shots = (text: string, ...labels: string[]) => attach([text], labels.map(label => ({ label })), folders).shots.map(s => s.label)
+  assert.deepEqual(shots('![Tall](b.mov)\n![Compact](compact.mp4)\n![Both](all.mp4)', 'Compact', 'Tall'), ['Both', 'Compact', 'Tall'])
+  assert.deepEqual(shots('Film: [all.mp4](all.mp4)\n\nPublish it?', 'Publish', 'Not yet'), [''])
+  assert.deepEqual(shots('Cut from `raw.mp4`, with [the sound](sound.mp3).\n\nPublish it?', 'Publish', 'Not yet'), [])
 })
 
 test('only files that the agent names, inside its folders or by their whole path, and never through a link', () => {
@@ -133,9 +144,28 @@ test('a card from before there were files gets them without asking the model aga
   host.place = { path: workspace }
   host.say('a', 'See `src/app.ts`. Q: Red or blue? | Red | Blue')
   await engine.tick()
-  const { files, shots, ...old } = engine.view().cards[0]!
+  const { files, shots, screens, rules, ...old } = engine.view().cards[0]!
   store.save(old)
   await engine.tick()
   const [card] = engine.view().cards
   assert.deepEqual([asked, card!.id, card!.files!.map(f => f.name)], [1, old.id, ['app.ts']])
+})
+
+test('the cards that are open get what new rules find, and an app from before gets no films', async () => {
+  put(join(workspace, 'ad.mp4'))
+  put(join(workspace, 'ad.jpg'))
+  const { host, engine, store, make } = setup()
+  host.place = { path: workspace }
+  const text = 'Film: [ad.mp4](ad.mp4)\n\n![Cover](ad.jpg)\n\n'
+  host.say('a', `${text}Q: Publish it? | Publish | Not yet`)
+  await engine.tick()
+  engine.post({ question: 'Posted?', path: workspace, text, options: [{ label: 'Yes' }, { label: 'No' }] })
+  // As the rules before left them: two files, and no screens.
+  for (const card of store.live()) { const { screens, rules, ...old } = card; store.save({ ...old, shots: [] }) }
+  engine.stop()
+  const next = make()
+  await next.tick()
+  const cards = next.view().cards
+  assert.deepEqual(cards.map(c => [c.screens!.map(s => s.label), c.shots!.map(s => s.label)]), [[['', 'Cover'], ['Cover']], [['', 'Cover'], ['Cover']]])
+  next.stop()
 })

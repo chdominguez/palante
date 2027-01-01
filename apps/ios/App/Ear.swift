@@ -94,7 +94,9 @@ nonisolated enum Ear {
                 watchers.forEach(NotificationCenter.default.removeObserver)
                 engine.inputNode.removeTap(onBus: 0)
                 engine.stop()
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                let audio = AVAudioSession.sharedInstance()
+                // A film may have the sound already.
+                if audio.category == .playAndRecord { try? audio.setActive(false, options: .notifyOthersOnDeactivation) }
             }
         }
     }

@@ -96,14 +96,16 @@ nonisolated struct Card: Codable, Equatable, Identifiable, Sendable {
     var left: [String]?
     // Not in the servers from before files.
     var files: [Attachment]?
+    /// Without the films, in a server from before they had a screen.
     var shots: [Shot]?
+    var screens: [Shot]?
 
     /// How many workspaces are finished, on their card, and how many more could not be closed.
     var finished: Int?
     var kept: Int?
 
     var unfinished: [String] { left ?? [] }
-    var story: [Shot] { shots ?? [] }
+    var story: [Shot] { screens ?? shots ?? [] }
     var place: String { [repo, branch].filter { !$0.isEmpty }.joined(separator: "/") }
     var age: Duration { .seconds(max(60, Date.now.timeIntervalSince1970 - since / 1000)) }
     /// Changes when there is something new to read in the detail.

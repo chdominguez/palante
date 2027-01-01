@@ -7,6 +7,7 @@ struct Story<Lanes: View>: View {
     let top: Bool
     let head: CGFloat
     @ViewBuilder let lanes: Lanes
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let at = model.page(card), last = card.story.count + 1
@@ -17,7 +18,7 @@ struct Story<Lanes: View>: View {
                     Group {
                         if i == 0 { QuestionPage(card: card, model: model, top: top, head: head) }
                         else if i == last { lanes }
-                        else { ShotPage(card: card, shot: card.story[i - 1], model: model, head: head, near: abs(i - at) < 3) }
+                        else { ShotPage(card: card, shot: card.story[i - 1], model: model, head: head, near: abs(i - at) < 3, here: top && i == at) }
                     }
                     .frame(width: room.size.width, height: room.size.height)
                     .offset(y: CGFloat(i - at) * tall + (top ? model.drag : 0))
@@ -26,7 +27,7 @@ struct Story<Lanes: View>: View {
                 }
             }
         }
-        .overlay(alignment: .trailing) { rail(at, last) }
+        .overlay(alignment: .trailing) { rail(at, last).environment(\.colorScheme, top && model.filled != nil ? .dark : scheme) }
         .accessibilityScrollAction { if $0 == .bottom { model.turn(by: 1) } else if $0 == .top { model.turn(by: -1) } }
         // Words that were said wait in their lane, which has to be in sight.
         .onChange(of: top && !(model.words.isEmpty && model.voice.said(on: model.shown).isEmpty)) { if $1 { model.turn(by: last - at) } }
@@ -68,7 +69,7 @@ private struct QuestionPage: View {
     }
 }
 
-/// An option with its picture, its name and what it means.
+/// An option with its picture or its film, its name and what it means.
 struct ShotPage: View {
     let card: Card
     let shot: Shot
@@ -76,14 +77,88 @@ struct ShotPage: View {
     let head: CGFloat
     /// Close enough to the one on screen to get it ready.
     let near: Bool
+    /// The one on screen.
+    let here: Bool
+    /// It has the screen for itself, and not a place in a long page.
+    var whole = true
     @State private var picture: Pictures.Picture?
+    @State private var film: Film?
+    @State private var paused = true
     @State private var lost = false
     @State private var turn = 0
     @State private var room = CGSize.zero
     @State private var open: Opened?
     @Environment(\.self) private var look
+    @Environment(\.scenePhase) private var phase
+
+    private var file: Attachment? { card.files?.first { $0.id == shot.file } }
+    private var isFilm: Bool { file?.kind == "video" }
+    /// A film has all of the screen, and so has a tall photo. A page that was drawn is to be read whole.
+    private var fills: Bool { whole && (isFilm || file?.kind == "image" && picture.map { Film.tall($0.image.size) } == true) }
+    private var plays: Bool { here && film != nil && !paused && phase == .active && !model.covered }
+    private var place: String { "\(card.id)/\(shot.file)/\(shot.label)" }
 
     var body: some View {
+        Group { if fills { full } else { framed } }
+            .fullScreenCover(item: $open) { FileView(file: $0.file, url: $0.url) }
+            .task(id: "\(near)\(isFilm || room != .zero)\(look.colorScheme)\(turn)") {
+                guard near else { return film = nil }
+                guard isFilm || room != .zero else { return }
+                lost = false
+                do {
+                    if !isFilm { picture = try await model.pictures.picture(shot, of: card, look: look, room: room) }
+                    else if film == nil, let file { film = try await Film(model.pictures.url(file, of: card.id)) }
+                } catch is CancellationError {} catch { lost = true }
+            }
+            .onChange(of: here, initial: true) {
+                paused = !(whole && here && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
+                if !here { film?.rewind() }
+            }
+            .onChange(of: plays) {
+                if plays { film?.play() } else { film?.player.pause() }
+                model.sound(place, plays)
+            }
+            // Who opens the microphone wants to be heard.
+            .onChange(of: model.voice.listening) { if model.voice.listening, plays { paused = true } }
+            .onChange(of: here && fills, initial: true) { model.fill(place, here && fills) }
+            .onDisappear {
+                film?.rewind()
+                model.sound(place, false)
+                model.fill(place, false)
+            }
+    }
+
+    private func tap() {
+        if isFilm { paused.toggle() }
+        else if let picture { open = Opened(file: Attachment(id: shot.file, name: shot.label, kind: "image"), url: picture.url) }
+    }
+
+    /// To the edges of the screen, with the words over it.
+    private var full: some View {
+        Button(action: tap) { Color.clear.contentShape(.rect) }
+            .buttonStyle(.plain)
+            .modifier(Named(shot: shot, model: model, paused: isFilm ? paused : nil))
+            .overlay { if isFilm { state } }
+            .overlay(alignment: .bottom) {
+                if !shot.label.isEmpty || shot.sub?.isEmpty == false || shot.star == true {
+                    words.padding(.leading, 20).padding(.trailing, 28).padding(.bottom, 20)
+                        .background { LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).padding(.top, -100).ignoresSafeArea() }
+                        .allowsHitTesting(false)
+                }
+            }
+            .background {
+                Color.black
+                    .overlay {
+                        if let film { Screening(player: film.player, fills: film.tall) }
+                        else if let picture { Image(uiImage: picture.image).resizable().scaledToFill() }
+                    }
+                    .overlay(alignment: .top) { LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150) }
+                    .clipped().ignoresSafeArea().accessibilityHidden(true)
+            }
+            .environment(\.colorScheme, .dark)
+    }
+
+    private var framed: some View {
         VStack(alignment: .leading, spacing: 0) {
             image.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
@@ -91,29 +166,44 @@ struct ShotPage: View {
             words.padding(.leading, 20).padding(.trailing, 28).padding(.top, 16).padding(.bottom, 20)
         }
         .background { backdrop.ignoresSafeArea() }
-        .fullScreenCover(item: $open) { FileView(file: $0.file, url: $0.url) }
-        .task(id: "\(near)\(room != .zero)\(look.colorScheme)\(turn)") {
-            guard near, room != .zero else { return }
-            lost = false
-            do { picture = try await model.pictures.picture(shot, of: card, look: look, room: room) } catch is CancellationError {} catch { lost = true }
-        }
     }
 
     @ViewBuilder private var image: some View {
-        if let picture {
-            Button { open = Opened(file: Attachment(id: shot.file, name: shot.label, kind: "image"), url: picture.url) } label: {
-                Image(uiImage: picture.image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 14))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(shot.label.isEmpty ? String(localized: "Picture") : shot.label).accessibilityActions { Swipes(model: model) }
-            .accessibilityIdentifier("shot-\(shot.label)")
-            .transition(.opacity)
-        } else if lost {
+        if let film {
+            Button(action: tap) { Screening(player: film.player, fills: false).overlay { state }.contentShape(.rect) }
+                .buttonStyle(.plain)
+                .modifier(Named(shot: shot, model: model, paused: paused))
+        } else if let picture {
+            Button(action: tap) { Image(uiImage: picture.image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 14)) }
+                .buttonStyle(.plain)
+                .modifier(Named(shot: shot, model: model))
+                .transition(.opacity)
+        } else { state }
+    }
+
+    /// What there is instead of a picture, or over a film that is not going.
+    @ViewBuilder private var state: some View {
+        if lost {
             VStack(spacing: 12) {
-                Image(systemName: "photo.badge.exclamationmark").font(.largeTitle).foregroundStyle(.muted).accessibilityHidden(true)
+                Image(systemName: isFilm ? "video.slash" : "photo.badge.exclamationmark").font(.largeTitle).foregroundStyle(.muted).accessibilityHidden(true)
                 Button("Try again") { turn += 1 }.strong().foregroundStyle(.text).frame(minHeight: 44)
             }
-        } else { ProgressView() }
+        } else if film == nil { ProgressView() }
+        else if paused { Image(systemName: "play.fill").font(.system(size: 68)).foregroundStyle(.white.opacity(0.9)).shadow(color: .black.opacity(0.4), radius: 12).allowsHitTesting(false).accessibilityHidden(true) }
+    }
+
+    private struct Named: ViewModifier {
+        let shot: Shot
+        let model: DeckModel
+        /// Nothing for a picture.
+        var paused: Bool?
+        func body(content: Content) -> some View {
+            content
+                .accessibilityLabel(!shot.label.isEmpty ? Text(verbatim: shot.label) : paused == nil ? Text("Picture") : Text("Video"))
+                .accessibilityValue(paused.map { $0 ? Text("Paused") : Text("Playing") } ?? Text(verbatim: ""))
+                .accessibilityActions { Swipes(model: model) }
+                .accessibilityIdentifier("shot-\(shot.label)")
+        }
     }
 
     /// The same picture fills the screen behind, so that the whole of it can be seen in front.

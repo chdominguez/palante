@@ -39,7 +39,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private(set) var repos: Repos?
     private(set) var programs: Programs?
     /// Another screen is over the deck.
-    @ObservationIgnored var away = false
+    var away = false
     @ObservationIgnored private var told: Set<String> = []
     var details: Card?
     /// The list of what runs now is open.
@@ -59,6 +59,11 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private var pages: [String: Int] = [:]
     /// With the largest text a card is one long page.
     var large = false
+    /// The screen that a film or a photo fills to its edges.
+    private(set) var filled: String?
+    /// The screen whose film is heard.
+    private(set) var playing: String?
+    var covered: Bool { away || looking || composer != nil || creating != nil || details != nil || confirming != nil }
     @ObservationIgnored private(set) lazy var pictures = Pictures { [service] card, file in try await service.file(file, of: card) }
     var fade = 1.0
     /// The offset the card on screen was last drawn with. Nothing without a view.
@@ -463,6 +468,26 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             drag = 0
         }
         AccessibilityNotification.ScreenChanged().post()
+    }
+
+    func fill(_ place: String, _ on: Bool) {
+        if on { filled = place } else if filled == place { filled = nil }
+    }
+    /// The microphone is shut meanwhile, or it would take what the film says for an answer.
+    func sound(_ place: String, _ on: Bool) {
+        if on {
+            playing = place
+            return voice.hush()
+        }
+        guard playing == place else { return }
+        playing = nil
+        Task {
+            // The next screen may have another one.
+            try? await Task.sleep(for: .milliseconds(400))
+            guard playing == nil else { return }
+            await Film.quiet()
+            if playing == nil, UIApplication.shared.applicationState == .active { voice.resume() }
+        }
     }
 
     // The finger
