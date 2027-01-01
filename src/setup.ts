@@ -65,7 +65,7 @@ export async function configure(path: string, source?: Host) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
   console.log(`Settings are in ${path}`)
-  if ('extractor' in config) console.log(`Claude picks out the questions of your agents and what to show of their work, and that counts against your plan. To turn it off, remove "extractor" there`)
+  if ('extractor' in config) console.log(`Claude picks out the questions of your agents, once each time one stops, and what to show of their work, about 5 times an hour for each one at work. That counts against your plan: "feed": { "command": false } there turns off the second, and removing "extractor" both`)
   else if (source) console.log('No model reads your agents yet, so only plain questions at the end of a message are found. To use one, see Extractor in docs/configuration.md')
 }
 

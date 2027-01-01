@@ -19,7 +19,7 @@ export interface Post {
   /** What was told at once goes together, in the order of `n`. */
   batch: string
   n: number
-  /** The task it was made for, by its hash, as in the cards. */
+  /** The task it was made for, see `turnOf`. */
   turn: string
   title: string
   text: string
@@ -192,11 +192,19 @@ export function order(fresh: Post[], cards: Card[], about: (card: Card) => Post[
 }
 
 /** What was read of an agent. `since` is when its files were last looked for, and `told` when something of it was last told. */
-interface Mark { at: number; updatedAt: number; heard: string[]; since: number; told: number; /** Its task now, by its hash. */ turn?: string }
+interface Mark { at: number; updatedAt: number; heard: string[]; since: number; told: number; /** Its task now. */ turn?: string }
 const LAST = 8, ABOUT = 8
 
 /** The same file, and the same part of it when it is a page with several. */
 const isOf = (post: Post, shot: Shot) => post.file?.id === shot.file && post.shot?.mark === shot.mark
+
+/** A task by its words and by what was said right before them, because people write the same short ones again and again. In a long chat either can be out of sight, and then it is still the one of before. */
+function turnOf(said: Entry[], old?: string) {
+  const at = said.findLastIndex(e => e.role === 'user')
+  if (at < 0) return old ?? ''
+  const task = `:${hash(said[at]!.text!)}`
+  return at ? hash(said[at - 1]!.text!) + task : old?.endsWith(task) ? old : task
+}
 
 export class Feed {
   #store: Store
@@ -243,7 +251,9 @@ export class Feed {
     // The first time, what came before its task is old.
     const news = entries.filter((e, i) => i < upTo && said(e) && e.role === 'assistant' && (old ? !known.has(hash(e.text!)) : i > task)).map(e => e.text!)
     const heard = (to: number) => entries.slice(0, to).filter(e => said(e) && e.role === 'assistant').map(e => hash(e.text!))
-    const turn = task < 0 ? '' : hash(entries[task]!.text!)
+    const turn = turnOf(entries.filter(said), old?.turn)
+    // Before the model takes its time, or a question would come with what was made for the last task.
+    if (old && old.turn !== turn) this.#store.write(key, { ...old, turn })
     const mark = { at: began, turn, updatedAt: agent.updatedAt, heard: old?.heard ?? heard(task + 1), since: old?.since ?? began, told: old?.told ?? began }
     const folders = { workspace: place?.path ?? '', own: source.folder?.(agent.id) }
     // Who wrote a file cannot be told where another one was at work since then, whatever it runs in.
@@ -305,8 +315,11 @@ export class Feed {
     }
   }
 
-  /** The task that a question comes from. One asked with a tool, or in a chat whose task is out of sight, does not say it: then it is the one of now. */
-  #turn(card: Card) { return card.hash.split(':')[1] ?? this.#store.read<Mark>(`fed:${card.session || card.id}`)?.turn }
+  /** The task that a question comes from: the one its chat is at, unless the feed has not read that far yet. */
+  #turn(card: Card) {
+    const turn = this.#store.read<Mark>(`fed:${card.session || card.id}`)?.turn, task = card.hash.split(':')[1]
+    return task && !turn?.endsWith(`:${task}`) ? undefined : turn
+  }
 
   /** What a question is about: what it shows, or else what was made for the same task. */
   #about(card: Card, posts: Post[]) {
