@@ -57,12 +57,12 @@ import XCTest
     }
 
     func testTheNoticeGoesAwayWithASwipeUp() {
-        openDeck()
+        openDeck("-undo", "30")
         drag(lane("Green"), 260, 0)
         question("Merge #42 now?")
         drag(app.buttons["undo"], 0, -50, from: .init(dx: 0.5, dy: 0.5))
-        // Sooner than it leaves by itself.
-        XCTAssert(app.buttons["undo"].waitForNonExistence(timeout: 1.5))
+        // Long before it leaves by itself.
+        XCTAssert(app.buttons["undo"].waitForNonExistence(timeout: 5))
         shot("undo-away")
         question("Merge #42 now?")
         app.buttons["settings"].tap()
