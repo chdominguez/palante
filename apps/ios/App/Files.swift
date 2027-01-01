@@ -258,7 +258,7 @@ final class Cage: NSObject, WKNavigationDelegate {
         }
         // Words at less than half their size are not for reading.
         let long = part == nil && best.fit < 0.5
-        if long, let first { best = (0, max(room.width, first.maxX), first) }
+        if long, let first { best = (0, max(room.width, first.maxX, first.width), first) }
         // Only what will be seen: drawing thousands of points can stop the process that does it.
         let tall = long ? best.box.minY + best.width * room.height / room.width : best.box.maxY
         view.frame.size = CGSize(width: best.width, height: min(6000, max(room.height, tall + 24)))
