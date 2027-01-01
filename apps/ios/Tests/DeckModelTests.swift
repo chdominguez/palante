@@ -906,6 +906,24 @@ import WebKit
         #expect(abs(image.size.width - 260) < 4 && abs(image.size.height - 280) < 4, "\(image.size)")
     }
 
+    @Test func aPageThatTheSystemStopsIsDrawnOnceMoreInAnotherView() async throws {
+        var views: [WKWebView] = []
+        func draw(failing times: Int, _ code: WKError.Code = .unknown) async throws -> UIImage {
+            views = []
+            return try await Cage.draw("<!doctype html><div style='width:240px;height:200px;background:#246'></div>", part: nil, of: [], look: EnvironmentValues(), room: CGSize(width: 360, height: 560)) {
+                views.append($0)
+                if views.count <= times { throw WKError(code) }
+            }.image
+        }
+        #expect(try await draw(failing: 1).size.height > 190)
+        #expect(views.count == 2 && views[0] !== views[1])
+        // Not for ever, and not for what the page itself does wrong.
+        await #expect(throws: WKError.self) { try await draw(failing: 2) }
+        #expect(views.count == 2)
+        await #expect(throws: WKError.self) { try await draw(failing: 1, .javaScriptExceptionOccurred) }
+        #expect(views.count == 1)
+    }
+
     @Test func aLongPageGoesByAtItsSize() async throws {
         let room = CGSize(width: 360, height: 560)
         func draw(_ body: String) async throws -> (image: UIImage, more: Bool) { try await Cage.draw("<!doctype html><body style='margin:0'>" + body, part: nil, of: [], look: EnvironmentValues(), room: room) }

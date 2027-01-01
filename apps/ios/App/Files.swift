@@ -237,11 +237,20 @@ final class Cage: NSObject, WKNavigationDelegate {
     private func done() { loaded?.resume(); loaded = nil }
 
     /// A picture of a page, as wide as the screen, or only of the part that one of its titles heads, as wide as fills it best. Of a page that is very long, only its start.
-    static func draw(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize) async throws -> (image: UIImage, more: Bool) {
+    /// On a busy phone the system can stop the processes that draw it: then once more, in a view of its own. `loaded` is for the tests.
+    static func draw(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize, loaded: (WKWebView) throws -> Void = { _ in }) async throws -> (image: UIImage, more: Bool) {
+        do { return try await once(html, part: part, of: all, look: look, room: room, loaded: loaded) }
+        catch let error as WKError where [.unknown, .webContentProcessTerminated].contains(error.code) {
+            try Task.checkCancellation()
+            return try await once(html, part: part, of: all, look: look, room: room, loaded: loaded)
+        }
+    }
+    private static func once(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize, loaded: (WKWebView) throws -> Void) async throws -> (image: UIImage, more: Bool) {
         let cage = Cage(), view = cage.show(html, look, in: CGRect(x: 0, y: 0, width: room.width, height: room.height))
         // The view does not hold it, and without it the page could go elsewhere.
         defer { withExtendedLifetime(cage) {} }
         await withCheckedContinuation { cage.loaded = $0 }
+        try loaded(view)
         // Libraries and charts draw a little after it loads.
         try await Task.sleep(for: .milliseconds(350))
         // It runs apart from the scripts of the page.
