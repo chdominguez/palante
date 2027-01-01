@@ -29,8 +29,8 @@ export const PROVIDERS: Record<string, Provider> = {
 }
 
 // The project's first name: another one here would end every session.
-const SESSION = '__Host-decklane'
-const FLOW = '__Host-decklane-flow'
+const SESSION = '__Host-palante'
+const FLOW = '__Host-palante-flow'
 const YEAR = 365 * 86_400
 const MINUTES = 600
 /** Address scheme that gets a browser back to the phone app. The app knows the same one. */

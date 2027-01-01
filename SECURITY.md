@@ -1,0 +1,24 @@
+# Security
+
+## Report a problem
+
+Use [**Report a vulnerability**](https://github.com/chdominguez/palante/security/advisories/new) in the Security tab. It stays private until there is a fix. Please leave it out of the public issues.
+
+Fixes go into `main`, which is the version to run.
+
+## How it is built
+
+- The server listens on loopback only and trusts the login that `tailscale serve` adds. Never put another proxy in front of it, unless `signIn` is set: then that header counts for nothing and only a signed-in session opens the deck.
+- Agent messages are data. They are drawn as text, and the extractor runs without tools.
+- Before an answer goes out, Palante checks that the agent has not said anything new. An old yes never approves a new question. Each new message writes the card again, as another card, so a push on the old one is refused.
+- The model may only offer answers that come from the agent's own words. One that adds a step the agent never wrote, like sending or publishing, is left out.
+- Risk is marked by the model and by a word list in code. The model cannot clear a mark.
+- The token for scripts can post questions and read their answers. It cannot answer, and it cannot start agents.
+- A task for a new agent goes to Orca as one argument, never through a shell. When Orca does not say whether the agent started, Palante does not start it again by itself.
+- A new project is always one folder right inside `projects`. A folder that has something in it is never touched: it can be used only when it is a git repository.
+- Only the files that the agent of a card named can be opened, by a number and never by a path. A relative path cannot leave the workspace, and neither can a link. What starts with a dot, what is named like a secret (`.env`, keys, tokens, credentials) and text with a private key in it are never served. Every rule is checked again each time a file is opened. An agent can name any other file that your user can read, by its whole path.
+- A page that an agent made opens in an origin of its own, where the session and the rest of the deck are out of its reach. It loads only libraries and fonts, from the same addresses that Orca allows, and cannot go to another page.
+- Programs running as your user can talk to your agents directly.
+- Auto voice does not know who is speaking. Its answers have the same undo as the rest.
+- Whoever opens the deck with an allowed login can answer everything. There is no second check.
+- The iOS app keeps the address, its token and its settings in the phone, and no messages or sound. The files you open stay until the app starts again or you disconnect. Of the answers, only those of cards with several questions stay there, to go on with them. Its notifications show the question.

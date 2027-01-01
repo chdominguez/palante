@@ -24,7 +24,7 @@ adds `"t3": {}` to the config. Its server has to be running on the same machine.
 
 ## Pictures and files
 
-The same as in Orca: see [Pictures and files](../README.md#pictures-and-files). Paths count from the worktree of the thread, or from the folder of its project. The description of each option in a `user_input_request` goes with it.
+The same as in Orca: see [Pictures and files](guide.md#pictures-and-files). Paths count from the worktree of the thread, or from the folder of its project. The description of each option in a `user_input_request` goes with it.
 
 ## Access
 
