@@ -209,7 +209,7 @@ struct RecapView: View {
         case total, month, noes, flock, sum
         var scheme: ColorScheme { self == .flock || self == .sum ? .light : .dark }
     }
-    private var pages: [Page] { recap.map { recap in Page.allCases.filter { $0 != .noes || recap.denied > 0 } } ?? [] }
+    private var pages: [Page] { recap.map { recap in Page.allCases.filter { ($0 != .noes || recap.denied > 0) && ($0 != .month || recap.month != nil) } } ?? [] }
 
     var body: some View {
         ZStack {
