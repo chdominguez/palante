@@ -14,6 +14,10 @@ Everything the deck does, and how your agents get the most out of it. Settings a
 
 Every answer can be undone for a few seconds. Lanes that merge, deploy, publish, pay, delete or reach other people carry a mark and need the whole push.
 
+## A repo from its address
+
+Paste the address of a repo where you choose the one for a new agent, https, ssh or `owner/name` of GitHub, and Palante clones it into the folder in [`projects`](configuration.md), with the git credentials of the server.
+
 ## Kinds of card
 
 - **Questions** come first.

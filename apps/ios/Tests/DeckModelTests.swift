@@ -191,6 +191,36 @@ import WebKit
         try await Task.sleep(for: .milliseconds(400))
         #expect(service.log == ["undone: Add a compact mode"])
     }
+    @Test func aClonedRepoIsChosenAndOneThatDoesNotComeSaysWhy() async throws {
+        let box = fill("Add a compact mode", nil)
+        await box.load()
+        #expect(["https://a.example/b/c", "git@a.example:b/c.git", "acme/shop", " acme/shop "].allSatisfy(box.clones))
+        #expect(!["shop", "/srv/shop", "~/shop", "my shop: one/two", ""].contains(where: box.clones))
+        #expect(await box.bring("https:shop") == Say.notCloned(Clone(state: .failed, error: "address")) && box.cloning == nil)
+
+        #expect(await box.bring("https://git.example.com/acme/lost-shop") == nil)
+        #expect(box.cloning?.name == "lost-shop")
+        await box.submit()
+        #expect(model.creating === box, "not before it is there")
+        await box.follow()
+        #expect(box.cloning == nil && box.repo == nil && box.reason?.contains("lost-shop") == true && box.address == "https://git.example.com/acme/lost-shop")
+
+        #expect(await box.bring("https://git.example.com/acme/garden-shop.git") == nil && box.reason == nil)
+        await box.follow()
+        #expect(box.repo == "garden-shop" && box.place == "garden-shop" && box.cloning == nil && box.address.isEmpty)
+    }
+    @Test func aCloneIsCancelledOrTakenUpAgain() async throws {
+        let box = fill("Add a compact mode", nil)
+        #expect(await box.bring("https://git.example.com/acme/garden-shop") == nil)
+        let next = NewAgent(model)
+        await next.load()
+        #expect(next.cloning?.name == "garden-shop")
+        next.cancel()
+        #expect(next.cloning == nil)
+        await box.follow()
+        #expect(box.cloning == nil && box.repo == nil && box.reason == nil)
+        #expect(try await service.repos().clones == [])
+    }
     @Test func itSaysThatItRunsOnceAndTheRepoIsTheNextOne() async throws {
         await fill("Add a compact mode", "web").submit()
         try await Task.sleep(for: .milliseconds(500))

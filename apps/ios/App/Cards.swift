@@ -194,6 +194,8 @@ nonisolated struct Repos: Codable, Equatable, Sendable {
     var hidden: [Repo]?
     /// Folders of the server that are not in the list yet. Nil when it takes no new projects.
     var folders: [Repo]?
+    /// On their way, or not come. Nil when it cannot clone.
+    var clones: [Clone]?
     var all: [Repo] { repos + (hidden ?? []) }
 }
 /// Where a new project would go, or what is there already.
@@ -202,6 +204,20 @@ nonisolated struct Found: Codable, Equatable, Sendable {
     var state: State
     var id: String?
     var name: String
+}
+/// A repo that the server brings from its address.
+nonisolated struct Clone: Codable, Equatable, Identifiable, Sendable {
+    enum State: String, Codable, Sendable { case running, done, failed }
+    var id = ""
+    var url = ""
+    var host = ""
+    var name = ""
+    var state: State
+    var percent = 0
+    /// A word for the reason, see `Say.notCloned`.
+    var error: String?
+    /// Where an agent can go, once it is done.
+    var repo: String?
 }
 /// What a new agent runs in. Without a model it is the one that its program uses by itself.
 nonisolated struct Brain: Codable, Equatable, Sendable {

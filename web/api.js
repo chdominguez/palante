@@ -30,6 +30,11 @@ export const getRepos = () => call('repos')
 export const getPrograms = () => call('programs')
 /** What a name for a project, or the path of a folder, would give. Nothing is made yet. */
 export const findProject = name => call('projects', { name })
+/** Brings the repo of an address. It comes back at once, and `getClone` says how far it is. */
+export const cloneRepo = url => call('clones', { url })
+export const getClone = id => call(`clones/${id}`)
+/** Also puts away one that failed. */
+export const cancelClone = id => call(`clones/${id}/cancel`, {})
 export const launch = (repo, task, choice) => call('launches', { repo, task, ...choice })
 export const undoLaunch = id => call(`launches/${id}/undo`, {})
 export const retryLaunch = id => call(`launches/${id}/retry`, {})

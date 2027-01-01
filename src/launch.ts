@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { basename, join } from 'node:path'
+import { Clones, failed, originOf, readAddress, same, type Address, type Clone } from './clone.ts'
 import { Programs, programOf, type Choice } from './programs.ts'
 import { folderAt, lookAt, makeProject, slug, unlisted } from './projects.ts'
 import { Conflict, Unsure, type Agent, type Place, type Repo, type Source } from './source.ts'
@@ -43,6 +44,7 @@ export const placeId = ({ path, fresh }: { path: string; fresh: boolean }) => (f
 
 export class Launches {
   programs: Programs
+  clones: Clones
   #store: Store
   #sources: Record<string, Source>
   #undoSeconds: number
@@ -56,13 +58,17 @@ export class Launches {
     this.#undoSeconds = undoSeconds
     this.programs = new Programs(store, sources)
     this.#folder = projects
+    this.clones = new Clones(store)
     for (const launch of this.#all()) {
       if (launch.state === 'held') this.#releaseLater(launch)
       if (launch.state === 'starting') this.#save({ ...launch, state: 'failed', unsure: !launch.folder, error: 'It was cut off while starting' }) // with its folder still pending, no agent was asked for
     }
   }
 
-  stop() { for (const timer of this.#timers) clearTimeout(timer) }
+  stop() {
+    for (const timer of this.#timers) clearTimeout(timer)
+    this.clones.stop()
+  }
 
   #all() { return this.#store.all<Launch>(KEY).map(([, launch]) => launch) }
   #save(launch: Launch) {
@@ -91,6 +97,9 @@ export class Launches {
     return { repos, hidden, recent: (this.#store.read<string[]>(RECENT) ?? []).filter(id => repos.some(r => r.id === id)) }
   }
 
+  /** The repos that are on their way, or did not come. None at all when there is no folder for them. */
+  get cloning() { return this.#projects ? this.clones.list() : undefined }
+
   /** The repos of the folder of projects that are not in the list. None at all when there is no such folder in the config. */
   async folders(): Promise<Repo[] | undefined> {
     if (!this.#projects) return
@@ -112,6 +121,30 @@ export class Launches {
     const is = await lookAt(path)
     if (is === 'repo') return { state: 'there', id: FOLDER + path, name: basename(path) }
     return is === 'free' && !typed ? { state: 'new', id: NEW + name, name } : { state: 'taken', name }
+  }
+  /** Brings a repo from its address to the folder of projects and puts it in the list, unless it is there already. */
+  async clone(written: unknown): Promise<Clone> {
+    if (!this.#projects) throw new Conflict('There is no folder for projects in the config')
+    const address = readAddress(typeof written === 'string' ? written : '')
+    if (!address) return failed('address')
+    const have = await this.#cloned(address)
+    if (have) return { ...failed('taken', address), state: 'done', error: undefined, percent: 100, name: have.name, repo: have.id }
+    const path = join(this.#projects, address.name)
+    if (await lookAt(path) !== 'free') return failed('taken', address)
+    return this.clones.start(address, path, async path => {
+      const adder = this.#adder!
+      // Without its source it is still a folder that can be chosen.
+      const id = await this.#sources[adder]!.addRepo!(path).catch(error => void console.error('clone:', error.message))
+      this.#known = undefined
+      if (!id) return FOLDER + path
+      this.#used(`${adder}:${id}`)
+      return `${adder}:${id}`
+    })
+  }
+  async #cloned(address: Address): Promise<Repo | undefined> {
+    const all = [...(await this.#list()).filter(r => r.path), ...(await this.folders())!.map(r => ({ ...r, path: r.id.slice(FOLDER.length) }))]
+    const origins = await Promise.all(all.map(r => originOf(r.path!)))
+    return all.find((_, i) => origins[i] && same(origins[i], address))
   }
   async #at(path: string) {
     for (const repo of await this.#list()) if (repo.path && await folderAt(repo.path) === path) return repo

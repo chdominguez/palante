@@ -1,8 +1,8 @@
-import { act, ApiError, findProject, getDeck, getDetail, getDevices, getNow, getPrograms, getRepos, getSaid, launch, offerDevice, removeDevice, retryLaunch, signOut, transcribe, undoLaunch } from './api.js'
+import { act, ApiError, cancelClone, cloneRepo, findProject, getClone, getDeck, getDetail, getDevices, getNow, getPrograms, getRepos, getSaid, launch, offerDevice, removeDevice, retryLaunch, signOut, transcribe, undoLaunch } from './api.js'
 import { h, icon, prose, qr } from './dom.js'
 import { listen } from './ear.js'
 import { swipes } from './gestures.js'
-import { age, lang, long, t } from './strings.js'
+import { age, lang, long, percent, t } from './strings.js'
 
 const stage = document.getElementById('stage')
 const top = document.getElementById('top')
@@ -420,7 +420,7 @@ let held = false   // the button was held down, which opens the box listening
   for (const end of ['pointerup', 'pointercancel', 'pointerleave']) newButton.addEventListener(end, () => clearTimeout(timer))
   newButton.addEventListener('contextmenu', e => e.preventDefault())
 }
-let repos          // { repos, hidden, recent, folders }, from the last time they were asked for
+let repos          // { repos, hidden, recent, folders, clones }, from the last time they were asked for
 let programs       // { programs, chosen }, the same
 
 /**
@@ -428,6 +428,8 @@ let programs       // { programs, chosen }, the same
  * start: it is put away when the box closes, and its words stay.
  */
 const plain = text => text.normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+/** Anything that can only be the address of a repo. The server reads it. */
+const addressed = text => /^[^\s~/]\S*[:/]/.test(text.trim())
 const choiceOf = ({ program, model, effort }) => ({ program, model, effort })
 
 function create({ task, was, failed, listening } = {}) {
@@ -437,9 +439,13 @@ function create({ task, was, failed, listening } = {}) {
   // A place that is not in the lists yet, and the model it had, come back with it.
   let chosen = was?.repo, byHand = !!was, sending = false, extra = was && { id: was.repo, name: was.where }
   let want = was?.program ? choiceOf(was) : undefined
+  // The repo on its way, which is chosen once it is here, and the address of one that did not come.
+  let cloning, address, picks = 0
   const input = h('textarea', { rows: 3, 'aria-label': t.task, placeholder: t.task, enterkeyhint: 'enter' }, task ?? localStorage.task ?? '')
   const live = h('p.live', { 'aria-hidden': 'true' })
   const place = h('button.repo', { type: 'button', onclick: () => pick() })
+  const halt = h('button.x.halt', { type: 'button', 'aria-label': t.cancel, onclick: () => { cancelClone(cloning.id).catch(() => {}); cloning = undefined; drawFoot(); place.focus() } }, icon('x'))
+  const notice = h('.error', { role: 'alert', hidden: true }, icon('warning'), h('span'))
   const brain = h('button.repo', { type: 'button', onclick: () => pickModel() })
   const effort = h('select', { 'aria-label': t.effort, onchange: () => { want = { ...want, effort: effort.value || undefined }; drawFoot() } })
   const strength = h('span'), force = h('label.repo.effort', {}, icon('gauge'), strength, icon('caret-down'), effort)
@@ -458,8 +464,13 @@ function create({ task, was, failed, listening } = {}) {
   const model = () => program()?.models.find(m => m.id === want?.model)
   const strong = value => t.efforts[value] ?? value
   const drawFoot = () => {
-    place.replaceChildren(icon(chosen?.startsWith('new:') ? 'folder-plus' : 'git-branch'), h('span', {}, name() ?? t.repo), icon('caret-down'))
-    place.setAttribute('aria-label', [t.repo, name()].filter(Boolean).join(': '))
+    place.replaceChildren(...cloning ? [h('span', {}, cloning.name)]
+      : [icon(chosen?.startsWith('new:') ? 'folder-plus' : 'git-branch'), h('span', {}, name() ?? t.repo), icon('caret-down')])
+    place.setAttribute('aria-label', cloning ? `${t.cloning(cloning.name)}, ${percent(cloning.percent)}` : [t.repo, name()].filter(Boolean).join(': '))
+    place.style.setProperty('--done', `${cloning?.percent ?? 0}%`)
+    place.classList.toggle('coming', !!cloning)
+    halt.hidden = !cloning
+    go.disabled = sending || !!cloning
     go.textContent = again() ? t.retry : t.create
     const efforts = model()?.efforts ?? []
     brain.hidden = !program()
@@ -488,7 +499,7 @@ function create({ task, was, failed, listening } = {}) {
     draw()
   }
   async function submit() {
-    if (sending) return
+    if (sending || cloning) return
     sending = go.disabled = true
     try {
       // The last words may still be on their way.
@@ -516,12 +527,12 @@ function create({ task, was, failed, listening } = {}) {
     box.replaceChildren(
       h('.head', {}, icon('plus'), h('span', {}, t.newAgent), h('button.x', { onclick: close, 'aria-label': t.close }, icon('x'))),
       ...(failed ? [h('.error', { role: 'alert' }, icon('warning'), h('span', {}, failed.unsure ? t.maybe : t.notStarted(failed.error)))] : []),
-      input, live, h('.foot.how', {}, brain, force), h('.foot', {}, place, deck.voice ? ear : '', go))
+      notice, input, live, h('.foot.how', {}, brain, force), h('.foot', {}, place, halt, deck.voice ? ear : '', go))
     drawFoot()
   }
   function pick() {
     const list = h('.repos')
-    const search = h('input', { type: 'search', placeholder: t.search, 'aria-label': t.search, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' })
+    const search = h('input', { type: 'search', placeholder: t.search, 'aria-label': t.search, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: address })
     const row = r => h('button', { type: 'button', 'aria-pressed': String(r.id === chosen), onclick: () => settle(r) },
       h('span', {}, r.name), r.id === chosen && icon('check'))
     const fill = () => {
@@ -530,7 +541,8 @@ function create({ task, was, failed, listening } = {}) {
       const found = like(plain(search.value) ? [...repos.repos, ...repos.hidden] : repos.repos), folders = like(repos.folders ?? [])
       const recent = search.value ? [] : repos.recent.map(id => repos.repos.find(r => r.id === id))
       list.replaceChildren(
-        ...(repos.folders ? [h('button.fresh', { type: 'button', onclick: () => nameProject(search.value) }, icon('folder-plus'), h('span', {}, t.newProject))] : []),
+        ...(repos.clones && addressed(search.value) ? [cloner(search)]
+          : repos.folders ? [h('button.fresh', { type: 'button', onclick: () => nameProject(search.value) }, icon('folder-plus'), h('span', {}, t.newProject))] : []),
         ...(recent.length ? [h('h2', {}, t.recent), ...recent.map(row), h('h2', {}, t.all)] : []),
         ...found.map(row),
         ...(folders.length ? [h('h2', {}, t.folders), ...folders.map(row)] : []))
@@ -543,9 +555,67 @@ function create({ task, was, failed, listening } = {}) {
     // A finger wants the list, not the keyboard over it.
     if (!matchMedia('(pointer: coarse)').matches) search.focus()
   }
+  const cloner = search => {
+    const said = h('small', { role: 'status' })
+    const button = h('button.fresh', { type: 'button', onclick: async () => {
+      button.disabled = true
+      said.textContent = await bring(search.value, button) ?? ''
+      button.disabled = false
+    } }, icon('download-simple'), h('span', {}, t.clone, said))
+    return button
+  }
+  /** Back to the task while the repo comes, or the reason why it cannot. `from` is what asked, and is gone when somebody left it. */
+  async function bring(url, from) {
+    const before = picks, got = await cloneRepo(url).catch(() => {})
+    // Another one was chosen meanwhile: this one only goes to the list.
+    if (picks !== before) return
+    if (!from.isConnected) return void (got?.id && follow(got))
+    if (!got) return t.offline
+    if (got.state === 'failed') return t.notCloned[got.error](got)
+    if (got.state === 'done') return settle({ id: got.repo, name: got.name })
+    write()
+    follow(got)
+    place.focus()
+  }
+  async function follow(clone) {
+    cloning = clone
+    address = undefined
+    notice.hidden = true
+    if (box.contains(place)) drawFoot()
+    while (cloning?.id === clone.id && box.isConnected) {
+      await new Promise(done => setTimeout(done, 700))
+      // Without a connection it is asked again: the server goes on.
+      const now = await getClone(clone.id).catch(error => (error.status === 404 ? { state: 'gone' } : cloning))
+      if (cloning?.id !== clone.id || !box.isConnected) return
+      cloning = now.state === 'running' ? now : undefined
+      if (now.state === 'done') {
+        extra = { id: chosen = now.repo, name: now.name }
+        byHand = true
+        load()
+      }
+      if (now.state === 'failed') tell(now)
+      if (box.contains(place)) drawFoot()
+    }
+  }
+  /** Said once: then it is put away, and its address waits in the search. */
+  function tell(clone) {
+    address = clone.url
+    notice.lastChild.textContent = t.notCloned[clone.error](clone)
+    notice.hidden = false
+    cancelClone(clone.id).catch(() => {})
+  }
   const finder = (search, from) =>
     h('.head', {}, h('label.find', {}, icon('magnifying-glass'), search), h('button.x', { onclick: () => { write(); from.focus() }, 'aria-label': t.close }, icon('x')))
-  const settle = r => { chosen = r.id; extra = r; byHand = true; write(); place.focus() }
+  const settle = r => {
+    picks++
+    cloning = address = undefined
+    notice.hidden = true
+    chosen = r.id
+    extra = r
+    byHand = true
+    write()
+    place.focus()
+  }
 
   function nameProject(written) {
     const input = h('input', { value: written, 'aria-label': t.nameOrPath, placeholder: t.nameOrPath, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'go' })
@@ -558,6 +628,10 @@ function create({ task, was, failed, listening } = {}) {
         if (there) return settle(there)
         if (!input.value.trim()) return input.focus()
         use.disabled = true
+        if (repos.clones && addressed(input.value)) {
+          said.textContent = await bring(input.value, said) ?? ''
+          return use.disabled = false
+        }
         const found = await findProject(input.value).catch(() => {})
         use.disabled = false
         if (!input.isConnected) return
@@ -614,6 +688,9 @@ function create({ task, was, failed, listening } = {}) {
   const load = () => getRepos().then(got => {
     repos = got
     if (!known()) chosen = got.recent[0]
+    // One that was left on its way when the box was closed.
+    const left = !byHand && !cloning && got.clones?.at(-1)
+    if (left) left.state === 'running' ? follow(left) : tell(left)
     if (!box.contains(place)) return
     drawFoot()
   }, () => toast(t.offline))
