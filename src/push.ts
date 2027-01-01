@@ -49,8 +49,8 @@ export function apple({ key, keyId, teamId, topic, sandbox }: PushConfig, url = 
 
 /** The same question keeps its key when its card is written again, and gets another one with each reply. */
 const keyOf = (card: Card) => `${card.session || card.id}:${card.origin || card.hash || card.id}:${card.thread.length}`
-/** The notices of an agent take each other's place. Apple takes 64 bytes. */
-const placeOf = (card: Card) => (card.session || card.id).slice(-64)
+/** The notices of an agent take each other's place, and find its card again after it is written anew. Apple takes 64 bytes. */
+export const placeOf = (card: Pick<Card, 'id' | 'session'>) => (card.session || card.id).slice(-64)
 
 export function noteOf(card: Card, badge: number): Omit<Note, 'token'> {
   const canWrite = !card.picker && !card.steps

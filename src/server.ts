@@ -5,6 +5,7 @@ import { extname, join } from 'node:path'
 import type { Card } from './cards.ts'
 import type { Config } from './config.ts'
 import { Devices } from './devices.ts'
+import { placeOf } from './push.ts'
 import { Conflict, type Engine } from './engine.ts'
 import { openNamed } from './files.ts'
 import { placeId, type Launch } from './launch.ts'
@@ -75,7 +76,7 @@ const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(
 
 /** What the browser needs. The message goes with the details, and paths and hashes stay here. */
 const publicCard = ({ origin, hash, path, text, session, source, pending, choice, replies, by, permission, rules, files, ...card }: Card) => ({
-  ...card, files: files?.map(({ path, root, ...file }) => file), canAsk: !!session && !card.picker && !pending,
+  ...card, notice: placeOf({ id: card.id, session }), files: files?.map(({ path, root, ...file }) => file), canAsk: !!session && !card.picker && !pending,
   // An app from before there were steps takes it for one that is answered elsewhere.
   picker: card.picker || !!card.steps,
 })
