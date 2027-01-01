@@ -18,12 +18,13 @@ jobs:
       - run: brew install xcodegen
       - run: xcodegen generate
         working-directory: apps/ios
-      # These Macs have no graphics card of their own, and WebKit gives up drawing the pages of this test.
-      # It runs on a Mac of your own: apps/ios/scripts/mac.sh test.
+      # These Macs have no graphics card of their own, and WebKit gives up drawing the pages of these tests.
+      # They run on a Mac of your own: apps/ios/scripts/mac.sh test.
       - run: >-
           xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS Simulator,name=iPhone 17'
           -parallel-testing-enabled NO CODE_SIGN_IDENTITY=-
-          '-skip-testing:Tests/StoryTests/aLongPageShowsItsStartAtItsSize()'
+          '-skip-testing:Tests/StoryTests/aLongPageGoesByAtItsSize()'
+          -skip-testing:UITests/DeckUITests/testALongPageIsReadAtItsSize
         working-directory: apps/ios
   # In a private copy, on a Mac of your own that is reached over SSH (see apps/ios/scripts/mac.sh): set the variable RUNNER.
   # It waits for the Mac when others use it. So that it holds up nothing else, give it a runner of its own: a second
