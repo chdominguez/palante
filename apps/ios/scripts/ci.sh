@@ -34,8 +34,10 @@ while read -r test; do again+=("-only-testing:$test"); done < <(xcrun xcresultto
   .testNodes[] | .. | objects | select(.nodeType? | . == "Unit test bundle" or . == "UI test bundle") | .name as $bundle
   | .. | objects | select(.nodeType? == "Test Case" and .result == "Failed") | "\($bundle)/\(.nodeIdentifier)"' | sort -u)
 least=${#again[@]}
-# Without a list of what failed, or when a process died with tests still to run, all of the part runs again.
-if [ ${#again[@]} = 0 ] || grep -qE 'Restarting after|encountered an error|Testing was canceled' build/first.log; then again=(${args[@]+"${args[@]}"}) least=1; fi
+# All of the part again without a list of what failed, or when the process of the unit tests died with some still to run.
+# xcodebuild starts a new process after any interface test that fails, and goes on with the next one.
+if [ "$least" = 0 ] || grep -qE 'encountered an error|Testing was canceled' build/first.log ||
+  { grep -q 'Restarting after' build/first.log && [[ "${again[*]}" == *-only-testing:Tests/* ]]; }; then again=(${args[@]+"${args[@]}"}) least=1; fi
 echo "::warning::Failed once, runs again: ${again[*]-}"
 run second ${again[@]+"${again[@]}"}
 passed second "$least"
