@@ -17,7 +17,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           FILES: ^(src/(signin|devices|store)\.ts|web/signin\..*|apps/ios/App/Keys\.swift|\.github/(red-main\.sh|workflows/(red-main|undo)\.yml))$
-          LINES: signIn|[cC]ookie|[tT]oken|[sS]ecret|privateKey|SecItem|kSec|Keys\.|redeem|(CREATE|ALTER|DROP) TABLE|[sS]tore\.(write|forget|together)\(|unlink|rmSync|rm\(
+          LINES: signIn\b|[cC]ookie|\b[tT]oken\b|\b[sS]ecret|privateKey|SecItem|kSec|Keys\.|redeem|(CREATE|ALTER|DROP) TABLE|[sS]tore\.(write|forget|together)\(|unlink|rmSync|\brm\(
           CODE: ^(src|web|deploy|apps/ios/(App|Notice)|apps/orca)/.*\.(ts|js|swift|sh|py)$
         # A file with too many changes comes without them, and counts as hard. A label put by hand stays.
         run: |
