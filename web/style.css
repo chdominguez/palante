@@ -164,6 +164,8 @@ h1 { font-size: 25px; line-height: 1.16; letter-spacing: -.022em; font-weight: 7
 
 .sheet { width: 100%; max-width: 520px; height: 100%; max-height: none; margin: 0 auto; border: 0; background: var(--ink); color: var(--text); animation: enter .15s }
 .scroll { height: 100%; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: calc(var(--t) + 20px) 0 calc(var(--b) + 40px); user-select: text; -webkit-user-select: text }
+/* The text goes around the button that closes it. */
+.sheet > .scroll::before { content: ""; float: right; width: 66px; height: 36px }
 .scroll .reply { margin: 0 16px 12px }
 .scroll > .prose { padding-bottom: 20px }
 .scroll .check, .scroll .pr { white-space: normal }
