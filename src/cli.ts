@@ -130,15 +130,18 @@ async function setup(asked?: Host) {
     const answers = (tries: number): Promise<unknown> => server.agents().catch(async error => {
       // The first time it starts, T3 Code prepares its database for some seconds.
       if (tries && / 503 |OwnsDatabase/.test(error.message)) return sleep(3000).then(() => answers(tries - 1))
-      throw new Error(`T3 Code did not answer: ${error.message.split('\n')[0]}\nOpen it, check that its t3 command works in this terminal, and run this again`)
+      throw new Error(`T3 Code did not answer: ${error.message.split('\n')[0]}\nOpen it, check that its t3 command works in this terminal (npx t3@latest install adds it), and run this again. For another port, see docs/t3-code.md`)
     })
     await answers(5)
   }
   if (!source && !settings().orca && !settings().t3) console.log('Neither Orca nor T3 Code is here. The deck has what your scripts ask with: yolook ask')
   await start()
   await publish(settings())
-  if (isLocal(settings().origin)) return console.log('Only this computer can open it. For your phone, install Tailscale from https://tailscale.com/download and run this again, or see Sign-in in docs/configuration.md')
-  if (source === 'orca' && await panel(settings().orca!.command)) return console.log('\nIn Orca, press "Connect a phone"')
+  const local = isLocal(settings().origin)
+  if (local) console.log('Only this computer can open it. For your phone, install Tailscale from https://tailscale.com/download and run this again, or see Sign-in in docs/configuration.md')
+  const shown = source === 'orca' && await panel(settings().orca!.command)
+  if (local) return
+  if (shown) return console.log('\nIn Orca, press "Connect a phone"')
   console.log('Scan this with the app\n')
   pair(false)
 }

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { promisify } from 'node:util'
 import { loadConfig } from '../src/config.ts'
 import { configure, panel, publish } from '../src/setup.ts'
 
@@ -48,6 +50,38 @@ test('nothing is written when Tailscale is off or does not say who you are', asy
   tailscale('tagged-devices')
   await assert.rejects(configure(path, 'orca'), /does not say who you are/)
   assert.equal(existsSync(path), false)
+})
+
+test('a Claude Code that is not signed in reads nothing, so it is not in the settings', async () => {
+  tailscale('me@example.com')
+  for (const signedIn of [false, true]) {
+    writeFileSync(join(root, 'claude'), `#!/bin/sh\n[ "$*" != "auth status" ] || exit ${signedIn ? 0 : 1}`, { mode: 0o755 })
+    const path = join(root, `claude-${signedIn}/config.json`)
+    await configure(path, 'orca')
+    assert.equal(loadConfig(path).extractor?.[0], signedIn ? 'claude' : undefined)
+  }
+  rmSync(join(root, 'claude'))
+})
+
+/** The setup as somebody runs it, on a computer with these programs and no Tailscale. */
+function run(name: string, host: string, programs: Record<string, string>) {
+  const home = join(root, name), bin = join(home, 'bin')
+  mkdirSync(bin, { recursive: true })
+  for (const [program, script] of Object.entries(programs)) writeFileSync(join(bin, program), `#!/bin/sh\n${script}`, { mode: 0o755 })
+  return { home, done: promisify(execFile)(process.execPath, [join(import.meta.dirname, '../setup.js'), host], { env: { HOME: home, PATH: bin } }) }
+}
+
+test('Orca gets the page without Tailscale too', async () => {
+  const { home, done } = run('alone', 'orca', { orca: `echo "$*" >> "$HOME/calls"\necho '{"ok":true,"result":{"pluginKey":"local.palante","agents":[],"worktrees":[],"repos":[]}}'` })
+  const { stdout } = await done
+  process.kill(Number(readFileSync(join(home, '.local/state/yolook/serve.log'), 'utf8').match(/process (\d+)/)![1]))
+  assert.match(stdout, /Only this computer can open it/)
+  assert.doesNotMatch(stdout, /phone"|Scan this/)
+  assert.match(readFileSync(join(home, 'calls'), 'utf8'), /^plugin open local\.palante/m)
+})
+
+test('without the command of T3 Code, the setup says how to get it', async () => {
+  await assert.rejects(run('no-t3', 't3', {}).done, /npx t3@latest install/)
 })
 
 test('Orca gets the page, and the panel when it is too old for it', async () => {

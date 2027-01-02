@@ -60,7 +60,8 @@ export async function configure(path: string, source?: Host) {
     port,
     language: new Intl.Locale(Intl.DateTimeFormat().resolvedOptions().locale).language,
     ...(source && { [source]: {} }),
-    ...(await output(extractor[0], '--version').then(() => ({ extractor }), () => ({}))),
+    // One that is not signed in reads nothing, and the deck would stay empty without a word.
+    ...(await output(extractor[0], 'auth', 'status').then(() => ({ extractor }), () => ({}))),
   }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
