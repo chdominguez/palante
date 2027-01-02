@@ -122,7 +122,12 @@ After a change in the settings, start it again: `systemctl --user restart yolook
 
 The project was called Palante. An install from then keeps its settings, decisions, phones, sign-ins, service and `PALANTE_CONFIG`. Update the clone you have, in the folder where it is, and restart its service by the name it already has, like `systemctl --user restart palante`. The steps in the app make a new clone, so to connect another phone run `node src/cli.ts pair` in yours.
 
-In Orca the id of the plugin is still `palante`, because Orca keeps the address under it. If you added it with "From a folder", Orca has a copy: after the update, run `orca plugin update local.palante` on that computer and approve it again.
+In Orca the id of the plugin is `yolook` now. After the update, run `node setup.js` again: it adds the page with its new id, keeps its address and removes the old one. If you had added it with "From a folder", on a computer without the server, do that there by hand, from the updated clone:
+
+```bash
+orca plugin install "./web"   # approve it with the command it shows, and give the page its address
+orca plugin uninstall local.palante
+```
 
 Build the app with the `BUNDLE_ID` you had: another one is another app on the phone.
 
