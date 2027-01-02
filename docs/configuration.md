@@ -120,7 +120,11 @@ After a change in the settings, start it again: `systemctl --user restart yolook
 
 ## From Palante
 
-The project was called Palante. An install from then goes on as it is after an update: its settings, decisions, phones, sign-ins, service and `PALANTE_CONFIG`. In Orca the id of the plugin is still `palante`, because Orca keeps the address and your approval under it. Build the app with the `BUNDLE_ID` you had: another one is another app on the phone.
+The project was called Palante. An install from then keeps its settings, decisions, phones, sign-ins, service and `PALANTE_CONFIG`. Update the clone you have, in the folder where it is, and restart its service by the name it already has, like `systemctl --user restart palante`. The steps in the app make a new clone, so to connect another phone run `node src/cli.ts pair` in yours.
+
+In Orca the id of the plugin is still `palante`, because Orca keeps the address under it. If you added it with "From a folder", Orca has a copy: after the update, run `orca plugin update local.palante` on that computer and approve it again.
+
+Build the app with the `BUNDLE_ID` you had: another one is another app on the phone.
 
 If you had run `npm link`, this updates the clone and adds the command `yolook`. `palante` goes on as another name for it:
 
