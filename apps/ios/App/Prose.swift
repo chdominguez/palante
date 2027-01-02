@@ -50,13 +50,13 @@ nonisolated enum Block: Equatable {
 }
 
 struct Prose: View {
-    let blocks: [Block]
+    let markdown: String
     let files: [Attachment]
-    init(_ markdown: String, files: [Attachment] = []) { blocks = Block.parse(markdown); self.files = files }
+    init(_ markdown: String, files: [Attachment] = []) { (self.markdown, self.files) = (markdown, files) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+            ForEach(Array(Block.parse(markdown).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .title(let text): Text(Block.inline(text, files)).font(.headline).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
                 case .text(let text): Text(Block.inline(text, files))
