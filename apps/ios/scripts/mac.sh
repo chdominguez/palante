@@ -77,7 +77,7 @@ rm -rf build/out && mkdir -p build/out
 fail() { { grep -E '(error|warning): |^error:' "$1" | grep -v 'appintentsmetadata' | sort -u | head -40 || true; } >&2; tail -5 "$1" >&2; exit 1; }
 if [ "$what" = ipa ]; then
   xcodebuild build -project Deck.xcodeproj -scheme Deck -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/dd \
-    DEPLOYMENT_POSTPROCESSING=YES STRIP_STYLE=debugging CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$short" CURRENT_PROJECT_VERSION="$build" APP_VERSION="$version" REPO_URL="$repo" > build/out/build.log 2>&1 || fail build/out/build.log
+    DEPLOYMENT_POSTPROCESSING=YES STRIP_STYLE=debugging STRIP_SWIFT_SYMBOLS=NO CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$short" CURRENT_PROJECT_VERSION="$build" APP_VERSION="$version" REPO_URL="$repo" > build/out/build.log 2>&1 || fail build/out/build.log
   mkdir build/out/Payload && cp -R build/dd/Build/Products/Release-iphoneos/Deck.app build/out/Payload/
   # The names of the functions stay, for the reports of a crash, and where it was built does not.
   if grep -rlF "$HOME/" build/out/Payload >&2; then echo "mac: these have folders of this Mac inside" >&2; exit 1; fi
