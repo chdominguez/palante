@@ -40,6 +40,8 @@ xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS 
 - Only made-up people, projects and addresses in tests and pictures.
 - Nothing of your own machine in the repository. It goes in the settings.
 
+[CODING_STANDARDS.md](CODING_STANDARDS.md) is what a review looks at. A label says whether the change is hard to undo: sign-in, pairing, keys and saved data. Those are read whole before they are merged.
+
 What the rules in [SECURITY.md](SECURITY.md#how-it-is-built) promise has to hold after your change.
 
 ## Another program that runs agents
