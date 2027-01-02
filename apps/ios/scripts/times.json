@@ -41,7 +41,7 @@
   "DeckUITests/testASoundIsHeardWithTheSoundOff": 32,
   "DeckUITests/testAnAnswerByVoiceAfterAFilmWithoutSound": 58,
   "DeckUITests/testTheMicrophoneWaitsForAFilmThatIsHeard": 51,
-  "DeckUITests/testEverythingHasTheScreenForItself": 260,
+  "DeckUITests/testEverythingHasTheScreenForItself": 300,
   "DeckUITests/testThePicturesOfACardComeBeforeIt": 34,
   "DeckUITests/testALongPageIsReadAtItsSize": 0,
   "DeckUITests/testFilesOpenFromTheCard": 45
