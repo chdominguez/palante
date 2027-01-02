@@ -143,7 +143,7 @@ struct TileView: View {
                 if old != new, spots.edges[post.id] != nil { edge.since = ProcessInfo.processInfo.systemUptime }
                 spots.edges[post.id] = edge
                 // Out of sight it says other things.
-                if tile.main, edge.low != edge.high { if edge.low { spots.read.insert(issue) } else { spots.read.remove(issue) } }
+                if tile.main, !(edge.low && edge.high) { if edge.low { spots.read.insert(issue) } else { spots.read.remove(issue) } }
             }
             .ignoresSafeArea()
     }
