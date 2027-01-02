@@ -12,22 +12,21 @@ jobs:
   test:
     if: ${{ !github.event.repository.private }}
     runs-on: xcode-27
-    timeout-minutes: 150
+    timeout-minutes: 45
+    # Each Mac builds the app itself: that takes less than to wait for another to build it and bring it over.
+    # GitHub gives five at a time, for the whole account.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@v6
-      - run: brew install xcodegen
-      - run: xcodegen generate
-        working-directory: apps/ios
       # These Macs have no graphics card of their own, and WebKit gives up drawing the pages of these tests.
       # They run on a Mac of your own: apps/ios/scripts/mac.sh test.
-      # These Macs stall now and then, so what fails runs once more. What fails twice is red.
-      # Only in a new process: the one of a failed test closes. Those that passed run again with it, so it can take twice as long.
       - run: >-
-          xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS Simulator,name=iPhone 17'
-          -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES CODE_SIGN_IDENTITY=-
+          apps/ios/scripts/ci.sh ${{ matrix.part }}
           '-skip-testing:Tests/StoryTests/aLongPageGoesByAtItsSize()'
           -skip-testing:UITests/DeckUITests/testALongPageIsReadAtItsSize
-        working-directory: apps/ios
   # In a private copy, on a Mac of your own that is reached over SSH (see apps/ios/scripts/mac.sh): set the variable RUNNER.
   # It waits for the Mac when others use it. So that it holds up nothing else, give it a runner of its own: a second
   # one on that machine with a label, and the label in the variable MAC_RUNNER.
