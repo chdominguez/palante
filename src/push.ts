@@ -47,6 +47,9 @@ export function apple({ key, keyId, teamId, topic, sandbox }: PushConfig, url = 
   })
 }
 
+/** A file inside the app. A phone whose app does not have it plays the one of iOS. */
+const SOUND = 'notice.wav'
+
 /** The same question keeps its key when its card is written again, and gets another one with each reply. */
 const keyOf = (card: Card) => `${card.session || card.id}:${card.since}:${card.thread.length}`
 /** The notices of an agent take each other's place, and find its card again after it is written anew. Apple takes 64 bytes. */
@@ -57,7 +60,7 @@ export function noteOf(card: Card, badge: number): Omit<Note, 'token'> {
   return {
     type: 'alert', collapse: placeOf(card),
     payload: {
-      aps: { alert: { title: card.title, body: card.question }, sound: 'default', badge, 'thread-id': 'cards', category: 'card', 'mutable-content': 1 },
+      aps: { alert: { title: card.title, body: card.question }, sound: SOUND, badge, 'thread-id': 'cards', category: 'card', 'mutable-content': 1 },
       card: card.id, place: placeOf(card), write: canWrite,
       options: canWrite ? card.options.map(({ label, risky }) => ({ label, risky })) : [],
     },
