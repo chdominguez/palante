@@ -139,7 +139,7 @@ function drawGate() {
   const alert = (problem || insecure) && h('p', { role: 'alert' }, icon('warning'), h('span', {}, insecure ? t.insecure : problem))
   if (address !== undefined) {
     const field = h('input', { type: 'url', value: address, placeholder: 'https://', spellcheck: 'false', 'aria-label': t.address }), go = h('button.go', {}, t.connect)
-    return gate.replaceChildren(h('h1', {}, t.address), alert || '', h('form', { novalidate: true, onsubmit: e => { e.preventDefault(); act(go, field.value.trim() ? 'address' : 'status', field.value.trim()) } }, h('.find', {}, field), go))
+    return gate.replaceChildren(h('h1', {}, t.address), alert || '', h('form', { novalidate: true, onsubmit: e => { e.preventDefault(); act(go, field.value.trim() ? 'address' : 'status', field.value.trim()) } }, h('.find', {}, field), go), address ? '' : h('a', { href: 'https://github.com/chdominguez/yolook#install' }, t.install))
   }
   const start = h('button.go', { onclick: () => { if (!problem) start.textContent = t.starting; act(start, problem ? 'status' : 'start') } }, problem ? t.again : t.start)
   gate.replaceChildren(problem ? alert : h('h1', {}, t.stopped), start)

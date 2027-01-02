@@ -117,6 +117,8 @@ async function plugin([command, ...first]: string[], ...args: string[]) {
 
 /** Its id before the project had its name. Orca keeps the address of the deck under the id, and deletes it with the plugin. */
 const OLD = 'local.palante'
+/** The same page from a catalog, which comes alone and cannot start the server. */
+const LISTED = 'chdominguez.yolook'
 function keepAddress() {
   const data = process.env.ORCA_USER_DATA_PATH || join(process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'orca')
   const [from, to] = [OLD, 'local.yolook'].map(key => join(data, 'plugins-data', key, 'settings.json')) as [string, string]
@@ -145,7 +147,7 @@ export async function panel(command: string[]) {
   }
   if (reply.ok) {
     // Only now, so that there is always one: a folder loaded from another clone, and a copy.
-    for (const remove of [['dev', 'unload'], ['uninstall']]) await plugin(command, ...remove, OLD)
+    for (const remove of [['dev', 'unload', OLD], ['uninstall', OLD], ['uninstall', LISTED]]) await plugin(command, ...remove)
     reply = await plugin(command, 'open', reply.result.pluginKey)
   }
   if (!reply.ok) console.log(`\nNot in Orca: ${reply.error?.message.split('\n')[0]}`)
