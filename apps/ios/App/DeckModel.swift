@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the finger or the voice wants to do. The tutorial lets through one at a time.
-nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, details, voice }
+nonisolated enum Move: Equatable { case next, answer, risky, undo, later, back, ask, details, voice }
 
 @Observable final class DeckModel {
     struct Step: Equatable { let id: String; let action: Action; let until: Date; var launch = false }
@@ -47,12 +47,12 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// What each question is about.
     private var abouts: [String: [String]] = [:]
     /// What was on screen and what is now.
-    @ObservationIgnored private(set) var moving: [String] = []
+    @ObservationIgnored private(set) var moving: [Screen] = []
+    /// What was on screen, until it is out of sight.
+    private var leaving: Screen?
     /// What gets close now and was not drawn yet, or nothing for the end. It waits for the one that leaves: a card takes longer to make than a frame.
     private var late: [Screen?] = []
     @ObservationIgnored private var flight: Task<Void, Never>?
-    /// Which of that is over each question.
-    private var strips: [String: Int] = [:]
     /// Seen or answered, and the server does not know yet or has not said so.
     @ObservationIgnored private var gone: Set<Screen> = []
     /// What the server is being told of each card.
@@ -99,11 +99,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private(set) var returned: LaneID?
     @ObservationIgnored private var telling: Task<Void, Never>?
     private(set) var holding = false
-    /// How far the finger has moved the feed, and what is over a question.
+    /// How far the finger has moved the feed.
     private(set) var drag: CGFloat = 0
-    private(set) var slide: CGFloat = 0
-    /// How much of the screen each question takes.
-    private var sheets: [String: CGFloat] = [:]
     /// The screen whose film plays, and whether it is heard.
     private(set) var playing: String?
     private(set) var loud = false
@@ -251,34 +248,44 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private static let place = "place"
     /// Goes to a screen. The one that leaves stays near until it is out of sight.
     private func go(to screen: Screen?, _ card: Card? = nil, calmly: Bool = false) {
-        let strip: Int? = if case .card(let id)? = screen { self.strip(id) } else { nil }
-        let old = main?.id, drawn: [Screen?] = near.map(\.screen) + (ended ? [nil] : [])
+        let old = here, drawn: [Screen?] = near.map(\.screen) + (ended ? [nil] : [])
         withAnimation(calm || calmly ? nil : .spring(response: 0.34, dampingFraction: 0.9)) {
             ahead.removeAll { $0 == screen }
             here = screen
             shown = nil
-            if case .card(let id)? = screen {
+            leaving = old
+            switch screen {
+            case .card(let id)?:
                 shown = card ?? deck?.cards.first { $0.id == id }
-                strips[id] = strip
                 if case .lane(_, let place)? = sent, place.hasPrefix(id) { sent = nil }
+                precede(id)
+            case .post(let id)?: if case .lane(_, Self.lanes(id))? = sent { sent = nil }
+            case nil: break
             }
             drag = 0
-            slide = 0
             hand.clear()
             returned = nil
             arrange()
-            late = [line.dropFirst().first].filter { !drawn.contains($0) }
-            moving = [old, main?.id].compactMap(\.self)
+            late = ([line.dropFirst().first] + (before.map { [$0.screen] } ?? [])).filter { !drawn.contains($0) }
+            moving = [old, screen].compactMap(\.self)
         }
         flight?.cancel()
         flight = Task {
             try? await Task.sleep(for: .milliseconds(450))
-            if !Task.isCancelled { late = [] }
+            if !Task.isCancelled { (late, leaving) = ([], nil) }
         }
         lane = nil
         // Where to go on the next time.
         if service is Server { UserDefaults.standard.set(post?.id, forKey: Self.place) }
         AccessibilityNotification.ScreenChanged().post()
+    }
+    /// What a question is about goes right before it, also what was seen long ago.
+    private func precede(_ card: String) {
+        let own = (abouts[card] ?? []).filter { posts[$0] != nil }.map(Screen.post)
+        gone.formUnion(own)
+        ahead.removeAll(where: own.contains)
+        passed.removeAll { $0.step == nil && own.contains($0.screen) }
+        passed += own.map { Past(screen: $0) }
     }
     private func pass(_ past: Past) {
         if passed.count > 100 { passed.removeFirst(50) }
@@ -292,7 +299,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         arrange()
         let asked = wanted?.card(in: deck)
         if trouble == nil { wanted = nil }
-        if let asked, asked.id != shown?.id { return go(to: .card(asked.id), asked) }
+        if let asked, asked.id != shown?.id {
+            // What it is about goes first, unless it was seen.
+            let fresh = (abouts[asked.id] ?? []).map(Screen.post).filter { one in !gone.contains(one) && deck.feed?.items.contains { $0.screen == one } == true }
+            guard let first = fresh.first else { return go(to: .card(asked.id), asked) }
+            ahead = fresh.dropFirst() + [.card(asked.id)] + ahead.filter { $0 != .card(asked.id) && !fresh.contains($0) }
+            return go(to: first)
+        }
         switch here {
         case .card(let id):
             if let now = deck.cards.first(where: { $0.id == id }) { if now != shown { shown = now } }
@@ -315,19 +328,33 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     /// What an agent made, when that is on screen and not a question.
     var post: Post? { if case .post(let id)? = here { posts[id] } else { nil } }
+    /// What a question asks about: it comes right before it.
     func about(_ card: String) -> [Post] { (abouts[card] ?? []).compactMap { posts[$0] } }
-    /// Which of those is over the question: the one on screen when it comes up.
-    func strip(_ card: String) -> Int {
-        let about = abouts[card] ?? []
-        if case .post(let id)? = here, let i = about.firstIndex(of: id) { return i }
-        return min(strips[card] ?? 0, max(0, about.count - 1))
+    /// What the question calls one of those: the name of an option, when it is the picture of one.
+    private func name(_ post: Post, in card: Card) -> String {
+        (card.screens ?? card.shots)?.first { $0.file == post.file?.id && $0.mark == post.shot?.mark }?.label ?? post.shot?.label ?? ""
     }
-    /// What is looked at: alone, or over a question.
-    var main: Post? {
-        guard let shown else { return post }
-        let about = about(shown.id)
-        return about.isEmpty ? nil : about[strip(shown.id)]
+    /// The picture of an option.
+    func picture(_ option: String, in card: Card) -> Post? { about(card.id).first { $0.isPicture && name($0, in: card) == option } }
+    /// A small one. Made for the screen it has, one swipe back, when it was not there yet.
+    func mini(_ post: Post, look: EnvironmentValues) async -> UIImage? {
+        if let known = await pictures.thumb(post, look: look) { return known }
+        _ = try? await pictures.picture(post, parts: parts(of: post), look: look, room: CGSize(width: stage.width - 28, height: stage.height - 280))
+        return await pictures.thumb(post, look: look)
     }
+    /// The option that a picture shows, to choose it right there. Not where more questions go with it.
+    func choice(_ post: Post) -> (card: Card, option: Int)? {
+        guard post.isPicture, let card = deck?.cards.first(where: { abouts[$0.id]?.contains(post.id) == true }) else { return nil }
+        let asks = card.steps ?? []
+        guard asks.isEmpty ? !card.picker : asks.count == 1 && !asks[0].several else { return nil }
+        let name = name(post, in: card)
+        return (asks.first?.options ?? card.options).firstIndex { $0.label == name }.map { (card, $0) }
+    }
+    /// The question that the lanes on screen answer: that one, or the one of the option that is looked at.
+    var facing: Card? { shown ?? post.flatMap(choice)?.card }
+    /// Where those lanes are.
+    var lanes: String? { shown.map(place) ?? post.flatMap { choice($0) == nil ? nil : Self.lanes($0.id) } }
+    static func lanes(_ post: String) -> String { "post:\(post)" }
     /// The titles of the page that it is a part of.
     func parts(of post: Post) -> [String] { posts.values.filter { $0.by == post.by && $0.file?.id == post.file?.id }.compactMap(\.shot?.mark) }
     /// What was seen, newest first.
@@ -344,24 +371,15 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// Everything that is drawn, out of sight or not.
     private var near: [(screen: Screen, ready: Bool)] {
         var have = Set<Screen>()
-        let all: [(Screen?, Bool)] = [(here, true), (line.first, true), (before?.screen, true), (passed.last?.screen, false), (line.dropFirst().first { !late.contains($0) }, true)]
+        let all: [(Screen?, Bool)] = [(line.first, true), (before?.screen, true), (leaving, true), (passed.last?.screen, false), (line.dropFirst().first, true)]
         var near: [(screen: Screen, ready: Bool)] = []
-        for case (let screen?, let ready) in all where have.insert(screen).inserted { near.append((screen, ready)) }
+        for case (let screen?, let ready) in [(here, true)] + all.filter({ !late.contains($0.0) }) where have.insert(screen).inserted { near.append((screen, ready)) }
         return near
     }
     var tiles: [Tile] {
-        var have = Set<String>()
-        let main = main?.id
-        return near.flatMap { screen, ready -> [(String, Bool)] in
-            switch screen {
-            case .post(let id): return [(id, ready)]
-            case .card(let id):
-                let about = abouts[id] ?? [], at = strip(id)
-                return about.indices.filter { screen == here ? abs($0 - at) < 2 : $0 == at }.map { (about[$0], ready) }
-            }
-        }.compactMap { id, ready -> Tile? in
-            guard let post = posts[id], have.insert(id).inserted else { return nil }
-            return Tile(post: post, main: id == main, ready: ready)
+        near.compactMap { screen, ready in
+            guard case .post(let id) = screen, let post = posts[id] else { return nil }
+            return Tile(post: post, main: screen == here, ready: ready)
         }
     }
     var cards: [Card] {
@@ -373,69 +391,25 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
     var ended: Bool { here == nil || line.isEmpty && !late.contains(nil) }
 
-    /// Where something is: how far to the side and down, and how much of a question is over it, 0 to 1.
-    nonisolated struct Seat: Equatable { var x: CGFloat = 0, y: CGFloat = 0, rise: CGFloat = 0 }
-    private func share(_ card: String) -> CGFloat { max(1, sheets[card] ?? stage.height * 0.5) }
-    /// How much of the screen a question leaves to what it is about.
-    func room(over card: String) -> CGFloat { stage.height - share(card) }
-    /// The question that comes up over a thing, or is over it.
-    func asking(_ post: String) -> String? {
-        if case .card(let id)? = here { return abouts[id]?.contains(post) == true ? id : nil }
-        if case .card(let id)? = line.first, abouts[id]?.contains(post) == true { return id }
-        return nil
-    }
-    func seat(of post: String) -> Seat {
-        if here == .post(post) {
-            guard drag < 0, let card = asking(post) else { return Seat(y: drag) }
-            return Seat(rise: min(1, -drag / share(card)))
-        }
-        func inside(_ screen: Screen?) -> Seat? {
-            guard let screen else { return nil }
-            if screen == .post(post) { return Seat() }
-            guard case .card(let card) = screen, let i = abouts[card]?.firstIndex(of: post) else { return nil }
-            return Seat(x: CGFloat(i - strip(card)) * stage.width, rise: 1)
-        }
-        if case .card(let card)? = here, var seat = inside(here) {
-            seat.x += slide
-            if drag > 0, lowers { seat.rise = 1 - min(1, drag / share(card)) } else { seat.y = drag }
-            return seat
-        }
-        // It went up by itself, also when it is about the next question.
-        if before?.screen == .post(post) { return Seat(y: -stage.height + drag) }
-        if passed.last?.screen == .post(post) { return Seat(y: -stage.height) }
-        if var seat = inside(line.first) { seat.y = stage.height + drag; return seat }
-        if var seat = inside(before?.screen) { seat.y = -stage.height + drag; return seat }
-        if var seat = inside(passed.last?.screen) { seat.y = -stage.height; return seat }
-        return Seat(y: 2 * stage.height)
-    }
-    /// How far down a question is.
-    func level(of card: String) -> CGFloat {
-        let screen = Screen.card(card)
-        if here == screen { return drag > 0 && lowers ? min(drag, share(card)) : drag }
-        if line.first == screen {
-            guard case .post(let post)? = here, asking(post) == card else { return stage.height + drag }
-            return max(0, share(card) + drag)
-        }
+    /// How far down a screen is, and nothing stands for the end.
+    func level(of screen: Screen?) -> CGFloat {
+        if screen == here { return drag }
+        guard let screen else { return stage.height + drag }
         if before?.screen == screen { return -stage.height + drag }
-        return passed.last?.screen == screen ? -stage.height : 2 * stage.height
-    }
-    var endLevel: CGFloat { here == nil ? drag : stage.height + drag }
-    func measured(_ card: String, _ height: CGFloat) {
-        guard sheets[card] != height else { return }
-        // Another question of the same card: what is over it makes room as it changes.
-        withAnimation(sheets[card] == nil || calm || here != .card(card) ? nil : .smooth(duration: 0.2)) { sheets[card] = height }
+        if line.first == screen { return stage.height + drag }
+        return leaving == screen || passed.last?.screen == screen ? -stage.height : 2 * stage.height
     }
 
-    /// A question goes down and leaves the whole screen to what it is about.
-    private var lowers: Bool { shown.map { !about($0.id).isEmpty && half($0)?.at ?? 0 == 0 } ?? false }
-    private func can(_ down: Bool) -> Bool { down ? lowers || before != nil && (shown.flatMap(half)?.at ?? 0) == 0 : here != nil }
+    private func can(_ down: Bool) -> Bool { down ? before != nil && (shown.flatMap(half)?.at ?? 0) == 0 : here != nil }
 
     /// A swipe up.
     func forward() {
         switch here {
         case .post(let id):
+            guard allowed(.next) else { return rest() }
             see(id)
             pass(Past(screen: .post(id)))
+            did?(.next)
         case .card: Task { await later() }
         case nil: rest()
         }
@@ -445,24 +419,15 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         if let half = shown.flatMap(half), half.at > 0 {
             rest()
             step(by: -1)
-        } else if lowers, let shown { lower(shown.id) } else { Task { await back() } }
+        } else { Task { await back() } }
     }
-    private func lower(_ card: String) {
-        let about = abouts[card] ?? [], at = strip(card)
-        // What came before it, among the same, is still one swipe away.
-        var own: [Past] = []
-        while let last = passed.last, last.step == nil, case .post(let id) = last.screen, about.contains(id) { own.insert(passed.removeLast(), at: 0) }
-        passed += own.filter { past in about.prefix(at).contains { .post($0) == past.screen } }
-        ahead.insert(.card(card), at: 0)
-        go(to: .post(about[at]))
-    }
-    /// The one beside it, over the same question.
-    func turn(by: Int) {
-        guard let shown, (0..<about(shown.id).count).contains(strip(shown.id) + by) else { return rest() }
-        withAnimation(calm ? nil : .spring(response: 0.32, dampingFraction: 0.9)) {
-            strips[shown.id] = strip(shown.id) + by
-            slide = 0
-        }
+    /// Back to one of those that the question on screen is about.
+    func look(at post: Post) {
+        guard !teaching else { missed?(); return }
+        guard !busy, let here, let at = passed.lastIndex(where: { $0.screen == .post(post.id) }) else { return }
+        ahead = passed[(at + 1)...].map(\.screen) + [here] + ahead
+        passed.removeSubrange(at...)
+        go(to: .post(post.id))
     }
     /// Again, from what was seen.
     func open(_ post: Post) {
@@ -527,6 +492,11 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         busy = false
         // Gone even if the network goes with it.
         deck?.cards.removeAll { $0.id == card.id }
+        // Answered from one of its pictures, the rest of them go with it.
+        if shown == nil {
+            precede(card.id)
+            arrange()
+        }
         pass(Past(screen: .card(card.id), card: card, step: step))
         if let label { say(label, step) }
         await load()
@@ -568,14 +538,14 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     /// A lane pushed all the way, or named aloud.
     func push(_ lane: LaneID, speed: CGFloat = 0) async {
-        guard let card = shown, !busy else { return }
+        guard let card = facing, !busy else { return }
         if let go = outcome(lane, card) { await go(launch(lane, card, speed)) } else if !holding { rest(speed) }
     }
     /// Sends the knob to its end and shows it there for a moment. The server hears of it meanwhile.
     private func launch(_ lane: LaneID, _ card: Card, _ speed: CGFloat) -> Task<Void, Never> {
         holding = false
         self.lane = lane
-        let time = hand.launch(speed, over: size.width), spot = Spot.lane(lane, card: place(card))
+        let time = hand.launch(speed, over: size.width), spot = Spot.lane(lane, card: lanes ?? place(card))
         return Task {
             if time > 0 { try? await Task.sleep(for: .seconds(time), tolerance: .zero) }
             sent = spot
@@ -686,7 +656,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
 
     func ask(_ text: String, option: Int? = nil, files: [Sent] = []) async {
-        guard let card = shown, card.canAsk, !busy else { return }
+        guard let card = facing, card.canAsk, !busy else { return }
         guard allowed(.ask) else { return rest() }
         if await leave(card, .ask(text, option: option, files: files)) { did?(.ask) }
     }
@@ -754,7 +724,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     // Your own words
 
     func compose(_ mode: Composer.Mode, option: Int? = nil) {
-        guard let card = shown, composer == nil, !busy else { return }
+        guard let card = facing, composer == nil, !busy else { return }
         // The tutorial has no step for your own words.
         guard mode == .ask || !teaching else { missed?(); return }
         guard allowed(mode == .ask ? .ask : .answer) else { return }
@@ -894,7 +864,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         if touched != nil { Haptics.prepare() }
     }
 
-    /// The first points decide: along a lane or what is over the question, or the whole feed.
+    /// The first points decide: along a lane, or the whole feed.
     func began(vertical: Bool, lane: LaneID?) {
         guard !busy else { return }
         holding = true
@@ -916,9 +886,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             // With nothing there, it resists.
             drag = by.height * (can(by.height > 0) ? 1 : 0.25)
         } else if let lane {
-            hand.moved(by.width, width: width, risky: isRisky(lane), pulls: shown?.canAsk == true)
-        } else if let shown, !about(shown.id).isEmpty {
-            slide = by.width * (about(shown.id).indices.contains(strip(shown.id) + (by.width < 0 ? 1 : -1)) ? 1 : 0.25)
+            hand.moved(by.width, width: width, risky: isRisky(lane), pulls: facing?.canAsk == true)
         }
     }
 
@@ -930,9 +898,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         /// A flick is enough, unless it goes back.
         func far(_ by: CGFloat, _ speed: CGFloat) -> Bool { !cancelled && (abs(speed) > 250 && abs(by) > 20 ? (speed < 0) == (by < 0) : abs(by) > Reach.away) }
         if vertical, far(by.height, speed.y) { return by.height < 0 ? forward() : backward() }
-        if slide != 0, far(by.width, speed.x) { return turn(by: by.width < 0 ? 1 : -1) }
         guard go, let lane else {
-            if !cancelled, slide == 0 { missed?() }
+            if !cancelled { missed?() }
             if let lane, hand.unsent { tell(lane) }
             return rest(speed.x)
         }
@@ -961,14 +928,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private func rest(_ speed: CGFloat = 0) {
         withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.78)) {
             drag = 0
-            slide = 0
         }
         hand.rest(speed)
         lane = nil
     }
 
     func isRisky(_ lane: LaneID) -> Bool {
-        let half = shown.flatMap(half)
+        let half = facing.flatMap(half)
         return switch lane {
         case .other: false
         // Marking one does nothing yet: what counts is the lane that goes on.
@@ -978,7 +944,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
     /// One of those on screen.
     func option(_ i: Int) -> Option? {
-        let all = shown.map { half($0)?.ask.options ?? $0.options } ?? []
+        let all = facing.map { half($0)?.ask.options ?? $0.options } ?? []
         return all.indices.contains(i) ? all[i] : nil
     }
 }

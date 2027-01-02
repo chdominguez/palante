@@ -271,16 +271,16 @@ final class Cage: NSObject, WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) { done() }
     private func done() { loaded?.resume(); loaded = nil }
 
-    /// A picture of a page, as wide as the screen, or only of the part that one of its titles heads, as wide as fills it best. Of a page that is very long, only its start.
+    /// A picture of a page, as wide as the screen, or only of the part that one of its titles heads, as wide as fills it best. A page that is very long comes in pieces.
     /// On a busy phone the system can stop the processes that draw it: then once more, in a view of its own. `loaded` is for the tests.
-    static func draw(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize, loaded: (WKWebView) throws -> Void = { _ in }) async throws -> (image: UIImage, more: Bool) {
+    static func draw(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize, loaded: (WKWebView) throws -> Void = { _ in }) async throws -> (image: UIImage, rest: [Pictures.Sheet]) {
         do { return try await once(html, part: part, of: all, look: look, room: room, loaded: loaded) }
         catch let error as WKError where [.unknown, .webContentProcessTerminated].contains(error.code) {
             try Task.checkCancellation()
             return try await once(html, part: part, of: all, look: look, room: room, loaded: loaded)
         }
     }
-    private static func once(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize, loaded: (WKWebView) throws -> Void) async throws -> (image: UIImage, more: Bool) {
+    private static func once(_ html: String, part: String?, of all: [String], look: EnvironmentValues, room: CGSize, loaded: (WKWebView) throws -> Void) async throws -> (image: UIImage, rest: [Pictures.Sheet]) {
         let cage = Cage(), view = cage.show(html, look, in: CGRect(x: 0, y: 0, width: room.width, height: room.height))
         // The view does not hold it, and without it the page could go elsewhere.
         defer { withExtendedLifetime(cage) {} }
@@ -301,19 +301,46 @@ final class Cage: NSObject, WKNavigationDelegate {
             // A little bigger is not worth smaller words.
             if fit > best.fit * 1.05 { best = (fit, width, box) }
         }
-        // Drawing many thousands of points can stop the process that does it.
+        // Drawing many thousands of points at once can stop the process that does it.
         let most = part == nil ? min(3000, best.width * room.height * 3 / room.width) : 6000
+        if part == nil, best.box.height > most {
+            // What waits to be in sight to show itself, shows itself.
+            view.frame.size = CGSize(width: best.width, height: min(Self.longest, best.box.maxY))
+            try await Task.sleep(for: .milliseconds(80))
+        }
         view.frame.size = CGSize(width: best.width, height: max(room.height, min(best.box.maxY, best.box.minY + most) + 24))
         try await Task.sleep(for: .milliseconds(80))
         guard let box = try await measure(view) else { throw Trouble.failed }
         let config = WKSnapshotConfiguration()
         config.rect = box.insetBy(dx: -10, dy: -10).intersection(view.bounds)
+        let all = box.insetBy(dx: -10, dy: -10).intersection(CGRect(x: 0, y: 0, width: view.bounds.width, height: Self.longest))
         let more = box.height > most
         if more { config.rect.size.height = min(config.rect.height, most) }
         // A long one has more points than can be told apart.
         if config.rect.height > room.height * 1.5, look.displayScale > 2 { config.snapshotWidth = NSNumber(value: config.rect.width * 2 / look.displayScale) }
-        return (try await view.takeSnapshot(configuration: config), more)
+        let first = try await view.takeSnapshot(configuration: config)
+        guard more, part == nil else { return (first, []) }
+        // The rest is drawn while the start is read, a piece after another, and waits on the disk.
+        var rest: [Pictures.Sheet] = [], last: Task<URL?, Never>?, top = config.rect.maxY
+        let folder = Pictures.folder.appending(path: UUID().uuidString)
+        while top < all.maxY {
+            let piece = WKSnapshotConfiguration(), before = last, n = rest.count
+            piece.rect = CGRect(x: config.rect.minX, y: top, width: config.rect.width, height: min(all.maxY - top, config.rect.width * 2))
+            piece.snapshotWidth = config.snapshotWidth
+            let drawn = Task { () -> URL? in
+                _ = await before?.value
+                guard let image = try? await view.takeSnapshot(configuration: piece) else { return nil }
+                return await Pictures.keep(image, at: folder.appending(path: "\(n).heic"))
+            }
+            rest.append(.init(size: piece.rect.size) { if let url = await drawn.value { await Pictures.ready(url) } else { nil } })
+            (last, top) = (drawn, piece.rect.maxY)
+        }
+        // It stays until the last one.
+        Task { _ = await last?.value; withExtendedLifetime(cage) {} }
+        return (first, rest)
     }
+    /// Some 40 screens of a phone.
+    private static let longest: CGFloat = 30_000
     private static func measure(_ view: WKWebView) async throws -> CGRect? {
         guard let box = try await view.callAsyncJavaScript(Self.box, arguments: [:], in: nil, contentWorld: .defaultClient) as? [Double], box.count == 4, box[2] > 1, box[3] > 1 else { return nil }
         return CGRect(x: box[0], y: box[1], width: box[2], height: box[3])
@@ -377,9 +404,39 @@ final class Cage: NSObject, WKNavigationDelegate {
 final class Pictures {
     struct Picture {
         let image: UIImage, url: URL, behind: UIImage?
-        /// It is only the start of a page, which is what opens.
-        var more = false
+        /// What goes on under it.
+        var rest: [Sheet] = []
+        /// All of it, in the measure of the image.
+        var size: CGSize { CGSize(width: image.size.width, height: rest.reduce(image.size.height) { $0 + image.size.width * $1.size.height / max(1, $1.size.width) }) }
     }
+    /// A piece of something long, made when it is about to be seen.
+    struct Sheet {
+        let size: CGSize
+        let load: () async -> UIImage?
+    }
+    /// The pages of a document, one at a time.
+    private actor Pages {
+        private let all: PDFDocument
+        init?(_ url: URL) { if let all = PDFDocument(url: url), all.pageCount > 0 { self.all = all } else { return nil } }
+        var sizes: [CGSize] {
+            (0..<all.pageCount).compactMap { all.page(at: $0) }.map { page in
+                let size = page.bounds(for: .cropBox).size
+                return page.rotation % 180 == 0 ? size : CGSize(width: size.height, height: size.width)
+            }
+        }
+        func draw(_ n: Int, _ size: CGSize, wide: CGFloat) async -> UIImage? {
+            let image = all.page(at: n)?.thumbnail(of: CGSize(width: wide, height: wide * size.height / max(1, size.width)), for: .cropBox)
+            return image?.preparingForDisplay() ?? image
+        }
+    }
+    @concurrent nonisolated static func keep(_ image: UIImage, at place: URL) async -> URL? {
+        try? FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let data = image.heicData() ?? image.pngData(), (try? data.write(to: place)) != nil else { return nil }
+        return place
+    }
+    @concurrent nonisolated static func ready(_ url: URL) async -> UIImage? { UIImage(contentsOfFile: url.path())?.preparingForDisplay() }
+    /// The pieces of long pages, only until the app starts again.
+    nonisolated static let folder = URL.temporaryDirectory.appending(path: "pages")
     private let reading: (Post) async throws -> URL
     private var made: [String: Task<Picture, Error>] = [:]
     private var coming: [String: Task<URL, Error>] = [:]
@@ -409,18 +466,19 @@ final class Pictures {
             let url = try await self.url(post)
             switch file.kind {
             case "html":
-                let (image, more) = try await Cage.draw(String(decoding: Data(contentsOf: url), as: UTF8.self), part: post.shot?.mark, of: parts, look: look, room: room)
+                let (image, rest) = try await Cage.draw(String(decoding: Data(contentsOf: url), as: UTF8.self), part: post.shot?.mark, of: parts, look: look, room: room)
                 let name = (post.shot?.mark ?? file.name).replacing("/", with: "-")
                 let place = url.deletingLastPathComponent().appending(path: "\(name)-\(look.colorScheme == .dark ? "dark" : "light").png")
                 if post.shot?.mark != nil { try image.pngData()?.write(to: place) }
-                return Picture(image: image, url: place, behind: await Self.blurred(image, filling: room), more: more)
+                return Picture(image: image, url: place, behind: await Self.blurred(image, filling: room), rest: rest)
             case "pdf":
-                guard let page = PDFDocument(url: url)?.page(at: 0) else { throw Trouble.failed }
-                let size = page.bounds(for: .cropBox).size, wide = room.width * look.displayScale
-                let image = page.thumbnail(of: CGSize(width: wide, height: wide * size.height / max(1, size.width)), for: .cropBox)
-                return Picture(image: image, url: url, behind: await Self.blurred(image, filling: room))
+                guard let pages = Pages(url) else { throw Trouble.failed }
+                let sizes = await pages.sizes, wide = room.width * look.displayScale
+                guard let size = sizes.first, let image = await pages.draw(0, size, wide: wide) else { throw Trouble.failed }
+                let rest = sizes.enumerated().dropFirst().map { n, size in Sheet(size: size) { await pages.draw(n, size, wide: wide) } }
+                return Picture(image: image, url: url, behind: await Self.blurred(image, filling: room), rest: rest)
             default:
-                let image = try await Self.small(url, side: max(room.width, room.height) * 1.5 * look.displayScale)
+                let image = try await Self.small(url, side: max(room.width, room.height) * 1.5 * look.displayScale, wide: room.width * 2)
                 return Picture(image: image, url: url, behind: await Self.blurred(image, filling: room))
             }
         }
@@ -459,9 +517,15 @@ final class Pictures {
         return filter.outputImage.flatMap { CIContext().createCGImage($0, from: size) }.map { UIImage(cgImage: $0) }
     }
     /// Never the whole of a big photo in memory.
-    @concurrent nonisolated static func small(_ url: URL, side: CGFloat) async throws -> UIImage {
+    /// One that is much higher than wide is at least that `wide`, or its words could not be read.
+    @concurrent nonisolated static func small(_ url: URL, side: CGFloat, wide: CGFloat = 0) async throws -> UIImage {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw Trouble.failed }
+        var side = side
+        if wide > 0, let known = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let w = known[kCGImagePropertyPixelWidth] as? CGFloat, let h = known[kCGImagePropertyPixelHeight] as? CGFloat, w > 0 {
+            side = max(side, min(12_000, wide * h / w))
+        }
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceShouldCacheImmediately: true] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { throw Trouble.failed }
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { throw Trouble.failed }
         return UIImage(cgImage: image)
     }
 }

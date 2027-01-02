@@ -31,6 +31,27 @@ nonisolated enum Block: Equatable {
         return blocks
     }
 
+    /// A file in pieces of less than a screen, to make only the ones that are in sight.
+    @concurrent static func read(_ url: URL, markdown: Bool) async throws -> [Block] {
+        let text = try String(decoding: Data(contentsOf: url), as: UTF8.self)
+        guard markdown else { return pieces(text).map(Block.text) }
+        return parse(text).flatMap { block -> [Block] in if case .code(let code) = block { pieces(code).map(Block.code) } else { [block] } }
+    }
+    static func pieces(_ text: String) -> [String] {
+        var pieces: [String] = [], lines: [Substring] = [], size = 0
+        func cut() { if !lines.isEmpty { pieces.append(lines.joined(separator: "\n")); lines = []; size = 0 } }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            var rest = line
+            // A file that is all one line.
+            while rest.utf8.count > 2000 { cut(); pieces.append(String(rest.prefix(1000))); rest = rest.dropFirst(1000) }
+            lines.append(rest)
+            size += rest.utf8.count
+            if lines.count == 30 || size > 2000 { cut() }
+        }
+        cut()
+        return pieces
+    }
+
     /// `code`, **bold** and links to the web, and the files of the card where they are named. Any other link is only its words.
     @MainActor static func inline(_ text: String, _ files: [Attachment] = []) -> AttributedString {
         guard var styled = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(text) }
@@ -49,6 +70,34 @@ nonisolated enum Block: Equatable {
     }
 }
 
+/// One block, as it is read.
+struct BlockView: View {
+    let block: Block
+    var files: [Attachment] = []
+    var body: some View {
+        switch block {
+        case .title(let text): Text(Block.inline(text, files)).font(.headline).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
+        case .text(let text): Text(Block.inline(text, files))
+        case .item(let text, let mark):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(mark).foregroundStyle(.muted).monospacedDigit()
+                Text(Block.inline(text, files))
+            }
+        case .code(let text):
+            Text(text).font(.code(.footnote)).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.card, in: .rect(cornerRadius: 12))
+        case .row(let cells):
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                        Text(Block.inline(cell, files)).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                Divider()
+            }
+        }
+    }
+}
+
 struct Prose: View {
     let markdown: String
     let files: [Attachment]
@@ -56,26 +105,7 @@ struct Prose: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(Block.parse(markdown).enumerated()), id: \.offset) { _, block in
-                switch block {
-                case .title(let text): Text(Block.inline(text, files)).font(.headline).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
-                case .text(let text): Text(Block.inline(text, files))
-                case .item(let text, let mark):
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(mark).foregroundStyle(.muted).monospacedDigit()
-                        Text(Block.inline(text, files))
-                    }
-                case .code(let text):
-                    Text(text).font(.code(.footnote)).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.card, in: .rect(cornerRadius: 12))
-                case .row(let cells):
-                    HStack(alignment: .top, spacing: 8) {
-                        ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                            Text(Block.inline(cell, files)).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    Divider()
-                }
-            }
+            ForEach(Array(Block.parse(markdown).enumerated()), id: \.offset) { _, block in BlockView(block: block, files: files) }
         }
         .font(.callout)
         .foregroundStyle(.body)

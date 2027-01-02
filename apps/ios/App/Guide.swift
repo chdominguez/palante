@@ -8,6 +8,7 @@ extension DeckModel {
     func cue(_ step: Lesson.Step, folded: Bool) -> Cue? {
         guard !busy, composer == nil, creating == nil, details == nil, confirming == nil, !voice.listening else { return nil }
         if step == .undo { return toast?.step == nil ? nil : .tap(.undo) }
+        if step == .next { return post == nil ? nil : .up }
         guard let card = shown else { return nil }
         let options = card.picker ? [] : card.options
         switch step {
@@ -18,7 +19,7 @@ extension DeckModel {
         case .back: return !canGoBack ? nil : folded ? .tap(.back(card: card.id)) : .down
         case .details: return .tap(.media(card: card.id))
         case .voice: return deck?.voice == true ? .tap(.voice) : nil
-        case .undo: return nil
+        case .undo, .next: return nil
         }
     }
 }
@@ -30,11 +31,11 @@ enum Skipped {
         set { UserDefaults.standard.set(newValue.map(\.rawValue), forKey: "skipped") }
     }
     /// The rarest first: they may not come back soon.
-    static let order: [Lesson.Step] = [.undo, .back, .risky, .push, .later, .ask, .details, .voice]
+    static let order: [Lesson.Step] = [.undo, .back, .risky, .push, .later, .ask, .details, .voice, .next]
 
     /// Leaving a repeated tutorial brings back nothing that was already known.
     static func leave(at step: Lesson.Step?, first: Bool) {
-        let left = Lesson.Step.allCases.filter { $0.rawValue >= step?.rawValue ?? .max }
+        let left = step.map { Array(Lesson.Step.allCases[$0.at...]) } ?? []
         steps = first ? left : steps.filter(left.contains)
     }
     static func forget(_ move: Move) { if !steps.isEmpty { steps.removeAll { $0.move == move } } }
@@ -74,7 +75,7 @@ struct GuideLayer: View {
         let folded = model.shown.map { spots.scrolling.contains($0.id) } ?? false
         var cues: [Lesson.Step: Cue] = [:]
         for step in Lesson.Step.allCases { cues[step] = model.cue(step, folded: folded) }
-        return Scene(card: model.shown?.id, toast: model.toast?.id, busy: model.busy, cues: cues, step: lesson?.praising == true ? nil : lesson?.step, misses: lesson?.misses ?? 0)
+        return Scene(card: model.shown?.id ?? model.post?.id, toast: model.toast?.id, busy: model.busy, cues: cues, step: lesson?.praising == true ? nil : lesson?.step, misses: lesson?.misses ?? 0)
     }
 
     var body: some View {

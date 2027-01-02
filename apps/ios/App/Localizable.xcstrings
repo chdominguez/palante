@@ -884,6 +884,28 @@
         }
       }
     },
+    "Swipe the picture up": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desliza la imagen hacia arriba"
+          }
+        }
+      }
+    },
+    "The question comes last": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La pregunta llega al final"
+          }
+        }
+      }
+    },
     "Tap %@": {
       "extractionState": "manual",
       "localizations": {

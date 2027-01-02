@@ -40,7 +40,7 @@ import notify
     /// Past what agents made, up to a question.
     private func reach(_ text: String, line: UInt = #line) {
         let found = app.staticTexts.matching(identifier: "question").matching(NSPredicate(format: "label == %@", text)).firstMatch
-        for _ in 0..<12 {
+        for _ in 0..<30 {
             if found.waitForExistence(timeout: 2), found.isHittable { return }
             // Never past another question.
             if let other = app.staticTexts.matching(identifier: "question").allElementsBoundByIndex.first(where: \.isHittable) { return XCTFail("\(other.label) came before \(text)", line: line) }
@@ -58,11 +58,12 @@ import notify
         try await connect("DEMO", code: true)
         // Options with a picture each, drawn from a page of the server, and the question about them.
         for name in ["I drew three places for the filters", "Side panel", "Top bar", "Bottom sheet"] {
-            XCTAssert(app.descendants(matching: .any)["post-\(name)"].firstMatch.waitForExistence(timeout: 15), name)
-            swipe(-260)
+            let post = app.descendants(matching: .any)["post-\(name)"].firstMatch
+            XCTAssert(post.waitForExistence(timeout: 15), name)
+            // A page is read to its end first.
+            for _ in 0..<20 where post.exists && post.isHittable { swipe(-260); sleep(1) }
         }
         reach("Where do the filters go?")
-        XCTAssert(app.descendants(matching: .any)["post-Bottom sheet"].firstMatch.exists)
         // Answered by voice: "the second one" is what the server of the tests hears.
         let voice = app.descendants(matching: .any)["voice"].firstMatch
         voice.tap()
@@ -76,13 +77,12 @@ import notify
         voice.tap()
         // The pictures of a letter.
         reach("When do I send it?")
-        XCTAssert(app.descendants(matching: .any)["post-The whole letter"].firstMatch.exists)
         drag(lane("Today"), 330, 0)
         reach("Merge the parser?")
         var heard = ""
         for _ in 0..<10 where !heard.contains("Top bar") { sleep(1); heard = try await ask(ProcessInfo.processInfo.environment["DEMO"]!, "heard?id=list") }
         XCTAssert(heard.contains("Top bar"), "the agent got \(heard)")
-        app.buttons["pull"].tap()
+        app.descendants(matching: .any)["media"].firstMatch.tap()
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'parser.ts'")).firstMatch.waitForExistence(timeout: 8))
         app.buttons["close"].tap()
         question("Merge the parser?")

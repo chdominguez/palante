@@ -10,7 +10,7 @@ import SwiftUI
 
     init() {
         // What was opened the last time.
-        for old in [Server.files, Local.folder] { try? FileManager.default.removeItem(at: old) }
+        for old in [Server.files, Local.folder, Pictures.folder] { try? FileManager.default.removeItem(at: old) }
         #if DEBUG
         // For the tests: as if it had just been installed.
         if CommandLine.arguments.contains("-fresh") { UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!) }
@@ -53,7 +53,7 @@ struct RootView: View {
 
     private var service: (any DeckService)? {
         #if DEBUG
-        // For the tests: -server sample, or feed, words, song, long, letter, steps, crowd, work, late, few, offline and unreachable
+        // For the tests: -server sample, or feed, words, song, reel, long, letter, steps, crowd, work, late, few, offline and unreachable
         switch server {
         case "sample": return SampleDeck()
         case "long": return SampleDeck([.long])
@@ -70,6 +70,10 @@ struct RootView: View {
             let deck = SampleDeck([.spring, .film, SampleDeck.colour, .crowd])
             deck.posts = Post.samples
             deck.work = .sample(late: false)
+            return deck
+        case "reel":
+            let deck = SampleDeck([.reel, SampleDeck.colour])
+            deck.posts = Post.reel
             return deck
         case "words":
             let deck = SampleDeck([SampleDeck.colour])

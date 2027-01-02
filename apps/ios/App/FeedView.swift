@@ -16,56 +16,53 @@ struct Badge: View {
     }
 }
 
-/// Where a picture goes. It is as wide as the screen, or covers it when that loses next to nothing.
+/// Where a picture goes. It is as wide as the screen, or covers it when that loses next to nothing. What is longer is read with the finger.
 nonisolated struct Fit: Equatable {
     var size: CGSize
-    /// Its top edge with the screen for itself, and with a question over the rest.
-    var full: CGFloat
-    var risen: CGFloat
-    /// How much of a long one goes by before its end is seen.
+    /// Its top edge.
+    var top: CGFloat
+    /// How far a long one is moved until its end is seen.
     var travel: CGFloat = 0
 
-    /// `foot` is what its words take, and `room` what a question leaves free.
-    init(_ picture: CGSize, page: Bool = false, part: Bool = false, on screen: CGSize, head: CGFloat, foot: CGFloat, room: CGFloat?) {
+    /// `foot` is what its words take. One of several ways to do something is `whole`.
+    init(_ picture: CGSize, page: Bool = false, whole: Bool = false, on screen: CGSize, head: CGFloat, foot: CGFloat) {
         let margin: CGFloat = page ? 14 : 0, wide = screen.width - 2 * margin, low = screen.height - foot
         size = CGSize(width: wide, height: wide * picture.height / max(1, picture.width))
-        // One of several ways to do something is compared better whole and smaller than going by. Any other page is for reading.
-        if part, size.height > low - head, size.height * 0.65 <= low - head { size = CGSize(width: size.width * (low - head) / size.height, height: low - head) }
-        let under = page ? nil : Film.under(picture, on: screen, least: 130)
+        // It is compared better smaller than going by, or with its end under its lane. Any other page is for reading.
+        if whole, size.height > low - head, size.height * (page ? 0.65 : 0.5) <= low - head { size = CGSize(width: size.width * (low - head) / size.height, height: low - head) }
+        let under = page || whole ? nil : Film.under(picture, on: screen, least: 130)
         if under == 0 {
             let scale = max(screen.width / picture.width, screen.height / picture.height)
             size = CGSize(width: picture.width * scale, height: picture.height * scale)
-            full = 0
-        } else if under != nil { full = 0 }
-        else if size.height <= low - head { full = head + (low - head - size.height) / 2 }
-        else if !page, size.height <= screen.height { full = 0 }
+            top = 0
+        } else if under != nil { top = 0 }
+        else if size.height <= low - head { top = head + (low - head - size.height) / 2 }
+        else if !page, size.height <= screen.height { top = 0 }
         else {
-            full = page ? head : 0
-            travel = size.height - (low - full)
+            top = page ? head : 0
+            travel = size.height - (low - top)
         }
-        risen = full
-        guard let room else { return }
-        let top: CGFloat = 54
-        if size.height <= room - top { risen = top + (room - top - size.height) / 2 }
-        else if travel == 0 { risen = -(size.height - room) * 0.24 }
     }
 }
 
-/// One thing of the feed. It is the same view alone and over its question, so a film goes on as the question comes up.
+/// One thing of the feed, with the screen for itself. The picture of an option has the lane of that option.
 struct TileView: View {
     let tile: DeckModel.Tile
     let model: DeckModel
+    let spots: Spots
     let insets: EdgeInsets
     @State private var picture: Pictures.Picture?
     @State private var film: Film?
-    @State private var words: String?
+    @State private var words: [Block]?
     @State private var paused = true
     @State private var lost = false
     @State private var again = 0
     @State private var open: Opened?
-    /// How much of a long picture has gone by, 0 to 1.
-    @State private var gone: CGFloat = 0
+    /// There is no more of it further down.
+    @State private var low = true
     @State private var foot: CGFloat = 150
+    /// How high its lane is.
+    @State private var high: CGFloat = 58
     @State private var nearer = Nearer()
     @Environment(\.self) private var look
     @Environment(\.scenePhase) private var phase
@@ -75,17 +72,21 @@ struct TileView: View {
     private var isPage: Bool { post.file?.kind == "html" || post.file?.kind == "pdf" }
     private var plays: Bool { tile.main && film != nil && !paused && phase == .active && !model.covered }
     private var head: CGFloat { insets.top + 62 }
+    private var choice: (card: Card, option: Option, at: Int)? {
+        model.choice(post).map { card, i in (card, (card.steps?.first?.options ?? card.options)[i], i) }
+    }
     private var fit: Fit? {
-        (film?.size ?? picture?.image.size).map { size in
-            Fit(size, page: isPage, part: post.shot?.mark != nil, on: model.stage, head: head, foot: foot, room: model.asking(post.id).map { model.room(over: $0) + 20 })
+        (film?.size ?? picture?.size).map { size in
+            Fit(size, page: isPage, whole: post.shot?.mark != nil || choice != nil, on: model.stage, head: head, foot: foot)
         }
     }
 
     var body: some View {
         whole
+            // Beside it and not inside, where VoiceOver would not find it.
+            .overlay(alignment: .bottom) { lane }
             .fullScreenCover(item: $open) { FileView(file: $0.file, url: $0.url) }
             .task(id: "\(tile.ready)\(look.colorScheme)\(again)\(post.v ?? "")") { await load() }
-            .task(id: roams) { await roam() }
             .onChange(of: tile.main, initial: true) { turned() }
             .onChange(of: plays) { sound() }
             // Who opens the microphone wants to be heard.
@@ -93,6 +94,7 @@ struct TileView: View {
             .onDisappear {
                 film?.rewind()
                 model.sound(post.id, false)
+                spots.edges[post.id] = nil
                 if tile.main { model.pinched = false }
             }
     }
@@ -103,25 +105,44 @@ struct TileView: View {
             .modifier(Named(post: post, model: model, paused: isFilm ? paused : nil, opens: post.file != nil, tap: tap))
     }
 
+    @ViewBuilder private var lane: some View {
+        if let (card, option, at) = choice {
+            CardLane(id: .option(at), card: DeckModel.lanes(post.id), label: option.label, sub: option.sub, risky: option.risky, star: at == card.recommended, subs: 4, canAsk: card.canAsk && card.steps == nil, model: model, spots: spots)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high = $0 }
+                .padding(.horizontal, 16).padding(.bottom, insets.bottom + 10)
+                .environment(\.colorScheme, .dark)
+                .opacity(model.pinched ? 0 : 1).animation(.smooth(duration: 0.15), value: model.pinched)
+        }
+    }
+
     private func turned() {
         paused = !(tile.main && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
         guard !tile.main else { return }
         film?.rewind()
-        gone = 0
         model.pinched = false
     }
     private func sound() {
         if plays { film?.play() } else { film?.pause() }
         model.sound(post.id, plays, loud: Film.loud())
     }
-    private var roams: Bool { tile.main && (fit?.travel ?? 0) > 0 && !model.pinched }
-    private func roam() async {
-        guard roams, let travel = fit?.travel, !model.calm, !UIAccessibility.isVoiceOverRunning else { return }
-        try? await Task.sleep(for: .seconds(1))
-        guard !Task.isCancelled else { return }
-        // Slow enough to read it, and never so long that nobody waits for the end.
-        let time: Double = min(14, max(2, Double(travel * (1 - gone)) / 130))
-        withAnimation(.easeInOut(duration: time)) { gone = 1 }
+    /// What does not fit moves with the finger, and from its edges the swipe is for the feed.
+    private func long(top: CGFloat, foot: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView { content() }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDisabled(model.pinched)
+            .scrollIndicatorsFlash(trigger: tile.main)
+            .contentMargins(.top, top, for: .scrollIndicators).contentMargins(.bottom, foot, for: .scrollIndicators)
+            .onScrollGeometryChange(for: Spots.Edge.self) { at in
+                Spots.Edge(high: at.contentOffset.y + at.contentInsets.top < 1, low: at.contentOffset.y + at.containerSize.height > at.contentSize.height + at.contentInsets.bottom - 1)
+            } action: { old, new in
+                low = new.low
+                var edge = new
+                // The one that it has when it comes counts at once.
+                if old != new, spots.edges[post.id] != nil { edge.since = ProcessInfo.processInfo.systemUptime }
+                spots.edges[post.id] = edge
+            }
+            .ignoresSafeArea()
+            .overlay(alignment: .bottomTrailing) { Onward().opacity(low || model.pinched ? 0 : 1).animation(.smooth(duration: 0.2), value: low).padding(.trailing, 20).padding(.bottom, foot) }
     }
 
     private func load() async {
@@ -135,9 +156,7 @@ struct TileView: View {
             } else if post.isPicture {
                 picture = try await model.pictures.picture(post, parts: model.parts(of: post), look: look, room: CGSize(width: model.stage.width - 28, height: model.stage.height - head - foot))
             } else if let file = post.file, file.kind != "audio" {
-                let url = try await model.pictures.url(post)
-                // Enough for a screen.
-                words = try String(decoding: FileHandle(forReadingFrom: url).read(upToCount: 4000) ?? Data(), as: UTF8.self)
+                words = try await Block.read(model.pictures.url(post), markdown: file.kind == "markdown")
             }
         } catch is CancellationError {} catch { lost = true }
     }
@@ -161,25 +180,30 @@ struct TileView: View {
             }
             if let fit {
                 Group {
-                    if let film { Screening(player: film.player, fills: true) } else if let picture { Image(uiImage: picture.image).resizable() }
+                    if fit.travel > 0, let picture {
+                        long(top: head, foot: foot - 50) {
+                            Sheets(picture: picture, width: fit.size.width, round: isPage ? 14 : 0)
+                                .padding(.top, fit.top).padding(.bottom, foot)
+                                .frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        Group {
+                            if let film { Screening(player: film.player, fills: true) } else if let picture { Image(uiImage: picture.image).resizable() }
+                        }
+                        .frame(width: fit.size.width, height: fit.size.height)
+                        .clipShape(.rect(cornerRadius: isPage ? 14 : 0))
+                        .offset(y: fit.top)
+                    }
                 }
-                .frame(width: fit.size.width, height: fit.size.height)
-                .clipShape(.rect(cornerRadius: isPage ? 14 : 0))
-                .modifier(Cut(more: picture?.more == true))
-                .modifier(Rising(model: model, post: post.id, full: fit.full, risen: fit.risen + gone * shift(fit)))
-                .modifier(Passing(gone: gone, travel: fit.travel, nearer: nearer))
                 // One longer than the screen would push the rest up.
                 .frame(width: model.stage.width, height: model.stage.height, alignment: .top)
                 .modifier(Near(nearer: nearer))
             }
-            over.opacity(model.pinched ? 0 : 1).animation(.smooth(duration: 0.15), value: model.pinched)
+            // The finger is for what is under it.
+            over.allowsHitTesting(false).opacity(model.pinched ? 0 : 1).animation(.smooth(duration: 0.15), value: model.pinched)
         }
         .gesture(Pinch { hold in
-            if model.pinched != (hold != nil) {
-                model.pinched = hold != nil
-                // It stays where it is while it is looked at, and then goes on from there.
-                if model.pinched { gone = nearer.gone }
-            }
+            if model.pinched != (hold != nil) { model.pinched = hold != nil }
             nearer.follow(hold, on: model.stage, calm: model.calm)
         })
         .environment(\.colorScheme, .dark)
@@ -193,24 +217,8 @@ struct TileView: View {
                 Spacer(minLength: 0)
                 caption
             }
-            .modifier(Leaving(model: model, post: post.id))
-            if let card = model.asking(post.id), labelled(card) {
-                Text(post.title).font(.callout).strong().foregroundStyle(.white).lineLimit(1).padding(.horizontal, 14).frame(height: 36).background(.black.opacity(0.6), in: .capsule)
-                    .padding(.horizontal, 16)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .offset(y: model.room(over: card) - 48)
-                    .modifier(Coming(model: model, post: post.id)).accessibilityHidden(true)
-            }
         }
     }
-    /// Over its question a long one goes on until its end is seen in what is left.
-    private func shift(_ fit: Fit) -> CGFloat {
-        guard fit.travel > 0, let card = model.asking(post.id) else { return 0 }
-        // Above its name.
-        return model.room(over: card) + (labelled(card) ? -56 : 6) - (model.stage.height - foot)
-    }
-    /// One of several says which it is.
-    private func labelled(_ card: String) -> Bool { model.about(card).count > 1 && !post.title.isEmpty }
 
     @ViewBuilder private var state: some View {
         if lost {
@@ -226,12 +234,13 @@ struct TileView: View {
     private var caption: some View {
         VStack(alignment: .leading, spacing: 8) {
             who
-            if post.shot?.star == true { Label("Recommended", systemImage: "star.fill").font(.callout).strong().foregroundStyle(.goText) }
-            if !post.title.isEmpty { Text(post.title).font(.title2).fontWeight(.semibold).tracking(-0.4).foregroundStyle(.white).lineLimit(3) }
-            if !post.text.isEmpty { Text(post.text).font(.body).foregroundStyle(.white.opacity(0.85)).lineLimit(4) }
+            if post.shot?.star == true, choice == nil { Label("Recommended", systemImage: "star.fill").font(.callout).strong().foregroundStyle(.goText) }
+            // What its lane says is not said twice.
+            if !post.title.isEmpty, post.title != choice?.option.label { Text(post.title).font(.title2).fontWeight(.semibold).tracking(-0.4).foregroundStyle(.white).lineLimit(3) }
+            if !post.text.isEmpty, post.text != choice?.option.sub { Text(post.text).font(.body).foregroundStyle(.white.opacity(0.85)).lineLimit(4) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 20).padding(.trailing, 28).padding(.top, 14).padding(.bottom, insets.bottom + 14)
+        .padding(.leading, 20).padding(.trailing, 28).padding(.top, 14).padding(.bottom, insets.bottom + (choice == nil ? 14 : high + 22))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
         // The words of a page go by under these.
         .background { LinearGradient(colors: [.clear, .black.opacity(isPage ? 0.95 : 0.8)], startPoint: .top, endPoint: isPage ? .init(x: 0.5, y: 0.35) : .center).padding(.top, -70) }
@@ -253,13 +262,21 @@ struct TileView: View {
     // Words
 
     private var told: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // All of it, before any of the file: there is no other place to read it.
-            VStack(alignment: .leading, spacing: 0) { lines }.layoutPriority(1)
-            if let file = post.file { paper(file).padding(.top, 22) }
-            Spacer(minLength: 0)
+        Group {
+            if let file = post.file {
+                long(top: head, foot: insets.bottom + 14) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        lines
+                        paper(file).padding(.top, 22)
+                    }
+                    .padding(.horizontal, 24).padding(.top, head + 22).padding(.bottom, insets.bottom + 24)
+                }
+                // It goes by under the buttons and the clock.
+                .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .init(x: 0.5, y: 0.55), endPoint: .bottom).frame(height: head + 12); Color.black } }
+            } else {
+                VStack(alignment: .leading, spacing: 0) { lines }.padding(.horizontal, 24).padding(.top, head + 22).padding(.bottom, insets.bottom + 14)
+            }
         }
-        .padding(.horizontal, 24).padding(.top, head + 22).padding(.bottom, post.file == nil ? insets.bottom + 14 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { LinearGradient(colors: [Badge.tint(post.by).opacity(0.28), .clear], startPoint: .topLeading, endPoint: .center) }
         .background(.ink)
@@ -274,18 +291,21 @@ struct TileView: View {
             .lineLimit(5).minimumScaleFactor(0.6).padding(.top, 18)
         if !post.text.isEmpty { Text(post.text).font(.title3).foregroundStyle(.body).minimumScaleFactor(0.6).padding(.top, 14) }
     }
-    /// The first lines of a document, or of code.
+    /// A document or code, all of it. Only what is in sight is made.
     private func paper(_ file: Attachment) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(file.name, systemImage: file.icon).font(.callout).strong().foregroundStyle(.muted).lineLimit(1).truncationMode(.middle)
+        LazyVStack(alignment: .leading, spacing: file.kind == "markdown" ? 10 : 0) {
+            Label(file.name, systemImage: file.icon).font(.callout).strong().foregroundStyle(.muted).lineLimit(1).truncationMode(.middle).padding(.bottom, words == nil ? 0 : 6)
             if let words {
-                if file.kind == "markdown" { Prose(words) } else { Text(words).font(.code(.footnote)).foregroundStyle(.body).frame(maxWidth: .infinity, alignment: .leading) }
+                ForEach(words.indices, id: \.self) { n in
+                    if case .text(let code) = words[n], file.kind != "markdown" { Text(verbatim: code).font(.code(.footnote)) } else { BlockView(block: words[n]) }
+                }
             } else if file.kind != "audio" { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .font(.callout).foregroundStyle(.body).tint(.goText)
         .padding(18)
-        .frame(maxWidth: .infinity, minHeight: file.kind == "audio" ? nil : 0, maxHeight: file.kind == "audio" ? nil : .infinity, alignment: .topLeading)
-        .background(.raised).clipShape(.rect(topLeadingRadius: 22, bottomLeadingRadius: file.kind == "audio" ? 22 : 0, bottomTrailingRadius: file.kind == "audio" ? 22 : 0, topTrailingRadius: 22))
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(.raised, in: .rect(cornerRadius: 22))
+        // A link would take the tap that opens it.
         .allowsHitTesting(false)
     }
 
@@ -315,47 +335,46 @@ struct TileView: View {
     }
 }
 
-// Each of these follows the finger by itself, so that a drag does not make the screens again at every step.
-
-/// The end of a page that goes on when it is opened.
-private struct Cut: ViewModifier {
-    let more: Bool
-    func body(content: Content) -> some View {
-        if more {
-            content
-                .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 90) } }
-                .overlay(alignment: .bottom) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.body.weight(.semibold)).foregroundStyle(.text)
-                        .frame(width: 44, height: 44).background(.raised, in: .circle).padding(.bottom, 8).accessibilityHidden(true)
-                }
-        } else { content }
+/// There is more further down.
+private struct Onward: View {
+    var body: some View {
+        Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(.text)
+            .frame(width: 36, height: 36).background(.raised, in: .circle).overlay { Circle().strokeBorder(.line) }
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
-/// From its place on the whole screen to the one over a question.
-private struct Rising: ViewModifier {
-    let model: DeckModel
-    let post: String
-    let full: CGFloat
-    let risen: CGFloat
-    func body(content: Content) -> some View { content.offset(y: full + (risen - full) * model.seat(of: post).rise) }
-}
-private struct Leaving: ViewModifier {
-    let model: DeckModel
-    let post: String
-    func body(content: Content) -> some View { content.opacity(1 - min(1, 2 * model.seat(of: post).rise)) }
-}
-private struct Coming: ViewModifier {
-    let model: DeckModel
-    let post: String
-    func body(content: Content) -> some View { content.opacity(model.seat(of: post).rise) }
+/// A long picture in its pieces. Only the ones around the screen are in memory.
+private struct Sheets: View {
+    let picture: Pictures.Picture
+    let width: CGFloat
+    let round: CGFloat
+    var body: some View {
+        LazyVStack(spacing: 0) {
+            let last = picture.rest.count
+            ForEach(0...last, id: \.self) { n in
+                let size = n == 0 ? picture.image.size : picture.rest[n - 1].size
+                Group { if n == 0 { Image(uiImage: picture.image).resizable() } else { Piece(sheet: picture.rest[n - 1]) } }
+                    .frame(width: width, height: width * size.height / max(1, size.width))
+                    .clipShape(.rect(topLeadingRadius: n == 0 ? round : 0, bottomLeadingRadius: n == last ? round : 0, bottomTrailingRadius: n == last ? round : 0, topTrailingRadius: n == 0 ? round : 0))
+            }
+        }
+        .frame(width: width)
+    }
+    private struct Piece: View {
+        let sheet: Pictures.Sheet
+        @State private var image: UIImage?
+        var body: some View {
+            ZStack { if let image { Image(uiImage: image).resizable() } else { Color.white.opacity(0.06) } }
+                .task { image = await sheet.load() }
+                .onDisappear { image = nil }
+        }
+    }
 }
 /// How much closer two fingers have brought a picture. It goes back when they let go.
 @Observable final class Nearer {
     private(set) var scale: CGFloat = 1
     private(set) var anchor = UnitPoint.center
     private(set) var by = CGSize.zero
-    /// How much of a long one has gone by on screen, also halfway.
-    @ObservationIgnored var gone: CGFloat = 0
 
     func follow(_ pinch: Pinch.Hold?, on stage: CGSize, calm: Bool) {
         guard let pinch else {
@@ -371,46 +390,42 @@ private struct Near: ViewModifier {
     let nearer: Nearer
     func body(content: Content) -> some View { content.scaleEffect(nearer.scale, anchor: nearer.anchor).offset(nearer.by) }
 }
-private struct Passing: ViewModifier, Animatable {
-    var gone: CGFloat
-    let travel: CGFloat
-    let nearer: Nearer
-    var animatableData: CGFloat {
-        get { gone }
-        set { gone = newValue }
-    }
-    func body(content: Content) -> some View {
-        nearer.gone = gone
-        return content.offset(y: -travel * gone)
-    }
-}
-struct Seated: ViewModifier {
-    let model: DeckModel
-    let post: String
-    func body(content: Content) -> some View {
-        let seat = model.seat(of: post)
-        content.offset(x: seat.x, y: seat.y)
-            // One that is out of sight before and after does not cross the screen.
-            .transaction(value: model.here) { if !model.moving.contains(post) { $0.animation = nil } }
-    }
-}
+/// Where a screen is. It follows the finger by itself, so that a drag does not make the screens again at every step.
 struct Level: ViewModifier {
     let model: DeckModel
     /// Nothing for the end.
-    let card: String?
-    func body(content: Content) -> some View { content.offset(y: card.map(model.level) ?? model.endLevel) }
+    let screen: Screen?
+    func body(content: Content) -> some View {
+        content.offset(y: model.level(of: screen))
+            // One that is out of sight before and after does not cross the screen.
+            .transaction(value: model.here) { if let screen, !model.moving.contains(screen) { $0.animation = nil } }
+    }
 }
 
-/// Which one of what it is about is over a question.
-struct Dots: View {
-    let count: Int
-    let at: Int
+/// What a question is about, small: it is one swipe back, and a tap goes there.
+struct Mini: View {
+    let post: Post
+    let model: DeckModel
+    @State private var picture: UIImage?
+    @Environment(\.self) private var look
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<count, id: \.self) { Capsule().fill($0 == at ? Color.text : .muted.opacity(0.5)).frame(width: $0 == at ? 18 : 6, height: 6) }
+        Button { model.look(at: post) } label: {
+            MiniPicture(image: picture, icon: post.file?.icon ?? "photo").frame(maxWidth: MiniPicture.size.width).frame(height: MiniPicture.size.height).clipShape(.rect(cornerRadius: 10)).contentShape(.rect)
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityHidden(true)
+        .buttonStyle(.plain)
+        .accessibilityLabel(post.title.isEmpty ? Text("Picture") : Text(verbatim: post.title))
+        .accessibilityIdentifier("mini-\(post.title)")
+        .task(id: post.id) { picture = await model.mini(post, look: look) }
+    }
+}
+struct MiniPicture: View {
+    static let size = CGSize(width: 44, height: 58)
+    let image: UIImage?
+    let icon: String
+    var body: some View {
+        Color.raised
+            .overlay(alignment: .top) { if let image { Image(uiImage: image).resizable().scaledToFill() } else { Image(systemName: icon).foregroundStyle(.muted).frame(maxHeight: .infinity) } }
+            .clipped().accessibilityHidden(true)
     }
 }
 

@@ -64,6 +64,17 @@ import XCTest
         }
     }
     func testTurningPictures() { turning("story", "post-Side panel", 2) }
+    /// A long report, down and up again.
+    func testReadingAReport() {
+        open("reel")
+        for title in ["The square one", "Ad of two seconds", "The long page"] { for _ in 0..<20 where any("post-\(title)").exists && any("post-\(title)").isHittable { swipe(-260); sleep(1) } }
+        seen("post-The report")
+        sleep(4)
+        measure(metrics: [XCTHitchMetric(application: app), XCTCPUMetric(application: app), XCTMemoryMetric(application: app)], options: options) {
+            for _ in 0..<4 { swipe(-260) }
+            for _ in 0..<4 { swipe(260) }
+        }
+    }
     func testTurningFilms() { turning("film", "post-Ad", 1) }
 
     func testLaunch() {

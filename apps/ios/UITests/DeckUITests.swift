@@ -335,6 +335,10 @@ import notify
         XCTAssert(any("start").waitForExistence(timeout: 8))
         shot("welcome")
         drag(any("start"), 260, 0)
+        lesson("Swipe the picture up")
+        shot("lesson-next")
+        turn("Green")
+        turn("Blue")
         lesson("Swipe Green to the right")
         shot("lesson-push")
         // Only the gesture of the step does something.
@@ -376,31 +380,34 @@ import notify
         XCTAssert(any("start").waitForExistence(timeout: 8))
         drag(any("start"), 260, 0)
         let folded = name == "largest"
-        for step in 1...8 {
-            let bar = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Tutorial' AND value == %@", "\(step)/8")).firstMatch
+        for step in 1...9 {
+            let bar = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Tutorial' AND value == %@", "\(step)/9")).firstMatch
             XCTAssert(bar.waitForExistence(timeout: 12), "\(name) \(step)")
-            if !folded { question([1, 3, 5].contains(step) ? "¿De qué color el botón?" : "¿Fusiono la #42 ya?") }
+            if step == 1 { seen("post-Verde") } else if !folded { question([2, 4, 6].contains(step) ? "¿De qué color el botón?" : "¿Fusiono la #42 ya?") }
             for part in 1...2 {
                 Thread.sleep(forTimeInterval: part == 1 ? 1.6 : 0.8)
                 shot("\(name)-\(step)-\(part)")
             }
             switch step {
-            case 1: drag(near(lane("Verde")), 250, 0)
-            case 2: app.buttons["undo"].tap()
-            case 3: if folded { near(app.buttons["Ahora no"].firstMatch).tap() } else { drag(lane("other"), 0, -260, from: .init(dx: 0.5, dy: 0.5)) }
-            case 4: if folded { near(app.buttons["Volver"].firstMatch).tap() } else { drag(any("media"), 0, 260, from: .init(dx: 0.5, dy: 0.5)) }
-            case 5: any("voice").tap()
-            case 6:
+            case 1:
+                turn("Verde")
+                turn("Azul")
+            case 2: drag(near(lane("Verde")), 250, 0)
+            case 3: app.buttons["undo"].tap()
+            case 4: if folded { near(app.buttons["Ahora no"].firstMatch).tap() } else { drag(lane("other"), 0, -260, from: .init(dx: 0.5, dy: 0.5)) }
+            case 5: if folded { near(app.buttons["Volver"].firstMatch).tap() } else { drag(any("media"), 0, 260, from: .init(dx: 0.5, dy: 0.5)) }
+            case 6: any("voice").tap()
+            case 7:
                 folded ? near(app.buttons["Detalles"].firstMatch).tap() : any("media").tap()
                 XCTAssert(app.buttons["close"].waitForExistence(timeout: 5))
                 Thread.sleep(forTimeInterval: 2.5)
-                shot("\(name)-6-close")
+                shot("\(name)-7-close")
                 app.buttons["close"].tap()
-            case 7:
+            case 8:
                 drag(near(lane("Fusionar #42")), -170, 0, from: .init(dx: 0.7, dy: 0.5))
                 XCTAssert(any("send").waitForExistence(timeout: 5))
                 Thread.sleep(forTimeInterval: 1.5)
-                shot("\(name)-7-send")
+                shot("\(name)-8-send")
                 drag(any("send"), 260, 0)
             default: drag(near(lane("Fusionar #42")), 320, 0)
             }
@@ -418,7 +425,7 @@ import notify
         open(["-fresh", "-server", "sample", "-undo", "30"])
         XCTAssert(any("start").waitForExistence(timeout: 8))
         drag(any("start"), 260, 0)
-        lesson("Swipe Green to the right")
+        lesson("Swipe the picture up")
         app.buttons["skip"].tap()
         question("Which colour for the button?")
         // What was left out is shown on the deck, one gesture for each card.
@@ -434,7 +441,7 @@ import notify
         XCTAssert(app.buttons["tutorial"].waitForExistence(timeout: 5))
         shot("settings")
         app.buttons["tutorial"].tap()
-        lesson("Swipe Green to the right")
+        lesson("Swipe the picture up")
         app.buttons["skip"].tap()
         XCTAssert(app.buttons["tutorial"].waitForExistence(timeout: 5))
     }
@@ -699,6 +706,12 @@ import notify
         let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: y ?? (dy < 0 ? 0.6 : 0.4)))
         start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: 0, dy: dy)), withVelocity: 900, thenHoldForDuration: 0)
     }
+    /// To what is after it, or before it. One that is longer than the screen is read first.
+    private func turn(_ title: String, _ dy: CGFloat = -260, line: UInt = #line) {
+        seen("post-\(title)", line: line)
+        for _ in 0..<40 where any("post-\(title)").exists && any("post-\(title)").isHittable { swipe(dy); sleep(1) }
+        XCTAssertFalse(any("post-\(title)").exists && any("post-\(title)").isHittable, title, line: line)
+    }
     private func seen(_ id: String, line: UInt = #line) {
         let there = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: any(id))
         XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 15), .completed, id, line: line)
@@ -710,28 +723,19 @@ import notify
             seen("post-\(title)")
             sleep(2)
             shot("feed-\(name)-\(i + 1)")
-            swipe(-260)
+            turn(title)
         }
         question("When do I send it?")
         sleep(1)
         shot("feed-\(name)-question")
     }
-    /// Over a question, from side to side.
-    private func side(_ dx: CGFloat) {
-        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: dx < 0 ? 0.8 : 0.2, dy: 0.25))
-        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: 0)), withVelocity: 900, thenHoldForDuration: 0)
-    }
-
     func testTheFeed() {
         feed("light")
-        XCTAssert(any("post-The whole letter").exists, "what it is about stays over it")
-        side(200)
-        seen("post-The lake, in the middle")
-        question("When do I send it?")
-        sleep(1)
-        shot("feed-side")
-        // Down, and it is only the picture, which opens to look closer.
+        XCTAssertFalse(any("post-The whole letter").isHittable, "the question has the screen for itself")
+        // Down, and what it is about is there again, which opens to look closer.
         swipe(260)
+        turn("The whole letter", 260)
+        seen("post-The lake, in the middle")
         XCTAssertFalse(lane("Today").exists && lane("Today").isHittable)
         any("post-The lake, in the middle").tap()
         seen("zoom")
@@ -741,15 +745,15 @@ import notify
         XCTAssertGreaterThan(any("zoom").frame.width, whole * 2)
         any("close-file").tap()
         swipe(-260)
+        turn("The whole letter")
         question("When do I send it?")
-        // Your own words, with the picture in sight.
         lane("other").tap()
         XCTAssert(any("words").waitForExistence(timeout: 5))
         any("words").typeText("On Friday")
         sleep(1)
         shot("feed-words")
         drag(any("send"), 260, 0)
-        // A film, which goes on under its question.
+        // A film, until its question comes.
         seen("post-Ad of two seconds")
         film("Ad of two seconds", "Playing")
         XCTAssertFalse(any("settings").isHittable, "the title of a film is up there")
@@ -761,7 +765,6 @@ import notify
         film("Ad of two seconds", "Playing")
         swipe(-260)
         question("Publish the ad?")
-        film("Ad of two seconds", "Playing")
         seen("settings")
         sleep(1)
         shot("feed-film-question")
@@ -778,7 +781,7 @@ import notify
             seen("post-\(title)")
             sleep(1)
             shot("feed-words-\(i + 1)")
-            swipe(-260)
+            turn(title)
         }
         seen("all-clear")
         sleep(1)
@@ -852,22 +855,20 @@ import notify
         film("Ad", "Paused")
         pinch("post-Ad", in: 0.96...0.99)
         film("Ad", "Paused")
-        // Over its question too.
+        // And coming back from its question.
         swipe(-260)
         seen("post-Cover")
         swipe(-260)
         question("Publish the ad?")
+        swipe(260)
         pinch("post-Cover")
-        question("Publish the ad?")
     }
     func testTheFeedInTheDark() { feed("dark", "-look", "dark") }
     func testTheFeedWithTheLargestText() {
         feed("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
         XCTAssert(lane("Today").exists)
-        side(200)
-        seen("post-The lake, in the middle")
-        swipe(260, at: 0.12)
-        seen("post-The lake, in the middle")
+        near(app.buttons["Back"].firstMatch).tap()
+        seen("post-The whole letter")
         shot("feed-largest-down")
     }
     func testLongWordsFitTheirScreen() {
@@ -883,7 +884,7 @@ import notify
                 seen("post-\(title)")
                 sleep(1)
                 shot("words-\(name)-\(i + 1)")
-                swipe(-260)
+                turn(title)
             }
         }
     }
@@ -897,7 +898,7 @@ import notify
         any("voice").tap()
         listens()
         let deaf = XCTDarwinNotificationExpectation(notificationName: "deck.deaf")
-        if !any("file-ad.mp4").exists { any("details").tap() }
+        if !any("file-ad.mp4").exists { any("media").tap() }
         any("file-ad.mp4").tap()
         XCTAssert(any("close-file").waitForExistence(timeout: 8))
         sleep(2)
@@ -940,40 +941,45 @@ import notify
         let on = expectation(for: NSPredicate(format: "exists == true AND value == '1'"), evaluatedWith: any("voice"))
         XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 10), .completed, "listening", line: line)
     }
-    /// Up to the question about a film, which plays behind it, with the microphone open from the start.
+    /// Up to a film, with the microphone open from the start.
     private func aloud(_ more: String...) {
         open(["-fresh", "-taught", "YES", "-server", "feed", "-ear", "YES", "-heard", "1"] + more)
         seen("post-The hill goes on top")
         any("voice").tap()
         listens()
-        for title in ["The hill goes on top", "The lake, in the middle", "The whole letter"] { seen("post-\(title)"); swipe(-260) }
+        for title in ["The hill goes on top", "The lake, in the middle", "The whole letter"] { turn(title) }
         question("When do I send it?")
         listens()
         drag(lane("Change a picture"), 260, 0)
         film("Ad of two seconds", "Playing")
-        swipe(-260)
-        question("Publish the ad?")
-        film("Ad of two seconds", "Playing")
     }
-    func testAnAnswerByVoiceOverAFilmWithoutSound() {
+    func testAnAnswerByVoiceAfterAFilmWithoutSound() {
         aloud("-sound", "NO")
         listens()
         sleep(2)
         film("Ad of two seconds", "Playing")
+        listens()
+        swipe(-260)
+        question("Publish the ad?")
         listens()
         shot("voice-film")
         notify_post("deck.speak")
         question("Which colour for the button?")
         listens()
     }
-    func testAnAnswerByVoiceStopsAFilmThatIsHeard() {
+    func testTheMicrophoneWaitsForAFilmThatIsHeard() {
         aloud()
         sleep(1)
         // Its notice is where the button goes.
         XCTAssert(app.buttons["undo"].waitForNonExistence(timeout: 10))
-        XCTAssertEqual(any("voice").value as? String, "0", "it would hear the film")
-        any("voice").tap()
+        any("post-Ad of two seconds").tap()
         film("Ad of two seconds", "Paused")
+        any("post-Ad of two seconds").tap()
+        film("Ad of two seconds", "Playing")
+        sleep(1)
+        XCTAssertEqual(any("voice").value as? String, "0", "it would hear the film")
+        swipe(-260)
+        question("Publish the ad?")
         listens()
         notify_post("deck.speak")
         question("Which colour for the button?")
@@ -981,6 +987,100 @@ import notify
     private func film(_ title: String, _ value: String, line: UInt = #line) {
         let now = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: any("post-\(title)"))
         XCTAssertEqual(XCTWaiter.wait(for: [now], timeout: 10), .completed, value, line: line)
+    }
+
+    /// How much of the screen has each of the colours in the corners of a picture, when they are in their places.
+    private func corners() -> [Int]? {
+        let all = XCUIScreen.main.screenshot().image.cgImage!, w = all.width / 4, h = all.height / 4
+        let small = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        small.interpolationQuality = .none
+        small.draw(all, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let bytes = UnsafeRawBufferPointer(start: small.data!, count: w * h * 4)
+        // Red, blue, yellow and magenta: how many points, and the sum of where they are.
+        var count = [0, 0, 0, 0], x = count, y = count
+        for i in 0..<w * h {
+            let on = (bytes[i * 4] > 215, bytes[i * 4 + 1] > 215, bytes[i * 4 + 2] > 215), off = (bytes[i * 4] < 60, bytes[i * 4 + 1] < 60, bytes[i * 4 + 2] < 60)
+            guard let n = on.0 && off.1 && off.2 ? 0 : off.0 && off.1 && on.2 ? 1 : on.0 && on.1 && off.2 ? 2 : on.0 && off.1 && on.2 ? 3 : nil else { continue }
+            count[n] += 1; x[n] += i % w; y[n] += i / w
+        }
+        guard count.allSatisfy({ $0 > 20 }) else { return count[0] > 200 || count[1] > 200 ? count : nil }
+        let at = (0..<4).map { (x[$0] / count[$0], y[$0] / count[$0]) }
+        return at[0].0 < at[1].0 && at[2].0 < at[3].0 && at[0].1 < at[2].1 && at[1].1 < at[3].1 ? count : nil
+    }
+    /// All four corners, and as big one as the other: nothing of it is cut or covered.
+    private func whole(_ title: String, line: UInt = #line) {
+        seen("post-\(title)", line: line)
+        for _ in 0..<15 {
+            if let all = corners(), let least = all.min(), least > 20, Double(all.max()!) < Double(least) * 1.12 { return shot("whole-\(title)") }
+            usleep(400_000)
+        }
+        shot("not-whole-\(title)")
+        XCTFail("\(title): \(corners() ?? [])", line: line)
+    }
+    /// One swipe is not enough to leave it: it is read from one end to the other, and then the next one is for the feed.
+    private func read(_ title: String, _ dy: CGFloat, ends: Bool, line: UInt = #line) {
+        seen("post-\(title)", line: line)
+        let all = dy < 0 ? [0, 1] : [1, 0]
+        /// A strip of a colour at its start, and of another at its end.
+        func strip(_ n: Int) -> Bool { corners()?[n] ?? 0 > 200 }
+        if ends { for _ in 0..<30 where !strip(all[0]) { usleep(400_000) } }
+        shot("read-\(title)-\(dy < 0 ? "down" : "up")-1")
+        if ends { XCTAssert(strip(all[0]), "where it begins", line: line) }
+        var times = 0
+        while times < 40, any("post-\(title)").exists, any("post-\(title)").isHittable {
+            if ends, strip(all[1]) { break }
+            swipe(dy)
+            times += 1
+            sleep(1)
+            if times == 1 { shot("read-\(title)-\(dy < 0 ? "down" : "up")-2") }
+        }
+        XCTAssertGreaterThan(times, 2, "it is longer than the screen", line: line)
+        guard ends else { return }
+        shot("read-\(title)-\(dy < 0 ? "down" : "up")-3")
+        seen("post-\(title)", line: line)
+        XCTAssert(strip(all[1]), "its other end", line: line)
+        swipe(dy)
+    }
+    func testEverythingHasTheScreenForItself() {
+        open(["-taught", "YES", "-server", "reel", "-undo", "30"])
+        func film(_ line: UInt = #line) { self.film("Ad of two seconds", "Playing", line: line) }
+        whole("The square one"); swipe(-260)
+        film(); swipe(-260)
+        read("The long page", -260, ends: true)
+        read("The report", -260, ends: false)
+        whole("The tall one"); swipe(-260)
+        whole("The wide one"); swipe(-260)
+        question("Which one goes on top?")
+        sleep(1)
+        shot("reel-question")
+        // And back. What was read is at its end, where it was left.
+        swipe(260); whole("The wide one")
+        swipe(260); whole("The tall one")
+        swipe(260); read("The report", 260, ends: false)
+        read("The long page", 260, ends: true)
+        film()
+        swipe(260); whole("The square one")
+        // A swipe that begins on the lane of an option goes on through the feed.
+        for title in ["The square one", "Ad of two seconds", "The long page", "The report"] { turn(title) }
+        for title in ["The tall one", "The wide one"] { seen("post-\(title)"); swipe(-260, at: 0.86) }
+        question("Which one goes on top?")
+        // A small one goes to its screen.
+        any("mini-The square one").tap()
+        seen("post-The square one")
+        for title in ["The square one", "Ad of two seconds", "The long page", "The report"] { turn(title) }
+        seen("post-The tall one")
+        // Chosen from its picture, and the question is answered.
+        drag(lane("The tall one"), 110, 0)
+        seen("post-The tall one")
+        drag(lane("The tall one"), 260, 0)
+        question("Which colour for the button?")
+        app.buttons["undo"].tap()
+        question("Which one goes on top?")
+        // Or asked about.
+        swipe(260)
+        seen("post-The wide one")
+        drag(lane("The wide one"), -170, 0, from: .init(dx: 0.7, dy: 0.5))
+        XCTAssert(any("words").waitForExistence(timeout: 5))
     }
 
     /// With a server from before the feed.
@@ -1020,8 +1120,7 @@ import notify
         XCTAssertLessThan(last.frame.maxY, bottom, "the rest of the page is out of reach")
         shot("letter-further")
         any("close-file").tap()
-        seen("post-The letter")
-        swipe(-260)
+        turn("The letter")
         question("Send the letter?")
     }
     func testFilesOpenFromTheCard() {
@@ -1029,7 +1128,7 @@ import notify
         for option in ["Side panel", "Top bar", "Bottom sheet"] { seen("post-\(option)"); swipe(-260) }
         for (name, kind) in [("Filter.swift", "code"), ("plan.md", "guide")] {
             question("Where do the filters go?")
-            if !any("file-\(name)").exists { any("details").tap() }
+            if !any("file-\(name)").exists { any("media").tap() }
             any("file-\(name)").tap()
             XCTAssert(app.navigationBars[name].waitForExistence(timeout: 10))
             sleep(1)

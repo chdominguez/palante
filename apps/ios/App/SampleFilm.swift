@@ -17,7 +17,17 @@ extension Card {
         id: "letter", title: "spring-letter", repo: "sample", branch: "letter", question: "When do I send it?",
         options: [.init(label: "Today", risky: true), .init(label: "On Tuesday", risky: true), .init(label: "Change a picture")], recommended: 1)
 }
+extension Card {
+    /// A photo, a film and a page, and then two options with a picture each.
+    static let reel = Card(
+        id: "reel", title: "cover", repo: "sample", branch: "cover", question: "Which one goes on top?",
+        options: [.init(label: "The tall one", sub: "It fills a phone."), .init(label: "The wide one", sub: "It leaves room for the words, and it is the same on a computer."), .init(label: "Neither")], recommended: 1)
+}
 extension Post {
+    static let reel: [Post] = [("square", "The square one", "image"), ("ad", "Ad of two seconds", "video"), ("scroll", "The long page", "html"), ("report", "The report", "markdown"), ("tall", "The tall one", "image"), ("wide", "The wide one", "image")].enumerated().map { n, one in
+        let file = Attachment(id: one.0, name: "\(one.0).\(["image": "png", "video": "mp4", "markdown": "md"][one.2] ?? "html")", kind: one.2)
+        return Post(id: one.0, by: "reel", agent: "cover", repo: "sample", at: Date.now.timeIntervalSince1970 * 1000, batch: "reel", title: one.1, file: file, shot: Shot(file: file.id, label: one.1), v: "1")
+    }
     /// One of each kind.
     static let samples: [Post] = {
         let now = Date.now.timeIntervalSince1970 * 1000
@@ -66,8 +76,23 @@ extension SampleDeck {
             }
         }
     }
+    /// With a colour in each corner, to see that nothing of it is cut.
+    private static func marked(_ size: CGSize, _ tint: UIColor) -> Data {
+        UIGraphicsImageRenderer(size: size).pngData { page in
+            tint.setFill()
+            page.fill(CGRect(origin: .zero, size: size))
+            let side = min(size.width, size.height) * 0.14
+            for (n, colour) in [UIColor.red, .blue, .yellow, .magenta].enumerated() {
+                colour.setFill()
+                page.fill(CGRect(x: n % 2 == 0 ? 0 : size.width - side, y: n < 2 ? 0 : size.height - side, width: side, height: side))
+            }
+        }
+    }
     static func media(_ id: String) -> Data? {
         switch id {
+        case "square": marked(CGSize(width: 900, height: 900), .systemTeal)
+        case "tall": marked(CGSize(width: 590, height: 1278), .systemMint)
+        case "wide": marked(CGSize(width: 1600, height: 900), .systemIndigo)
         case "hill": view(CGSize(width: 540, height: 960), .systemTeal, .systemGreen, peak: 0.4)
         case "lake": view(CGSize(width: 960, height: 640), .systemIndigo, .systemBlue, peak: 0.5)
         // Half a minute of a low tone: a WAV of a byte each time, 8,000 times a second.
