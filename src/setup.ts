@@ -21,9 +21,9 @@ export async function installed(): Promise<Host | undefined> {
   return output('t3', '--version').then(() => 't3' as const, () => undefined)
 }
 
-/** Undefined when it is not installed. On a Mac its command may live only inside the app. */
+/** Undefined when it is not installed. On a Mac its command may live only inside the app, which a test puts somewhere else. */
 async function tailscale() {
-  for (const command of ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']) {
+  for (const command of ['tailscale', process.env.YOLOOK_TAILSCALE_APP || '/Applications/Tailscale.app/Contents/MacOS/Tailscale']) {
     try {
       const status = JSON.parse(await output(command, 'status', '--json'))
       if (status.BackendState === 'Running') return { command, status }

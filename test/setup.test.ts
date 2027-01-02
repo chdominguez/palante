@@ -7,7 +7,7 @@ import { after, test } from 'node:test'
 import { promisify } from 'node:util'
 import { loadConfig } from '../src/config.ts'
 import { configure, panel, publish } from '../src/setup.ts'
-import { withoutTailscale } from './helpers.ts'
+import { NO_TAILSCALE } from './helpers.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'yolook-'))
 after(() => rmSync(root, { recursive: true }))
@@ -65,25 +65,9 @@ test('a Claude Code that is not signed in reads nothing, so it is not in the set
   rmSync(join(root, 'claude'))
 })
 
-/** The setup as somebody runs it, on a computer with these programs and no Tailscale. */
-function run(name: string, host: string, programs: Record<string, string>) {
-  const home = join(root, name), bin = join(home, 'bin')
-  mkdirSync(bin, { recursive: true })
-  for (const [program, script] of Object.entries(programs)) writeFileSync(join(bin, program), `#!/bin/sh\n${script}`, { mode: 0o755 })
-  return { home, done: promisify(execFile)(process.execPath, [join(import.meta.dirname, '../setup.js'), host], { env: { HOME: home, PATH: bin } }) }
-}
-
-test('Orca gets the page without Tailscale too', withoutTailscale, async () => {
-  const { home, done } = run('alone', 'orca', { orca: `echo "$*" >> "$HOME/calls"\necho '{"ok":true,"result":{"pluginKey":"local.yolook","agents":[],"worktrees":[],"repos":[]}}'` })
-  const { stdout } = await done
-  process.kill(Number(readFileSync(join(home, '.local/state/yolook/serve.log'), 'utf8').match(/process (\d+)/)![1]))
-  assert.match(stdout, /Only this computer can open it/)
-  assert.doesNotMatch(stdout, /phone"|Scan this/)
-  assert.match(readFileSync(join(home, 'calls'), 'utf8'), /^plugin open local\.yolook/m)
-})
-
-test('without the command of T3 Code, the setup says how to get it', withoutTailscale, async () => {
-  await assert.rejects(run('no-t3', 't3', {}).done, /npx t3@latest install/)
+test('without the command of T3 Code, the setup says how to get it', async () => {
+  const env = { HOME: join(root, 'no-t3'), PATH: join(root, 'no-t3/bin'), ...NO_TAILSCALE }
+  await assert.rejects(promisify(execFile)(process.execPath, [join(import.meta.dirname, '../setup.js'), 't3'], { env }), /npx t3@latest install/)
 })
 
 test('Orca gets the page, and the panel when it is too old for it', async () => {

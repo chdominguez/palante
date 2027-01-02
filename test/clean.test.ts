@@ -5,7 +5,7 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { withoutTailscale } from './helpers.ts'
+import { NO_TAILSCALE } from './helpers.ts'
 
 // A computer that has Node and nothing else: no Orca, T3 Code, Tailscale, GitHub, model nor settings, in another language and far away.
 const root = join(import.meta.dirname, '..'), home = realpathSync(mkdtempSync(join(tmpdir(), 'yolook clean ')))
@@ -16,13 +16,14 @@ const put = (name: string, script: string) => writeFileSync(join(bin, name), `#!
 // The screen reader of Linux desktops has the same name.
 put('orca', 'echo "usage: orca [-h] [-v]" >&2; exit 2')
 
-const env = { HOME: home, PATH: bin, LANG: 'fr_FR.UTF-8', LC_ALL: 'fr_FR.UTF-8', TZ: 'Pacific/Auckland' }
-const run = (...args: string[]) => new Promise<{ code: unknown; out: string }>(resolve => {
+const env = { HOME: home, PATH: bin, LANG: 'fr_FR.UTF-8', LC_ALL: 'fr_FR.UTF-8', TZ: 'Pacific/Auckland', ...NO_TAILSCALE }
+const run = (...args: string[]) => start(env, ...args)
+const start = (env: NodeJS.ProcessEnv, ...args: string[]) => new Promise<{ code: unknown; out: string }>(resolve => {
   execFile(join(bin, 'node'), args, { env, cwd: home, timeout: 40_000 }, (error: ExecFileException | null, stdout, stderr) => resolve({ code: error ? error.code ?? error.signal : 0, out: stdout + stderr }))
 })
 const yolook = (...args: string[]) => run(join(root, 'src/cli.ts'), ...args)
 const config = () => JSON.parse(readFileSync(file, 'utf8'))
-function stop() { try { process.kill(Number(readFileSync(log, 'utf8').match(/process (\d+)/)![1])) } catch {} }
+function stop(file = log) { try { process.kill(Number(readFileSync(file, 'utf8').match(/process (\d+)/)![1])) } catch {} }
 after(() => { stop(); rmSync(home, { recursive: true, maxRetries: 5, retryDelay: 200 }) })
 
 /** As a browser at this computer does it: it says where it goes, and no proxy says who it is. */
@@ -35,7 +36,7 @@ const call = (method: string, path: string, body?: unknown, more: Record<string,
   }).on('error', reject).end(body ? JSON.stringify(body) : undefined)
 })
 
-test('from a clone to an answer with nothing but Node', withoutTailscale, async () => {
+test('from a clone to an answer with nothing but Node', async () => {
   const first = await run(join(root, 'setup.js'))
   assert.equal(first.code, 0, first.out)
   assert.match(first.out, /yolook ask/)
@@ -60,7 +61,7 @@ test('from a clone to an answer with nothing but Node', withoutTailscale, async 
   assert.equal((await call('POST', `/api/cards/${cards[0].id}/undo`, {}, { origin: 'https://evil.example' })).status, 403)
 })
 
-test('the settings reach the server that runs', withoutTailscale, async () => {
+test('the settings reach the server that runs', async () => {
   const before = config(), deck = async () => JSON.parse((await call('GET', '/api/deck')).text)
   const zone = async () => JSON.parse((await call('GET', `/api/recap?period=${new Date().getFullYear()}`)).text).zone
   assert.equal((await deck()).done.length, 1)
@@ -75,7 +76,22 @@ test('the settings reach the server that runs', withoutTailscale, async () => {
   await run(join(root, 'setup.js'))
 })
 
-test('the same clone goes on to a phone once Tailscale is there', withoutTailscale, async () => {
+// Beside the other server, and not in a file of its own: two that start at once may choose the same port.
+test('Orca gets the page without Tailscale too', async () => {
+  const other = join(home, 'with orca'), programs = join(other, 'bin')
+  mkdirSync(programs, { recursive: true })
+  writeFileSync(join(programs, 'orca'), `#!/bin/sh
+echo "$*" >> "$HOME/calls"
+echo '{"ok":true,"result":{"pluginKey":"local.yolook","agents":[],"worktrees":[],"repos":[]}}'`, { mode: 0o755 })
+  const { code, out } = await start({ ...env, HOME: other, PATH: programs }, join(root, 'setup.js'), 'orca')
+  stop(join(other, '.local/state/yolook/serve.log'))
+  assert.equal(code, 0, out)
+  assert.match(out, /Only this computer can open it/)
+  assert.doesNotMatch(out, /phone"|Scan this/)
+  assert.match(readFileSync(join(other, 'calls'), 'utf8'), /^plugin open local\.yolook/m)
+})
+
+test('the same clone goes on to a phone once Tailscale is there', async () => {
   const status = { BackendState: 'Running', Self: { DNSName: 'box.example.ts.net.', UserID: 7 }, User: { 7: { LoginName: 'sam@example.com' } } }
   put('tailscale', `case "$*" in "status --json") echo '${JSON.stringify(status)}' ;; "serve status --json") echo '{}' ;; esac`)
   const { port } = config(), again = await run(join(root, 'setup.js'))
@@ -84,7 +100,7 @@ test('the same clone goes on to a phone once Tailscale is there', withoutTailsca
   assert.deepEqual(config(), { origin: 'https://box.example.ts.net:8490', port, language: 'fr', logins: ['sam@example.com'] })
 })
 
-test('the service has the clone, the Node and the programs of this computer', withoutTailscale, async () => {
+test('the service has the clone, the Node and the programs of this computer', async () => {
   const { out } = await yolook('service')
   for (const part of [join(root, 'src/cli.ts'), process.execPath]) assert.ok(out.includes(part), part)
   assert.ok(out.includes(`PATH=${bin}`) || out.includes(`<string>${bin}</string>`))
