@@ -41,6 +41,14 @@ done
 if [ ${#prs[@]} -gt 1 ] || [ -n "$stray" ]; then
   tell "Main is red, also the second time, and it can be because of any of the changes since $green, this one among them. Nothing is reverted by itself. Somebody has to look now: $url"; exit 1
 fi
+# The tests of the app run on Macs of our own before the merge, and all.sh leaves the result with the last commit of the pull request.
+# With that in green, the red of GitHub's Macs is more likely theirs.
+if [ "$(api "actions/workflows/$workflow" --jq .path)" = .github/workflows/ios.yml ]; then
+  head=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+  if [ "$(api "commits/$head/status?per_page=100" --jq '[.statuses[] | select(.context == "iOS on own Macs")][0].state // empty')" = success ]; then
+    tell "The tests of the app failed twice on the Macs of GitHub with this change, which passed them on other Macs before the merge. It stays. Somebody has to look: $url"; exit 1
+  fi
+fi
 labels=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name')
 # Without a label, like one from a fork, it counts as hard.
 if ! grep -qx 'easy to undo' <<< "$labels" || grep -qx 'hard to undo' <<< "$labels"; then
@@ -58,7 +66,7 @@ git fetch -q origin main
 git checkout -q --detach origin/main
 if git revert --no-edit "${commits[@]}" && git push -q origin HEAD:main; then
   # What this token pushes starts no checks by itself.
-  gh workflow run ci.yml --ref main --repo "$GITHUB_REPOSITORY"
+  for file in ci.yml ios.yml; do gh workflow run "$file" --ref main --repo "$GITHUB_REPOSITORY"; done
   tell "Reverted in $(git rev-parse HEAD), because main was still red: $url. Open it again with the fix."
 else
   tell "Main is still red since this change and it could not be reverted by itself: $url. Somebody has to look now."; exit 1
