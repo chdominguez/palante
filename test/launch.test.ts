@@ -166,7 +166,9 @@ test('a model is chosen from what each program has, and the last one is remember
   await engine.launches.add('orca:r1', 'Hi', { program: 'orca:open/Router', model: 'router/a' })
   await engine.launches.add('orca:r1', 'Hi', { program: 'orca:claude', model: 'opus', effort: 'high' })
   await wait(90)
-  assert.deepEqual(started.map(s => s[2]), [{ program: 'open', model: 'router/a' }, { program: 'claude', model: 'opus', effort: 'high' }])
+  // They start each on its own, so either can be first.
+  const first = started.findIndex(s => s[2]?.program === 'open')
+  assert.deepEqual([started[first], started[1 - first]].map(s => s?.[2]), [{ program: 'open', model: 'router/a' }, { program: 'claude', model: 'opus', effort: 'high' }])
   assert.deepEqual((await engine.launches.programs.list()).chosen.map(c => c.model), ['opus', 'router/a'])
 })
 
