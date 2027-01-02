@@ -905,7 +905,7 @@ import WebKit
 
         // Open in the whole screen without sound, and then its own button.
         let url = try await SampleDeck().file(Attachment(id: "ad", name: "ad.mp4", kind: "video", at: "ad.mp4"), of: "film")
-        var heard: [Bool] = []
+        var heard: [Bool?] = []
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: FilmView(url: url, loud: false).environment(\.hears, Hears { heard.append($0) }))
@@ -914,11 +914,28 @@ import WebKit
         func inside(_ from: UIViewController) -> AVPlayerViewController? { from as? AVPlayerViewController ?? from.children.lazy.compactMap(inside).first }
         var player: AVPlayer?
         for _ in 0..<100 where player?.rate != 1 { player = window.rootViewController.flatMap(inside)?.player; try await Task.sleep(for: .milliseconds(50)) }
-        #expect(player?.rate == 1 && player?.isMuted == true && heard.isEmpty)
+        #expect(player?.rate == 1 && player?.isMuted == true)
+        // The film is short.
+        func again() async { await player?.seek(to: .zero); player?.play() }
+        // With the microphone open, and shut again.
+        try audio.setCategory(.playAndRecord, options: .mixWithOthers)
+        await again()
+        await Sound.unhear()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(audio.category == .ambient && player?.rate == 1, "it goes on when the microphone is shut")
+        try audio.setCategory(.playAndRecord, options: .mixWithOthers)
+        await again()
         player?.isMuted = false
         #expect(await now(.playback), "asked for, it is heard also in silence")
-        #expect(heard == [true])
-        window.rootViewController = nil
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(player?.rate == 1 && heard == [false, true])
+        player?.isMuted = true
+        #expect(await now(.ambient), "quiet again, the microphone can go on")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(heard == [false, true, false])
+        window.rootViewController = UIViewController()
+        for _ in 0..<40 where heard.count < 4 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(heard == [false, true, false, nil])
         window.isHidden = true
     }
 
@@ -937,6 +954,8 @@ import WebKit
         #expect(model.playing == "b" && !model.loud, "the microphone can go on")
         model.sound(DeckModel.file, true)
         #expect(model.loud && model.covered, "a file that is heard stops the film under it")
+        model.sound(DeckModel.file, true, loud: false)
+        #expect(!model.loud && model.covered, "without sound the microphone can go on, and it is still open")
         model.sound(DeckModel.file, false)
         #expect(!model.loud && !model.covered)
         model.looking = true

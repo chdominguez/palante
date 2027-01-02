@@ -58,6 +58,11 @@ final class Film {
         let audio = AVAudioSession.sharedInstance()
         if loud || audio.category != .playAndRecord { try? audio.setCategory(loud ? .playback : .ambient) }
     }
+    /// The microphone is shut. The session goes on: ending it would stop a film that plays without sound.
+    @Sound static func unhear() {
+        let audio = AVAudioSession.sharedInstance()
+        if audio.category == .playAndRecord { try? audio.setCategory(.ambient) }
+    }
     /// Gives the sound back to what was playing before, unless the microphone has it now.
     @Sound static func quiet() {
         let audio = AVAudioSession.sharedInstance()

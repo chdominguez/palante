@@ -113,11 +113,8 @@ nonisolated enum Ear {
                 watchers.forEach(NotificationCenter.default.removeObserver)
                 engine.inputNode.removeTap(onBus: 0)
                 engine.stop()
-                let audio = AVAudioSession.sharedInstance()
                 // A film may have the sound already.
-                guard audio.category == .playAndRecord else { return }
-                try? audio.setActive(false, options: .notifyOthersOnDeactivation)
-                try? audio.setCategory(.ambient)
+                Sound.unhear()
             }
         }
     }
@@ -166,6 +163,7 @@ nonisolated extension Ear {
                 out.yield(Array(repeating: left > 0 ? 0.3 : 0.001, count: Phrases.frame))
                 try? await Task.sleep(for: .milliseconds(32))
             }
+            Sound.unhear()
             notify_cancel(token)
             notify_post("deck.deaf")
             out.finish()

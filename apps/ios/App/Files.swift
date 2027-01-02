@@ -10,10 +10,10 @@ struct OpenFile {
     var run: (Attachment) -> Void = { _ in }
     func callAsFunction(_ file: Attachment) { run(file) }
 }
-/// Says that an open file is heard, and when it no longer is.
+/// Says whether the film or the sound of an open file is heard, and nothing when it is closed.
 struct Hears {
-    var run: (Bool) -> Void = { _ in }
-    func callAsFunction(_ on: Bool) { run(on) }
+    var run: (Bool?) -> Void = { _ in }
+    func callAsFunction(_ loud: Bool?) { run(loud) }
 }
 extension EnvironmentValues {
     @Entry var openFile = OpenFile()
@@ -180,6 +180,7 @@ private struct DocumentView: UIViewRepresentable {
 struct FilmView: View {
     let loud: Bool
     @State private var player: AVPlayer
+    @State private var gone = false
     @Environment(\.hears) private var hears
     init(url: URL, loud: Bool) {
         self.loud = loud
@@ -195,13 +196,16 @@ struct FilmView: View {
             }
             // The player has a button of its own for the sound.
             .onReceive(player.publisher(for: \.isMuted)) { muted in
-                guard !muted else { return }
-                hears(true)
-                Task { await Sound.film(true) }
+                Task {
+                    // Before the microphone is shut, which then leaves the sound to the film.
+                    await Sound.film(!muted)
+                    if !gone { hears(!muted) }
+                }
             }
             .onDisappear {
+                gone = true
                 player.pause()
-                hears(false)
+                hears(nil)
             }
     }
 }
