@@ -56,7 +56,6 @@ struct TileView: View {
     /// How high its lane is.
     @State private var high: CGFloat = 58
     @State private var nearer = Nearer()
-    @State private var place = ScrollPosition()
     @Environment(\.self) private var look
     @Environment(\.scenePhase) private var phase
 
@@ -126,10 +125,14 @@ struct TileView: View {
     }
     /// What does not fit moves with the finger, and from its edges the swipe is for the feed.
     private func long(top: CGFloat, foot: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
-        ScrollView { content() }
-            // Who comes back finds it where they left it.
-            .scrollPosition($place)
-            .onAppear { if spots.read.contains(issue) { place.scrollTo(edge: .bottom) } }
+        let inside = content()
+        return ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 0) {
+                    inside
+                    Color.clear.frame(height: 1).id(issue)
+                }
+            }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDisabled(model.pinched)
             .scrollIndicatorsFlash(trigger: tile.main)
@@ -145,7 +148,15 @@ struct TileView: View {
                 // Out of sight it says other things.
                 if tile.main, !(edge.low && edge.high) { if edge.low { spots.read.insert(issue) } else { spots.read.remove(issue) } }
             }
+            // Who comes back finds it where they left it. Once is not enough: its pieces tell little by little how high they are.
+            .task {
+                for _ in 0..<20 where !Task.isCancelled && spots.read.contains(issue) {
+                    if spots.edges[post.id]?.low != true { reader.scrollTo(issue, anchor: .bottom) }
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
             .ignoresSafeArea()
+        }
     }
 
     private func load() async {
