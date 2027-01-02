@@ -26,9 +26,9 @@ xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS 
 | Folder | What |
 |---|---|
 | `src` | The server: agents, cards, answers, sign-in |
-| `web` | The web page, in plain JavaScript |
+| `web` | The web page, in plain JavaScript. `orca.html` and `worker.mjs` make it a page of Orca |
 | `apps/ios` | The app |
-| `apps/orca` | The panel for Orca |
+| `apps/orca` | The panel for Orca before 1.4.330 |
 | `deploy` | Services for Linux, and the speech server |
 | `test`, `e2e` | Tests, the demo deck and its made-up agents |
 

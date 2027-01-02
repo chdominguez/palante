@@ -67,7 +67,7 @@ node palante/setup.js
 
 It finds which of the two is there. With both, name the one to add: `node palante/setup.js t3`.
 
-The setup writes the settings, starts the server, gives it an address that only your Tailscale reaches, and ends with the code for your phone. In Orca it also adds a panel to the sidebar, after asking you. Run it again whenever you like: it only does what is missing.
+The setup writes the settings, starts the server, gives it an address that only your Tailscale reaches, and ends with the code for your phone. In Orca it also adds the deck as a page, after asking you. Run it again whenever you like: it only does what is missing.
 
 To keep the server running after a restart, see [Keep it running](docs/configuration.md#keep-it-running).
 
@@ -103,7 +103,7 @@ Choose your team in **Signing & Capabilities**, pick your iPhone and press Run. 
 | Questions, files and pictures | ✓ | ✓ |
 | On-screen questions | ✓ [after pairing](docs/guide.md#questions-on-screen) | ✓ |
 | Start agents from the phone | ✓ | |
-| Panel with the code for your phone | ✓ [in the sidebar](docs/orca-plugin.md) | |
+| The whole deck inside it, with keys and trackpad | ✓ [as a page](docs/orca-plugin.md) | |
 
 Both can be on at once. [Another program](CONTRIBUTING.md#another-program-that-runs-agents) is one small class away.
 
@@ -121,7 +121,7 @@ Whoever gets in can answer everything, so keep the list of logins yours. The who
 
 - [Guide](docs/guide.md): gestures, pictures and files, on-screen questions, questions from your scripts, what runs now, the record and auto voice
 - [Configuration](docs/configuration.md): every setting, sign-in, and running it as a service
-- [The app](docs/ios.md) · [The panel in Orca](docs/orca-plugin.md) · [T3 Code](docs/t3-code.md)
+- [The app](docs/ios.md) · [The page in Orca](docs/orca-plugin.md) · [T3 Code](docs/t3-code.md)
 
 ## Contribute
 

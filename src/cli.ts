@@ -24,7 +24,7 @@ import { T3 } from './t3.ts'
 import { httpTranscriber } from './voice.ts'
 import { learn } from './words.ts'
 
-const HELP = `palante setup [orca|t3]   from a new clone to a phone: settings, server, address and the panel in Orca, or T3 Code
+const HELP = `palante setup [orca|t3]   from a new clone to a phone: settings, server, address and the page in Orca, or T3 Code
 palante serve
 palante start             the same, in the background
 palante service           prints the service that keeps it running, for systemd or for launchd on a Mac

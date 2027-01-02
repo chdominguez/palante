@@ -113,20 +113,27 @@ async function plugin([command, ...first]: string[], ...args: string[]) {
   try { return JSON.parse(reply) } catch { return { ok: false, error: { message: 'Orca is not open, or this is not one of its terminals' } } }
 }
 
-/** Adds the panel to Orca and shows it. False when it is not there to press. */
+/** Adds the deck to Orca and shows it. False when it is not there to press. */
 export async function panel(command: string[]) {
-  const load = ['dev', 'load', join(root, 'apps/orca')]
-  let reply = await plugin(command, ...load)
+  // The page needs Orca 1.4.330. An older one refuses it, and gets the panel with the code for a phone. Both have the same key, so only one stays.
+  const [page, side] = [join(root, 'web'), join(root, 'apps/orca')]
+  await plugin(command, 'dev', 'unload', side)
+  let load = ['dev', 'load', page], reply = await plugin(command, ...load)
+  if (!reply.ok && reply.error?.code !== 'approval_required') {
+    await plugin(command, 'dev', 'unload', page)
+    load = ['dev', 'load', side]
+    reply = await plugin(command, ...load)
+  }
   if (reply.error?.code === 'approval_required' && process.stdin.isTTY) {
     const { grants, approvalFingerprint } = reply.error.data
-    console.log(`\nThe panel for Orca:\n${[grants.executionDescription, ...grants.capabilities.map((c: any) => c.description)].map(line => `- ${line}`).join('\n')}`)
+    console.log(`\nPalante in Orca:\n${[grants.executionDescription, ...grants.capabilities.map((c: any) => c.description)].map(line => `- ${line}`).join('\n')}`)
     const ask = createInterface({ input: process.stdin, output: process.stdout }), said = await ask.question('Add it? [Y/n] ')
     ask.close()
     if (/^n/i.test(said.trim())) return false
     reply = await plugin(command, ...load, '--approve', approvalFingerprint)
   }
   if (reply.ok) reply = await plugin(command, 'open', reply.result.pluginKey)
-  if (!reply.ok) console.log(`\nNo panel in Orca: ${reply.error?.message.split('\n')[0]}`)
+  if (!reply.ok) console.log(`\nNot in Orca: ${reply.error?.message.split('\n')[0]}`)
   return Boolean(reply.ok)
 }
 

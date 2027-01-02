@@ -4,14 +4,16 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
-const cli = join(import.meta.dirname, '../../src/cli.ts')
+// Orca installs a folder alone, so the one of the page, `web`, has this same file as `panel.mjs`.
+const cli = ['../src/cli.ts', '../../src/cli.ts'].map(path => join(import.meta.dirname, path)).find(existsSync)
 
 /** The server is a program of its own, and the command of the clone this folder is in does the work. */
 async function palante(...args) {
   try {
     return (await run('node', [cli, ...args], { timeout: 20_000 })).stdout
   } catch (error) {
-    throw new Error(error.stderr?.match(/Error: (.*)/)?.[1] ?? (error.stderr?.trim().split('\n')[0] || error.message))
+    if (error.stderr?.includes('ERR_UNKNOWN_FILE_EXTENSION')) throw new Error('Palante needs Node 24')
+    throw new Error(error.stderr?.match(/Error(?: \[\w+\])?: (.*)/)?.[1] ?? (error.stderr?.trim().split('\n')[0] || error.message))
   }
 }
 const here = {
@@ -37,7 +39,7 @@ export default function activate(orca) {
   const answer = what => async () => {
     const origin = await address()
     try {
-      if (!origin && !existsSync(cli)) return { address: '' }
+      if (!origin && !cli) return { address: '' }
       return await (origin ? there(origin) : here)[what]()
     } catch (error) {
       return { problem: error.message, ...(origin || error.message.startsWith('No config') ? { address: origin } : {}) }

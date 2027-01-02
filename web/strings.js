@@ -1,3 +1,5 @@
+import { host } from './host.js'
+
 const en = {
   of: (n, all) => `${n} of ${all}`, earlier: 'Previous', chosen: 'Chosen', save: 'Save', goOn: n => (n ? `Go on with ${n}` : 'Go on'),
   other: 'Something else', later: 'Not now', back: 'Back', ask: 'Ask', send: 'Send', undo: 'Undo', close: 'Close',
@@ -20,6 +22,7 @@ const en = {
   now: 'Now', nobody: 'Nobody working', queued: 'in the queue', atWork: 'Working now', working: x => `${x} working`, left: x => `${x} left`, over: x => `${x} over`,
   attach: 'Attach', tooLarge: 'Too large', takeOff: x => `Remove ${x}`,
   away: x => `${x} not answering`, noQueue: 'Queue not answering',
+  next: 'Next', hold: 'Hold', seen: 'Seen', updated: 'Updated', open: 'Open', start: 'Start', starting: 'Starting…', stopped: 'Palante is not running', again: 'Try again', address: 'Palante address', connect: 'Connect', insecure: 'Must start with https://',
   minutes: n => `${n} min`, hours: (h, m) => (m ? `${h} h ${m} min` : `${h} h`), days: n => `${n} d`,
 }
 const es = {
@@ -44,9 +47,10 @@ const es = {
   now: 'Ahora', nobody: 'Nadie trabaja', queued: 'en cola', atWork: 'Trabajando ahora', working: x => `${x} trabajando`, left: x => `faltan ${x}`, over: x => `${x} de más`,
   attach: 'Adjuntar', tooLarge: 'Demasiado grande', takeOff: x => `Quitar ${x}`,
   away: x => `${x} no contesta`, noQueue: 'La cola no contesta',
+  next: 'Siguiente', hold: 'Mantén', seen: 'Vistas', updated: 'Actualizada', open: 'Abrir', start: 'Iniciar', starting: 'Iniciando…', stopped: 'Palante no está en marcha', again: 'Reintentar', address: 'Dirección de Palante', connect: 'Conectar', insecure: 'Tiene que empezar por https://',
   minutes: en.minutes, hours: en.hours, days: en.days,
 }
-export const lang = navigator.language.startsWith('es') ? 'es' : 'en'
+export const lang = host.lang.startsWith('es') ? 'es' : 'en'
 export const t = lang === 'es' ? es : en
 
 export const percent = n => new Intl.NumberFormat(lang, { style: 'percent' }).format(n / 100)
