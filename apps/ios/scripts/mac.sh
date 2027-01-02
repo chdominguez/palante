@@ -101,6 +101,7 @@ if [ -z "$first" ]; then
   for old in $(xcrun simctl list devices | sed -E -n "s/^ *deck-(base-$sim-iOS-[0-9-]*|making) \(([0-9A-F-]*)\).*/\2/p"); do xcrun simctl delete "$old"; done
   first=$(xcrun simctl create "deck-making" "com.apple.CoreSimulator.SimDeviceType.$sim" "$runtime")
   trap 'xcrun simctl shutdown "$first" 2>/dev/null || true; xcrun simctl delete "$first" || true; rm -rf build/dd' EXIT
+  scripts/quiet.sh "$first"
   xcrun simctl bootstatus "$first" -b > /dev/null 2>&1
   xcrun simctl shutdown "$first"
   # Its name only when it is whole.
@@ -110,6 +111,7 @@ fi
 old=$(device "deck-tests-$sim"); [ -z "$old" ] || xcrun simctl delete "$old"
 udid=$(xcrun simctl clone "$first" "deck-tests-$sim")
 trap 'xcrun simctl shutdown "$udid" 2>/dev/null || true; xcrun simctl delete "$udid" || true; rm -rf build/dd' EXIT
+scripts/quiet.sh "$udid"
 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
 echo "mac: simulator ready after $SECONDS s"
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 2>/dev/null || true
