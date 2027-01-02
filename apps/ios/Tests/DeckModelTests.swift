@@ -937,11 +937,13 @@ import WebKit
 
     @Test func aFilmOnlyTakesTheSoundOfThePhoneWhenItIsHeard() async throws {
         let audio = AVAudioSession.sharedInstance()
+        // In turn, like the app: the film of the test before may still be changing it.
+        @Sound func microphone() throws { try AVAudioSession.sharedInstance().setCategory(.playAndRecord, options: .mixWithOthers) }
         func now(_ wanted: AVAudioSession.Category) async -> Bool {
             for _ in 0..<100 where audio.category != wanted { try? await Task.sleep(for: .milliseconds(50)) }
             return audio.category == wanted
         }
-        try audio.setCategory(.playAndRecord, options: .mixWithOthers)
+        try await microphone()
         await Sound.film(false)
         #expect(audio.category == .playAndRecord, "the microphone goes on")
         await Sound.film(true)
@@ -963,12 +965,12 @@ import WebKit
         // The film is short.
         func again() async { await player?.seek(to: .zero); player?.play() }
         // With the microphone open, and shut again.
-        try audio.setCategory(.playAndRecord, options: .mixWithOthers)
+        try await microphone()
         await again()
         await Sound.unhear()
         try await Task.sleep(for: .milliseconds(300))
         #expect(audio.category == .ambient && player?.rate == 1, "it goes on when the microphone is shut")
-        try audio.setCategory(.playAndRecord, options: .mixWithOthers)
+        try await microphone()
         await again()
         player?.isMuted = false
         #expect(await now(.playback), "asked for, it is heard also in silence")
