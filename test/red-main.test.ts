@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 
-type Case = { second?: string, before?: string[], green?: number, labels?: string, other?: number, failed?: number }
+type Case = { second?: string, before?: string[], green?: number, labels?: string, other?: number, failed?: number, file?: string, own?: string }
 
 /** A repo whose last two commits are of pull request 7, or one of `other`, and a GitHub that answers what the case says. */
-function red(t: TestContext, { second = 'failure', before = ['success good'], green = 0, labels = 'easy to undo', other = 7, failed = 1 }: Case) {
+function red(t: TestContext, { second = 'failure', before = ['success good'], green = 0, labels = 'easy to undo', other = 7, failed = 1, file = 'ci', own = '' }: Case) {
   const folder = mkdtempSync(join(tmpdir(), 'red-')), repo = join(folder, 'repo')
   t.after(() => rmSync(folder, { recursive: true }))
   const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...args], { encoding: 'utf8', stdio: 'pipe' }).trim()
@@ -22,6 +22,9 @@ function red(t: TestContext, { second = 'failure', before = ['success good'], gr
 case "$*" in
   *event=push*) printf '%s\\n' ${before.map(run => `'${run.replace(/\w+$/, name => commits[names.indexOf(name)])}'`).join(' ')} ;;
   *head_sha*) printf '%s\\t5\\t0\\thttps://example.com/run\\n' ${commits[2]} ;;
+  *"actions/workflows/5 --jq"*) echo .github/workflows/${file}.yml ;;
+  *headRefOid*) echo abc ;;
+  *commits/abc/status*) echo ${own} ;;
   *actions/runs/9/jobs*) echo ${failed} ;;
   *actions/runs/9*.status) echo completed ;;
   *actions/runs/9*.conclusion) echo ${second} ;;
@@ -48,6 +51,16 @@ test('a main that stays red loses the whole pull request, which is told', t => {
   assert.match(said, /run rerun 9 --failed/)
   assert.match(said, /pr comment 7 .*Reverted in/)
   assert.match(said, /workflow run ci\.yml/)
+  assert.match(said, /workflow run ios\.yml/)
+})
+
+test('a change whose app passed on Macs of our own stays when those of GitHub say no', t => {
+  const { status, file, said } = red(t, { file: 'ios', own: 'success' })
+  assert.equal(status, 1)
+  assert.equal(file, 'two')
+  assert.match(said, /pr comment 7 .*passed them on other Macs/)
+  for (const own of ['', 'failure', 'pending']) assert.equal(red(t, { file: 'ios', own }).file, 'good', own)
+  assert.equal(red(t, { own: 'success' }).file, 'good', 'that green says nothing of the server')
 })
 
 test('nothing is reverted when it passes the second time, is fixed, was red before or is not easy to undo', t => {

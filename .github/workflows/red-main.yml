@@ -1,8 +1,8 @@
 name: Red main
 on:
   workflow_run:
-    # Only what runs on each push to main.
-    workflows: [CI]
+    # Only what runs on main after a push.
+    workflows: [CI, iOS]
     types: [completed]
     branches: [main]
 # This one can write, so it runs only what is on main. A run of a pull request never gets here, also when its branch is called main.
@@ -10,6 +10,7 @@ permissions:
   contents: write
   actions: write
   pull-requests: write
+  statuses: read
 jobs:
   undo:
     if: >-
@@ -17,7 +18,8 @@ jobs:
       && github.event.workflow_run.head_repository.full_name == github.repository
       && contains(fromJSON('["failure", "timed_out"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # The tests of the app can wait an hour for a Mac, twice.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v6
         with: { ref: main, fetch-depth: 0 }
