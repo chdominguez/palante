@@ -16,7 +16,7 @@ struct DeckView: View {
         GeometryReader { room in
             ZStack {
                 Color.ink
-                if model.ended { ending(room.safeAreaInsets).transition(.opacity) }
+                if model.ended { ending(Inside(room: room)).transition(.opacity) }
                 ForEach(model.tiles) { tile in
                     TileView(tile: tile, model: model, insets: room.safeAreaInsets)
                         .modifier(Seated(model: model, post: tile.id))
@@ -26,8 +26,8 @@ struct DeckView: View {
                 }
                 ForEach(model.cards) { card in
                     let top = card.id == model.shown?.id
-                    CardView(card: card, model: model, spots: spots, top: top, head: Spots.head, zoom: zoom, insets: room.safeAreaInsets)
-                        .safeAreaPadding(room.safeAreaInsets)
+                    CardView(card: card, model: model, spots: spots, head: Spots.head, zoom: zoom, insets: room.safeAreaInsets)
+                        .modifier(Inside(room: room))
                         .coordinateSpace(.named("card"))
                         .modifier(Level(model: model, card: card.id))
                         .allowsHitTesting(top)
@@ -102,12 +102,12 @@ struct DeckView: View {
         }
     }
 
-    @ViewBuilder private func ending(_ insets: EdgeInsets) -> some View {
+    @ViewBuilder private func ending(_ inside: Inside) -> some View {
         if model.deck == nil {
-            if let trouble = model.trouble { TroubleView(trouble: trouble, model: model, openSettings: openSettings).safeAreaPadding(insets) }
+            if let trouble = model.trouble { TroubleView(trouble: trouble, model: model, openSettings: openSettings).modifier(inside) }
             else { RamView(scene: .wait).frame(maxWidth: 180).accessibilityRepresentation { ProgressView() } }
         } else {
-            EndView(model: model, spots: spots).safeAreaPadding(insets).modifier(Level(model: model, card: nil))
+            EndView(model: model, spots: spots).modifier(inside).modifier(Level(model: model, card: nil))
         }
     }
 
@@ -126,6 +126,15 @@ struct DeckView: View {
         }
     }
     @State private var width: CGFloat = 0
+}
+
+/// As big as what is free of bars, and told so: the padding asks for the least it can be, and a card makes all its layouts to answer, at every change.
+private struct Inside: ViewModifier {
+    let room: GeometryProxy
+    func body(content: Content) -> some View {
+        let insets = room.safeAreaInsets
+        content.frame(width: max(0, min(560 - insets.leading - insets.trailing, room.size.width)), height: room.size.height).safeAreaPadding(insets)
+    }
 }
 
 /// The look of `symbolEffect(.pulse)`, drawn by the system: that one wakes the app for every frame.

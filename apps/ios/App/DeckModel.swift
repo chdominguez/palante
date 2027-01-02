@@ -48,8 +48,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private var abouts: [String: [String]] = [:]
     /// What was on screen and what is now.
     @ObservationIgnored private(set) var moving: [String] = []
-    /// What is two swipes away now and was not drawn yet. It waits for the one that leaves: a card takes longer to make than a frame.
-    private var late: Screen?
+    /// What gets close now and was not drawn yet, or nothing for the end. It waits for the one that leaves: a card takes longer to make than a frame.
+    private var late: [Screen?] = []
     @ObservationIgnored private var flight: Task<Void, Never>?
     /// Which of that is over each question.
     private var strips: [String: Int] = [:]
@@ -206,11 +206,15 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     private func learn(_ deck: Deck) {
         let new = Dictionary((deck.posts ?? []).map { ($0.id, $0) }) { $1 }
+        // Written only when they change: each card is made again with them, and most looks at the server bring nothing.
+        var posts = posts, abouts = abouts
         // One on screen stays there, also when the server has a newer one.
         if posts.count > 600 { let keep = Set((passed.map(\.screen) + ahead + line + [here].compactMap(\.self))); posts = posts.filter { keep.contains(.post($0.key)) } }
         posts.merge(new) { $1 }
         for (card, own) in Dictionary(grouping: (deck.posts ?? []).filter { $0.card != nil }, by: { $0.card! }) { abouts[card] = own.map(\.id) }
         for item in deck.feed?.items ?? [] { if let card = item.card { abouts[card] = (item.about ?? []).filter { posts[$0] != nil } } }
+        if posts != self.posts { self.posts = posts }
+        if abouts != self.abouts { self.abouts = abouts }
         let open = Set(deck.cards.map(\.id))
         // It came back by itself.
         passed.removeAll { past in past.card.map { past.step?.action == .back && open.contains($0.id) && flying[$0.id] == nil } ?? false }
@@ -246,7 +250,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// Goes to a screen. The one that leaves stays near until it is out of sight.
     private func go(to screen: Screen?, _ card: Card? = nil, calmly: Bool = false) {
         let strip: Int? = if case .card(let id)? = screen { self.strip(id) } else { nil }
-        let old = main?.id, drawn = near.map(\.screen)
+        let old = main?.id, drawn: [Screen?] = near.map(\.screen) + (ended ? [nil] : [])
         withAnimation(calm || calmly ? nil : .spring(response: 0.34, dampingFraction: 0.9)) {
             ahead.removeAll { $0 == screen }
             here = screen
@@ -261,13 +265,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             hand.clear()
             returned = nil
             arrange()
-            late = line.dropFirst().first.flatMap { drawn.contains($0) ? nil : $0 }
+            late = [line.dropFirst().first].filter { !drawn.contains($0) }
             moving = [old, main?.id].compactMap(\.self)
         }
         flight?.cancel()
         flight = Task {
             try? await Task.sleep(for: .milliseconds(450))
-            if !Task.isCancelled { late = nil }
+            if !Task.isCancelled { late = [] }
         }
         lane = nil
         // Where to go on the next time.
@@ -338,7 +342,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// Everything that is drawn, out of sight or not.
     private var near: [(screen: Screen, ready: Bool)] {
         var have = Set<Screen>()
-        let all: [(Screen?, Bool)] = [(here, true), (line.first, true), (before?.screen, true), (passed.last?.screen, false), (line.dropFirst().first.flatMap { $0 == late ? nil : $0 }, true)]
+        let all: [(Screen?, Bool)] = [(here, true), (line.first, true), (before?.screen, true), (passed.last?.screen, false), (line.dropFirst().first { !late.contains($0) }, true)]
         var near: [(screen: Screen, ready: Bool)] = []
         for case (let screen?, let ready) in all where have.insert(screen).inserted { near.append((screen, ready)) }
         return near
@@ -365,7 +369,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             return deck?.cards.first { $0.id == id } ?? passed.last { $0.screen == screen }?.card
         }
     }
-    var ended: Bool { here == nil || line.isEmpty }
+    var ended: Bool { here == nil || line.isEmpty && !late.contains(nil) }
 
     /// Where something is: how far to the side and down, and how much of a question is over it, 0 to 1.
     nonisolated struct Seat: Equatable { var x: CGFloat = 0, y: CGFloat = 0, rise: CGFloat = 0 }

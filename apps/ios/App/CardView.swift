@@ -69,8 +69,6 @@ struct CardView: View {
     let card: Card
     let model: DeckModel
     let spots: Spots
-    /// The card on screen, not the one waiting under it.
-    let top: Bool
     /// Room for the buttons over the card.
     let head: CGFloat
     let zoom: Namespace.ID
@@ -147,7 +145,7 @@ struct CardView: View {
     private var reading: some View {
         ScrollViewReader { reader in
             scroll.onChange(of: spots.seek, initial: true) {
-                guard top, let seek = spots.seek else { return }
+                guard model.shown?.id == card.id, let seek = spots.seek else { return }
                 // What can already be seen stays where it is.
                 if let frame = spots.frames[seek.spot], frame.minY >= head, frame.maxY + 64 <= spots.size.height { return }
                 withAnimation(.smooth) { reader.scrollTo(seek.spot, anchor: .center) }
@@ -200,7 +198,7 @@ struct CardView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { model.openDetails() }
             .accessibilityActions { Swipes(model: model) }
-            .accessibilityIdentifier(top ? "media" : "")
+            .modifier(Named(name: "media", card: card.id, model: model))
     }
 
     @ViewBuilder private func words(_ room: Room, scrolls: Bool = false, inside: Bool = false) -> some View {
@@ -209,14 +207,14 @@ struct CardView: View {
     private func text(_ room: Room, scrolls: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let first = about.first {
-                Dots(count: about.count, at: model.strip(card.id)).padding(.bottom, room == .roomy ? 8 : 2)
+                Strip(card: card.id, model: model).padding(.bottom, room == .roomy ? 8 : 2)
                 HStack(spacing: 9) {
                     Badge(by: first.by, name: card.title)
                     Text(card.title).font(.subheadline).strong().foregroundStyle(.text).lineLimit(1)
                     if !card.blocks.isEmpty { Fact(icon: "lock.fill", text: Text("Blocks \(card.blocks)")) }
                     Spacer(minLength: 0)
                     Button { model.openDetails() } label: { Image(systemName: "doc.text.magnifyingglass").font(.body.weight(.semibold)).foregroundStyle(.muted).frame(width: 44, height: 44).contentShape(.rect) }
-                        .buttonStyle(.plain).accessibilityLabel("Details").accessibilityIdentifier(top ? "details" : "")
+                        .buttonStyle(.plain).accessibilityLabel("Details").modifier(Named(name: "details", card: card.id, model: model))
                         .matchedTransitionSource(id: card.id, in: zoom).spot(.media(card: card.id), in: spots).padding(.trailing, -10)
                 }
             }
@@ -228,7 +226,7 @@ struct CardView: View {
             if half == nil { question(card.question, room) }
             if !about.isEmpty, let pull = detail?.pull {
                 Button { model.openDetails() } label: { PullLine(pull: pull).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect) }
-                    .buttonStyle(.plain).accessibilityIdentifier(top ? "pull" : "")
+                    .buttonStyle(.plain).modifier(Named(name: "pull", card: card.id, model: model))
             }
             if !card.unfinished.isEmpty {
                 VStack(alignment: .leading, spacing: room == .roomy ? 8 : 5) {
@@ -261,9 +259,9 @@ struct CardView: View {
             } else {
                 VStack(spacing: room == .bare ? 6 : 8) {
                     ForEach(Array(card.options.enumerated()), id: \.offset) { i, option in
-                        CardLane(id: .option(i), card: card.id, label: option.label, sub: option.sub, risky: option.risky, star: i == card.recommended, canAsk: card.canAsk, model: model, spots: spots, top: top)
+                        CardLane(id: .option(i), card: card.id, label: option.label, sub: option.sub, risky: option.risky, star: i == card.recommended, canAsk: card.canAsk, model: model, spots: spots)
                     }
-                    if card.finished == nil { CardLane(id: .other, card: card.id, label: "", canAsk: card.canAsk, model: model, spots: spots, top: top) }
+                    if card.finished == nil { CardLane(id: .other, card: card.id, label: "", canAsk: card.canAsk, model: model, spots: spots) }
                     if let kept = card.kept, kept > 0 { KeptButton(count: kept) { model.openDetails() } }
                 }
                 .padding(.top, 14)
@@ -286,7 +284,7 @@ struct CardView: View {
             .padding(.top, 8)
             .accessibilityAddTraits(.isHeader)
             .accessibilityActions { Swipes(model: model) }
-            .accessibilityIdentifier(top ? "question" : "")
+            .modifier(Named(name: "question", card: card.id, model: model))
     }
 
     // Several questions, one at a time
@@ -298,7 +296,7 @@ struct CardView: View {
             }
             .padding(.top, 12).accessibilityHidden(true)
             HStack {
-                Text("\(half.at + 1) of \(half.asks.count)").foregroundStyle(.muted).monospacedDigit().fixedSize().accessibilityIdentifier(top ? "step" : "")
+                Text("\(half.at + 1) of \(half.asks.count)").foregroundStyle(.muted).monospacedDigit().fixedSize().modifier(Named(name: "step", card: card.id, model: model))
                 Spacer()
                 if half.at > 0 {
                     Button { model.step(by: -1) } label: {
@@ -308,7 +306,7 @@ struct CardView: View {
                         }
                         .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                     }
-                    .buttonStyle(.plain).foregroundStyle(.text).accessibilityLabel("Previous").accessibilityIdentifier(top ? "previous" : "")
+                    .buttonStyle(.plain).foregroundStyle(.text).accessibilityLabel("Previous").modifier(Named(name: "previous", card: card.id, model: model))
                 }
             }
             .font(.subheadline).strong().frame(minHeight: 44)
@@ -322,7 +320,7 @@ struct CardView: View {
                 .id(half.at)
         } else { choices(half, room).id(half.at) }
         if half.ask.several {
-            CardLane(id: .next, card: place, label: model.goOn(half), risky: half.choice.options.contains { half.ask.options[$0].risky }, off: half.choice.count == 0, canAsk: false, model: model, spots: spots, top: top)
+            CardLane(id: .next, card: place, label: model.goOn(half), risky: half.choice.options.contains { half.ask.options[$0].risky }, off: half.choice.count == 0, canAsk: false, model: model, spots: spots)
                 .padding(.top, 14)
         }
     }
@@ -334,9 +332,9 @@ struct CardView: View {
             question(half.ask.question, room)
             VStack(spacing: room == .bare ? 6 : 8) {
                 ForEach(Array(half.ask.options.enumerated()), id: \.offset) { i, option in
-                    CardLane(id: .option(i), card: place, label: option.label, sub: option.sub, risky: option.risky, tick: half.ask.several, chosen: half.choice.options.contains(i), lines: nil, canAsk: false, model: model, spots: spots, top: top)
+                    CardLane(id: .option(i), card: place, label: option.label, sub: option.sub, risky: option.risky, tick: half.ask.several, chosen: half.choice.options.contains(i), lines: nil, canAsk: false, model: model, spots: spots)
                 }
-                if !half.ask.fixed { CardLane(id: .other, card: place, label: "", typed: !half.choice.text.isEmpty, canAsk: false, model: model, spots: spots, top: top) }
+                if !half.ask.fixed { CardLane(id: .other, card: place, label: "", typed: !half.choice.text.isEmpty, canAsk: false, model: model, spots: spots) }
             }
             .padding(.top, 14)
         }
@@ -353,6 +351,19 @@ struct CardView: View {
             }
         }
     }
+}
+
+/// Only what is on the card on screen has a name for the tests.
+private struct Named: ViewModifier {
+    let name: String
+    let card: String
+    let model: DeckModel
+    func body(content: Content) -> some View { content.accessibilityIdentifier(model.shown?.id == card ? name : "") }
+}
+private struct Strip: View {
+    let card: String
+    let model: DeckModel
+    var body: some View { Dots(count: model.about(card).count, at: model.strip(card)) }
 }
 
 /// The sheet of a question, over what it is about.
@@ -429,7 +440,8 @@ private struct CardLane: View {
     let canAsk: Bool
     let model: DeckModel
     let spots: Spots
-    let top: Bool
+    /// On the card on screen, not on the one waiting under it. Asked here: a card that gets to be that one is not made again.
+    private var top: Bool { model.shown.map { card == $0.id || card.hasPrefix("\($0.id)/") } ?? false }
 
     var body: some View {
         let live = top && id == .other ? model.voice.said(on: model.shown) : ""
