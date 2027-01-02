@@ -30,6 +30,30 @@ final class SampleDeck: DeckService {
         options: [.init(label: String(localized: "Merge #42", table: "Sample"), risky: true), .init(label: String(localized: "Wait", table: "Sample"))],
         recommended: 0, blocks: String(localized: "the release", table: "Sample"))
 
+    /// A picture of each colour, for the tutorial.
+    static var buttons: [Post] {
+        colour.options.enumerated().map { n, option in
+            let file = Attachment(id: "button-\(n)", name: "button-\(n).png", kind: "image")
+            return Post(id: file.id, by: colour.id, agent: colour.title, repo: "sample", at: Date.now.timeIntervalSince1970 * 1000, batch: colour.id, title: option.label, file: file, shot: Shot(file: file.id, label: option.label), v: "1")
+        }
+    }
+    private static func button(_ name: String) -> Data? {
+        guard let at = ["button-0", "button-1"].firstIndex(of: name) else { return nil }
+        let size = CGSize(width: 600, height: 800)
+        return UIGraphicsImageRenderer(size: size, format: .init(for: .init(displayScale: 1))).pngData { page in
+            func block(_ colour: UIColor, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
+                colour.setFill()
+                UIBezierPath(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: min(28, height / 2)).fill()
+            }
+            UIColor(white: 0.96, alpha: 1).setFill()
+            page.fill(CGRect(origin: .zero, size: size))
+            block(UIColor(white: 0.86, alpha: 1), 60, 70, 480, 300)
+            for (row, width) in [480.0, 420, 300].enumerated() { block(UIColor(white: 0.8, alpha: 1), 60, 420 + 46 * CGFloat(row), width, 22) }
+            block(at == 0 ? UIColor(red: 0.1, green: 0.6, blue: 0.33, alpha: 1) : UIColor(red: 0.13, green: 0.4, blue: 0.9, alpha: 1), 60, 620, 480, 110)
+            block(.white, 210, 663, 180, 24)
+        }
+    }
+
     /// For the tests, which a busy Mac can hold for longer than that: -undo 30
     static var undo: Double {
         #if DEBUG
@@ -104,6 +128,11 @@ final class SampleDeck: DeckService {
         return try await self.file(file, of: post.id)
     }
     func file(_ file: Attachment, of card: String) async throws -> URL {
+        if let data = Self.button(file.id) {
+            let place = URL.temporaryDirectory.appending(path: file.name)
+            try data.write(to: place)
+            return place
+        }
         #if DEBUG
         if let data = Self.texts[file.id].map({ Data($0.utf8) }) ?? Self.media(file.id) {
             let place = URL.temporaryDirectory.appending(path: file.name)
@@ -284,10 +313,13 @@ extension SampleDeck {
         <script>document.title = (() => { try { return String(localStorage.length) } catch { return 'caged' } })(); fetch('https://example.com').catch(() => document.title += ' offline'); location.href = 'https://example.com'</script>
         """,
         "letter": letter,
+        "scroll": "<!doctype html><body style='margin:0;background:#fff;color:#222;font:18px/1.6 system-ui'><div style='height:40px;background:#f00'></div>\(String(repeating: "<p style='margin:24px'>It takes an afternoon, and most of it is waiting. Start with what you have at home and write down what you change.</p>", count: 16))<div style='height:40px;background:#00f'></div></body>",
         "mail": """
         <!doctype html><style>body{margin:0;background:#fbf8f2;color:#1c241f;font:17px/1.5 system-ui}h1{font-size:34px;line-height:1.1;margin:28px 24px 0}p{margin:14px 24px}.a,.b,.c{height:220px;background:linear-gradient(#8fd0d8,#3f8f5c)}.b{background:linear-gradient(#5b62c9,#2f6fd0)}.c{background:linear-gradient(#f0b27a,#a8553a)}a{display:block;margin:24px;padding:16px;border-radius:12px;background:#1f5a43;color:#fff;text-align:center;font-weight:600}</style>
         <div class="a"></div><h1>Spring is for walking</h1><p>Three new ways of one day, to begin slowly.</p><div class="b"></div><p>The lake, by canoe and without a hurry. We leave at nine.</p><div class="c"></div><p>And the long one, for who wants more.</p><a>See the ways</a>
         """,
+        // Longer than a screen many times over.
+        "report": "# A week of the importer\n\nEvery file got in, and two of them came late.\n\n\((1...40).map { "## Day \($0)\n\n- **Files:** \($0 * 12), and all of them were read once\n- The slowest one took `\($0 + 3) s`, which is less than the day before\n\nNobody had to look at anything by hand, and what came after midnight waited for the morning.\n" }.joined(separator: "\n"))\n## The end\n\nThis is the last line of the report.\n",
         "code": "struct Filter {\n    var from: Date?\n    var to: Date?\n}\n",
         "plan": "# Filters\n\n- **Side panel** keeps the list in view\n- `Filter.swift` holds the dates\n",
     ]

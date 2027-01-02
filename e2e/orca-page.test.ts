@@ -7,6 +7,7 @@ import { extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, afterEach, beforeEach, test as run } from 'node:test'
 import playwright, { type BrowserContext, type Page } from 'playwright'
+import { plainTeller, type Teller } from '../src/feed.ts'
 import { createApp } from '../src/server.ts'
 import { paint, setup } from '../test/helpers.ts'
 import activate from '../web/worker.mjs'
@@ -24,7 +25,7 @@ after(async () => { await browser.close(); rmSync(folder, { recursive: true }) }
 type Handler = (input: any, call: { panel: string; signal: AbortSignal }) => Promise<any>
 let world: ReturnType<typeof setup>, server: Server, origin: string, up: boolean, asked: string[], open: number
 let context: BrowserContext, page: Page, settings: Record<string, string>, handlers: Map<string, Handler>, outside: string[], opened: string[], closing: AbortController
-let errors: string[]
+let errors: string[], tell: Teller
 
 const worker = (address: string, start = activate) => {
   settings = { address }
@@ -37,7 +38,8 @@ const worker = (address: string, start = activate) => {
 const call = (name: string, input?: unknown, signal = new AbortController().signal) => handlers.get(name)!(input, { panel: 'deck', signal })
 
 beforeEach(async () => {
-  world = setup({ feed: { everySeconds: 0, wordsMinutes: 0 }, undoSeconds: 2 })
+  tell = plainTeller
+  world = setup({ feed: { everySeconds: 0, wordsMinutes: 0, tell: news => tell(news) }, undoSeconds: 2 })
   Object.assign(world.host, { folder: () => folder })
   ;[up, asked, open, outside, opened, errors] = [true, [], 0, [], [], []]
   let app: Server
@@ -187,8 +189,11 @@ test('a picture is seen here, and a page of an agent is only a picture of itself
   await enter()
   await page.locator('.item', { hasText: 'Where <b>to</b>?' }).click()
   await title('Where <b>to</b>?')
-  await page.locator('.still img').waitFor()
   await page.getByText('<img src=x').first().waitFor()
+  await shot('asked')
+  // It has the screen for itself, right before its question.
+  await page.keyboard.press('ArrowUp')
+  await page.locator('.still img').waitFor()
   await shot('drawn')
   assert.equal(await page.locator('iframe').count(), 0)
   // As large as the window, and back.
@@ -205,6 +210,68 @@ test('a picture is seen here, and a page of an agent is only a picture of itself
   await page.waitForFunction(() => [...document.querySelectorAll('#stage img')].some(img => (img as HTMLImageElement).naturalWidth === 90))
   await page.locator('a.thing').click()
   await page.locator('dialog img.large').waitFor()
+})
+
+test('each picture has the screen for itself, its question comes last, and it can be answered from either', async () => {
+  const sizes = { 'whole.png': [90, 60], 'compact.png': [60, 130], 'tall.png': [200, 60] } as const
+  for (const [name, [w, h]] of Object.entries(sizes)) writeFileSync(join(folder, name), paint(w, h, [[60, 90, 150], [250, 190, 150], [70, 90, 80]]))
+  await say(['header', `Here they are.\n\n![The page](${folder}/whole.png)\n\n- **Compact:** one row\n- **Tall:** always in sight\n\n![Compact](${folder}/compact.png)\n![Tall](${folder}/tall.png)\n\nQ: Which header? | *Compact | Tall`])
+  await enter()
+  /** What is on screen: the size of its picture, which is whole, and its lanes. */
+  const there = async (name: keyof typeof sizes, lanes: string[]) => {
+    await page.waitForFunction(width => (document.querySelector('#stage .thing img') as HTMLImageElement)?.naturalWidth === width, sizes[name][0]).catch(async cause => { throw new Error(`${name} does not come, and there is: ${await page.locator('#stage').innerText()}`, { cause }) })
+    await page.waitForTimeout(350)
+    const [img, media] = await page.evaluate(() => ['.thing img', '.media'].map(one => { const { x, y, right, bottom } = document.querySelector(`#stage ${one}`)!.getBoundingClientRect(); return { x, y, right, bottom } }))
+    assert.ok(img!.x >= media!.x && img!.y >= media!.y && img!.right <= media!.right && img!.bottom <= media!.bottom, `${name} is whole`)
+    assert.deepEqual(await page.locator('#stage .lane .label').allInnerTexts(), lanes)
+  }
+  await title('Here they are')
+  await page.keyboard.press('ArrowDown')
+  const order = [['whole.png', []], ['compact.png', ['Compact']], ['tall.png', ['Tall']]] as const
+  for (const [name, lanes] of order) {
+    await there(name, [...lanes])
+    await shot(name.replace('.png', ''))
+    await page.keyboard.press('ArrowDown')
+  }
+  await title('Which header?')
+  assert.equal(await page.locator('#stage .lane .small').count(), 2)
+  assert.equal(await page.locator('#stage .smalls .small').count(), 1, 'the one of no option is over the words')
+  await shot('which')
+  for (const [name, lanes] of order.toReversed()) { await page.keyboard.press('ArrowUp'); await there(name, [...lanes]) }
+  for (const [name, lanes] of order) { await there(name, [...lanes]); await page.keyboard.press('ArrowDown') }
+  await title('Which header?')
+  // From a small one to it, and on again.
+  await page.locator('#stage .smalls button').click()
+  await there('whole.png', [])
+  await page.keyboard.press('ArrowDown')
+  await there('compact.png', ['Compact'])
+  await page.keyboard.press('1')
+  await page.locator('.end').waitFor()
+  await page.keyboard.press('z')
+  await title('Which header?')
+  await page.keyboard.press('ArrowUp')
+  await there('tall.png', ['Tall'])
+  await page.keyboard.press('1')
+  await heard('Answer to "Which header?": Tall')
+})
+
+test('a report is read to its end, and then the next one comes', async () => {
+  writeFileSync(join(folder, 'report.md'), `# The report\n\n${'A line of the report that says something.\n\n'.repeat(900)}The very last line.\n`)
+  tell = async () => [{ id: 1, title: 'A week in one page', text: '', figure: '', worth: 2, replaces: 0 }]
+  await say(['week', `It is written.\n\n[The report](${folder}/report.md)\n\nQ: Send it? | Send | Wait`])
+  await enter()
+  await title('A week in one page')
+  await page.locator('.paper', { hasText: 'The very last line.' }).waitFor()
+  await shot('report')
+  const body = page.locator('#stage .body')
+  await body.hover()
+  // While there is more of it, the wheel is for reading.
+  for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 400); await page.waitForTimeout(200) }
+  assert.ok(await body.evaluate(el => el.scrollTop) > 600)
+  await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await page.waitForTimeout(200)
+  await page.mouse.wheel(0, 400)
+  await title('Send it?')
 })
 
 test('a file goes with the answer, in pieces', async () => {

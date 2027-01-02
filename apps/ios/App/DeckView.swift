@@ -18,18 +18,19 @@ struct DeckView: View {
                 Color.ink
                 if model.ended { ending(Inside(room: room)).transition(.opacity) }
                 ForEach(model.tiles) { tile in
-                    TileView(tile: tile, model: model, insets: room.safeAreaInsets)
-                        .modifier(Seated(model: model, post: tile.id))
+                    TileView(tile: tile, model: model, spots: spots, insets: room.safeAreaInsets)
+                        .coordinateSpace(.named("card"))
+                        .modifier(Level(model: model, screen: .post(tile.id)))
                         .allowsHitTesting(tile.main)
                         .accessibilityHidden(!tile.main)
                         .transition(.identity)
                 }
                 ForEach(model.cards) { card in
                     let top = card.id == model.shown?.id
-                    CardView(card: card, model: model, spots: spots, head: Spots.head, zoom: zoom, insets: room.safeAreaInsets)
+                    CardView(card: card, model: model, spots: spots, head: Spots.head, zoom: zoom)
                         .modifier(Inside(room: room))
                         .coordinateSpace(.named("card"))
-                        .modifier(Level(model: model, card: card.id))
+                        .modifier(Level(model: model, screen: .card(card.id)))
                         .allowsHitTesting(top)
                         .accessibilityHidden(!top)
                         .transition(.identity)
@@ -39,8 +40,7 @@ struct DeckView: View {
                 switch edge {
                 case .bottom: model.forward()
                 case .top: model.backward()
-                case .leading: model.turn(by: -1)
-                case .trailing: model.turn(by: 1)
+                default: break
                 }
             }
             .frame(maxWidth: 560)
@@ -49,7 +49,7 @@ struct DeckView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect)
             // With something on screen that is no question, the end under it takes no swipe.
-            .gesture(CardPan(scrolls: { model.post == nil && spots.scrolls(model.shown.map(model.place), at: $0, down: $1) }, touched: touch, handle: pan))
+            .gesture(CardPan(scrolls: { at, down in model.post.map { spots.reads($0.id, down: down) && spots.lane(of: model.lanes, at: at) == nil } ?? spots.scrolls(model.shown.map(model.place), at: at, down: down) }, touched: touch, handle: pan))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { model.size = $0 }
             .ignoresSafeArea()
         }
@@ -90,7 +90,7 @@ struct DeckView: View {
     }
 
     /// What is behind the buttons is dark, whatever the phone is in.
-    private var pictured: Bool { model.main?.isPicture == true }
+    private var pictured: Bool { model.post?.isPicture == true }
     /// A film that has the screen for itself, or anything that two fingers bring nearer.
     private var watching: Bool { model.pinched || model.post != nil && model.playing != nil }
     private var asking: String { model.confirming.map { "\(label($0))?" } ?? "" }
@@ -107,18 +107,18 @@ struct DeckView: View {
             if let trouble = model.trouble { TroubleView(trouble: trouble, model: model, openSettings: openSettings).modifier(inside) }
             else { RamView(scene: .wait).frame(maxWidth: 180).accessibilityRepresentation { ProgressView() } }
         } else {
-            EndView(model: model, spots: spots).modifier(inside).modifier(Level(model: model, card: nil))
+            EndView(model: model, spots: spots).modifier(inside).modifier(Level(model: model, screen: nil))
         }
     }
 
     private func touch(_ at: CGPoint?) {
         spots.touched = at != nil
-        model.touch(at.flatMap { spots.lane(of: model.shown.map(model.place), at: $0)?.0 })
+        model.touch(at.flatMap { spots.lane(of: model.lanes, at: $0)?.0 })
     }
     private func pan(_ phase: CardPan.Phase) {
         switch phase {
         case .began(let vertical, let at):
-            let lane = spots.lane(of: model.shown.map(model.place), at: at)
+            let lane = spots.lane(of: model.lanes, at: at)
             width = lane?.1 ?? 0
             model.began(vertical: vertical, lane: lane?.0)
         case .moved(let by): model.moved(by, width: width)

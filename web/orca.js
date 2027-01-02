@@ -150,65 +150,94 @@ if (!state.running) shut(state)
 
 const PICTURES = ['image', 'video', 'html', 'pdf']
 const posts = new Map(), gone = new Set(), passed = []
-let abouts = new Map(), line = [], strip = 0, now, drawn
+/** Gone back over, so it comes next again. */
+let ahead = []
+let abouts = new Map(), line = [], answered = false, now, drawn
 let place = localStorage.place, writing = JSON.parse(localStorage.writing ?? 'null')
 let app
 
-/** What is to be seen, in the order of the server. What a question is about is beside it, and not before it. */
+/** The parts of one page: it is there once, as they fit side by side. */
+const group = id => { const { shot, file, by } = posts.get(id); return shot?.mark ? [...posts.values()].filter(p => p.by === by && p.file?.id === file.id && p.shot?.mark).map(p => p.id) : [id] }
+/** What is to be seen, in the order of the server: each thing has the screen for itself, and a question comes after what it is about. */
 function learn(deck) {
   for (const post of deck.posts) posts.set(post.id, post)
-  const items = deck.feed.items
-  abouts = new Map(items.filter(i => i.card).map(i => [i.card, i.about.filter(id => posts.has(id))]))
-  const beside = new Set([...abouts.values()].flat()), cards = new Set(deck.cards.map(c => c.id))
-  line = items.flatMap(i => (i.card ? cards.has(i.card) ? [i.card] : [] : posts.has(i.post) && !beside.has(i.post) && !gone.has(i.post) ? [i.post] : []))
+  const items = deck.feed.items, cards = new Set(deck.cards.map(c => c.id)), once = new Set()
+  const first = id => { const [one] = group(id); return !once.has(one) && once.add(one) }
+  const whole = new Map(items.filter(i => i.card).map(i => [i.card, i.about.filter(id => posts.has(id))]))
+  // What is only words is in what its agent said, which the question has whole.
+  const made = id => posts.get(id).file || posts.get(id).figure
+  abouts = new Map([...whole].map(([card, about]) => { once.clear(); return [card, about.filter(id => made(id) && first(id))] }))
+  once.clear()
+  const own = new Set([...whole.values()].flat().filter(id => !made(id)).concat(whole.get(app?.current) ?? []))
+  line = items.flatMap(i => (i.card ? cards.has(i.card) ? [i.card] : [] : posts.has(i.post) && !own.has(i.post) && !gone.has(i.post) && first(i.post) ? [i.post] : []))
 }
 const cardOf = id => app.deck.cards.find(c => c.id === id)
 const room = matchMedia('(min-width: 900px)')
 
+/** What was gone back over, and is still there. */
+function again() {
+  for (let id; (id = ahead.shift());) if (cardOf(id) || posts.has(id)) return id
+}
+/** It was on screen, or went with its question. */
+function seen(ids) {
+  const fresh = ids.flatMap(group).filter(id => !gone.has(id))
+  for (const id of fresh) gone.add(id)
+  if (fresh.length) see(fresh).catch(() => fresh.forEach(id => gone.delete(id)))
+}
 function next() {
   const { current } = app
   if (cardOf(current)) {
-    // What was beside it was seen with it, and does not come again alone.
-    const about = abouts.get(current)?.filter(id => !gone.has(id)) ?? []
-    for (const id of about) gone.add(id)
-    if (about.length) see(about).catch(() => about.forEach(id => gone.delete(id)))
+    seen(abouts.get(current) ?? [])
     return app.later()
   }
-  const post = posts.get(current)
-  if (!post || app.busy) return
-  gone.add(current)
+  if (!posts.has(current) || app.busy) return
   passed.push({ id: current, steps: steps() })
-  see([current]).catch(() => gone.delete(current))
+  seen([current])
   learn(app.deck)
   // It goes on from here, not from the top.
   const at = app.deck.feed.items.findIndex(i => i.post === current)
   const after = new Set(app.deck.feed.items.slice(at + 1).map(i => i.post ?? i.card))
-  go(line.find(id => after.has(id)) ?? line[0])
+  go(again() ?? line.find(id => after.has(id)) ?? line[0])
 }
 const steps = () => app.taken.filter(s => s.until > Date.now()).length
 function back() {
+  if (app.busy) return
   const last = passed.at(-1)
   // What was answered since then comes first.
   if (!last || steps() > last.steps) return app.back()
   passed.pop()
+  if (app.current) ahead.unshift(app.current)
   go(last.id)
 }
 function go(id) {
-  strip = 0
+  ahead = ahead.filter(other => other !== id)
   app.show(id)
 }
-/** What is only words is in what its agent said, which is here whole. A page that draws all the options is there once: they fit side by side. */
-const beside = () => (abouts.get(app.current) ?? []).filter((id, i, all) => {
-  const { file, figure } = posts.get(id)
-  return file?.kind === 'html' ? all.findIndex(other => posts.get(other).file?.id === file.id) === i : file || figure
-})
-function turn(by) {
-  const all = beside()
-  if (!all[strip + by]) return
-  strip += by
-  const box = stage.querySelector('.about')
-  box?.replaceWith(drawAbout(all))
+/** What a question is about goes right before it, also what was seen long ago. */
+function precede(card) {
+  const own = abouts.get(card) ?? []
+  ahead = ahead.filter(id => !own.includes(id))
+  for (let i = passed.length; i--;) if (own.includes(passed[i].id)) passed.splice(i, 1)
+  passed.push(...own.map(id => ({ id, steps: steps() })))
 }
+/** Back to one of those that the question on screen is about. */
+function look(id) {
+  const at = passed.findLastIndex(p => p.id === id)
+  if (app.busy || at < 0) return
+  ahead = [...passed.splice(at).slice(1).map(p => p.id), app.current, ...ahead]
+  go(id)
+}
+/** What the question calls a thing: the name of an option, when it is the picture of one. */
+const named = (post, card) => (card.screens ?? card.shots)?.find(s => s.file === post.file?.id && s.mark === post.shot?.mark)?.label ?? post.shot?.label
+const pictured = post => PICTURES.includes(post.file?.kind) && !post.shot?.mark
+/** The option that a picture shows, to choose it right there. Not where more questions go with it. */
+function choice(id) {
+  const post = posts.get(id), card = post && pictured(post) && app?.deck.cards.find(c => abouts.get(c.id)?.includes(id))
+  if (!card || (card.steps ? card.steps.length > 1 || card.steps[0].several : card.picker)) return
+  const label = named(post, card), options = card.steps?.[0].options ?? card.options, at = options.findIndex(o => o.label === label)
+  return at < 0 ? undefined : { card, at, option: options[at] }
+}
+const small = post => { const img = h('img.small', { alt: '' }); host.show(img, where(post)); return img }
 
 const tint = by => `hsl(${[...by].reduce((n, c) => (Math.imul(n, 33) + c.charCodeAt(0)) >>> 0, 5381) % 360} 81% 74%)`
 const badge = ({ by, agent }) => { const el = h('i.badge', { 'aria-hidden': 'true' }, agent.match(/[\p{L}\p{N}]/u)?.[0].toUpperCase()); el.style.background = tint(by); return el }
@@ -231,7 +260,7 @@ async function still(html) {
     return img
   }
   // How long it is can only be seen: where a small one, drawn on a long sheet, stops changing.
-  const LONG = 8000, LESS = 8, sheet = new OffscreenCanvas(WIDE / LESS, LONG / LESS).getContext('2d')
+  const LONG = 24_000, LESS = 8, sheet = new OffscreenCanvas(WIDE / LESS, LONG / LESS).getContext('2d')
   sheet.drawImage(await draw(LONG), 0, 0, WIDE / LESS, LONG / LESS)
   const dots = new Uint32Array(sheet.getImageData(0, 0, WIDE / LESS, LONG / LESS).data.buffer), row = WIDE / LESS
   let last = LONG / LESS - 1
@@ -264,31 +293,23 @@ function drawThing(post) {
   }
   return link
 }
-function drawAbout(all) {
-  strip = Math.min(strip, all.length - 1)
-  const post = posts.get(all[strip]), page = post.file?.kind === 'html'
-  return h('.about', {},
-    post.file ? drawThing(post) : h('.thing.words', {}, post.figure && h('strong', {}, post.figure), h('b', {}, post.title)),
-    !page && (post.file && post.title || post.text) && h('.caption', {}, post.file && post.title && h('b', {}, post.title, post.shot?.star && icon('star-fill', t.recommended)), post.text && h('p', {}, post.text)),
-    all.length > 1 && h('nav.turns', {}, h('button', { onclick: () => turn(-1), disabled: !strip, 'aria-label': t.earlier }, icon('caret-down')),
-      h('span', {}, t.of(strip + 1, all.length)), h('button', { onclick: () => turn(1), disabled: strip === all.length - 1, 'aria-label': t.next }, icon('caret-down'))))
-}
-
 function drawPost(post) {
   const seen = post.file && PICTURES.includes(post.file.kind), paper = post.file && !seen && h('.paper.read')
   if (paper) paper.append(h('a', { href: where(post), 'data-kind': post.file.kind }, icon('file-code'), h('b', {}, post.file.name)))
   if (paper && post.file.kind !== 'audio') file(where(post).replace('/api/', '')).then(async ({ blob }) => {
-    const words = await blob.slice(0, 20_000).text()
+    const words = await blob.text()
     paper.append(post.file.kind === 'markdown' ? prose(words) : h('pre', {}, words))
   }, () => {})
+  const chosen = choice(post.id), { card, at, option } = chosen ?? {}
   const el = h(`article.card.post${seen ? '' : '.told'}`, {},
     seen && h('.media', {}, drawThing(post)),
     h('.body', {}, who(post),
-      post.shot?.star && h('.pick', {}, icon('star-fill'), t.recommended),
-      post.figure && h('strong', {}, post.figure), post.title && h('h1', {}, post.title), post.text && h('p', {}, post.text), paper),
+      post.shot?.star && !chosen && h('.pick', {}, icon('star-fill'), t.recommended),
+      post.figure && h('strong', {}, post.figure), post.title && post.title !== option?.label && h('h1', {}, post.shot?.mark ? post.file.name : post.title), !post.shot?.mark && post.text && h('p', {}, post.text), paper,
+      chosen && h('.lanes', {}, app.lane(option.label, { option: at, risky: option.risky, star: at === card.recommended, ask: !card.steps && card.canAsk }))),
     h('nav.keys', {}, h('button.later', { onclick: next }, t.next), h('button.back', { onclick: back }, t.back)))
   if (!seen) el.style.setProperty('--tint', tint(post.by))
-  swipes(el, { lane() {}, ask() {}, up: next, down: back, tap() {} })
+  swipes(el, { lane: app.push, ask: can, up: next, down: back, tap() {} })
   return el
 }
 
@@ -302,13 +323,28 @@ host.feed = {
     const left = writing?.id ?? place
     place = undefined
     if (left && (posts.has(left) || deck.cards.some(c => c.id === left))) current = left
-    if (!deck.cards.some(c => c.id === current) && !posts.has(current)) { current = line[0]; strip = 0 }
+    if (answered || (!deck.cards.some(c => c.id === current) && !posts.has(current))) current = again() ?? line[0]
+    answered = false
     return current
   },
-  /** What the card is about and what its agent said, all of it: there is room. */
+  choice,
+  /** What an option looks like, in its lane. */
+  small(card, label) {
+    const id = abouts.get(card.id)?.find(id => posts.get(id).file?.kind === 'image' && named(posts.get(id), card) === label)
+    return id && small(posts.get(id))
+  },
+  /** It was answered, maybe from one of its pictures: the rest of them go with it. */
+  left(card) {
+    precede(card)
+    seen(abouts.get(card) ?? [])
+    answered = true
+  },
+  /** What its agent said, all of it: there is room. Over that, small, what it is about and is in no lane. */
   fill(media, card, coming) {
-    const about = beside(), text = h('.read')
-    media.append(...(about.length ? [drawAbout(about)] : []), text)
+    precede(card.id)
+    const about = abouts.get(card.id) ?? [], labels = new Set((card.steps?.flatMap(s => s.options) ?? card.options).map(o => o.label)), text = h('.read')
+    const rest = about.map(id => posts.get(id)).filter(p => PICTURES.includes(p.file?.kind) && !(p.file.kind === 'image' && labels.has(named(p, card))))
+    media.append(...(rest.length ? [h('nav.smalls', {}, rest.map(p => h('button', { onclick: () => look(p.id), title: p.title || p.file.name, 'aria-label': p.title || p.file.name }, p.file.kind === 'image' ? small(p) : icon('file-code'))))] : []), text)
     coming.then(found => text.replaceChildren(...app.whole({ ...card, thread: card.thread.slice(0, -1), files: card.files?.filter(f => !about.some(id => posts.get(id).file?.id === f.id)) }, found).filter(Boolean)), () => {})
   },
   tap: () => room.matches,
@@ -336,8 +372,8 @@ function drawRail() {
   // Who is at work changes with the deck, and a clock is enough for the rest.
   const key = `${deck.working}${deck.tag}${Math.floor(Date.now() / 30_000)}`
   if (key !== looked && room.matches) { looked = key; getNow().then(got => { now = got; drawRail() }, () => {}) }
-  const seen = [...new Set([...passed.map(p => p.id).reverse(), ...deck.feed.seen])].filter(id => posts.has(id)).slice(0, 12)
-  const fresh = JSON.stringify([line, current, seen, now, Math.floor(Date.now() / 60_000)])
+  const old = [...new Set([...passed.map(p => p.id).reverse(), ...deck.feed.seen])].filter(id => posts.has(id)).slice(0, 12)
+  const fresh = JSON.stringify([line, current, old, now, Math.floor(Date.now() / 60_000)])
   if (fresh === drawn) return
   drawn = fresh
   const at = rail.scrollTop, focused = rail.contains(document.activeElement) && document.activeElement.dataset.id
@@ -349,7 +385,7 @@ function drawRail() {
   })
   rail.replaceChildren(h('nav', { 'aria-label': t.cards }, rows),
     ...(now?.rows.length ? [h('h2', {}, t.now), h('ul.now', {}, now.rows.map(app.drawRow))] : []),
-    ...(seen.length ? [h('h2', {}, t.seen), h('nav', {}, seen.map(id => { const post = posts.get(id); return item(id, badge(post), h('span', {}, h('b', {}, post.title || post.agent))) }))] : []))
+    ...(old.length ? [h('h2', {}, t.seen), h('nav', {}, old.map(id => { const post = posts.get(id); return item(id, badge(post), h('span', {}, h('b', {}, post.title || post.agent))) }))] : []))
   rail.scrollTop = at
   if (focused) rail.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus()
 }
@@ -393,7 +429,7 @@ document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && !undo) return
   const lanes = [...stage.querySelectorAll('.lane:not([data-next])')], on = stage.querySelector('.lane[data-next]:not(:disabled)')
   const acts = {
-    ArrowDown: next, ArrowUp: back, ArrowLeft: () => turn(-1), ArrowRight: () => turn(1),
+    ArrowDown: next, ArrowUp: back,
     '?': () => cardOf(app.current)?.canAsk && app.compose('ask'),
     n: () => app.deck.canCreate && app.create(),
     Enter: !e.target.closest?.('button, a') && on && (() => app.push(on)),

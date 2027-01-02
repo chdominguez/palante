@@ -8,7 +8,7 @@ Everything the deck does, and how your agents get the most out of it. Settings a
 |---|---|
 | Push a lane right | Answers with it. The last lane is your own words |
 | Pull a lane left | Asks the agent about it. The card leaves and comes back with the reply |
-| Swipe up | Not now |
+| Swipe up | The next one. On a question, not now. What is longer than the screen is read to its end first |
 | Swipe down | Back |
 | Tap | The full message, checks and diff |
 
@@ -22,6 +22,8 @@ Paste the address of a repo where you choose the one for a new agent, https, ssh
 
 The app asks for the deck with `GET /api/deck?feed`, and gets the order to see things in: what each agent made, one screen for each, and its question after it.
 
+- **Each picture, film or page has the whole screen**, and nothing of it is cut. A report or a page that is longer moves with the finger, and at its end the next swipe passes. The question is the next screen, and a swipe down from it goes back to them.
+- **An option is chosen on its picture too**: its lane is at the bottom of it. In the question each lane has a small one, and a tap on it goes to the large one.
 - **What an agent makes keeps its order**, and agents take turns.
 - **A question comes after what it is about.** One that blocks work, or brings a reply of yours, comes first, with only that before it.
 - **What you saw stays seen**, on every phone, and is found again after the end. A new version of a file comes back in the place of the old one.
@@ -66,12 +68,12 @@ The line that starts with the name of an option is its explanation. It can also 
 | Draws several in one Orca visual, each under a title with the name of its option | The part under its title, drawn on the phone |
 | Names a picture in the list item or under the title of an option, or names the file after it: `compact.png` | That picture |
 | Shows a picture, a film or a drawn page that belongs to no option | A screen of its own, before the options, also when they are a plain yes or no |
-| Writes a film, as `![Name](film.mp4)` or `[Name](film.mp4)` | The same as a picture: it goes from side to side with the words under it, and plays while it is there, with its sound unless Sound is off in Settings |
+| Writes a film, as `![Name](film.mp4)` or `[Name](film.mp4)` | The same as a picture: it has a screen of its own, and plays while it is there, with its sound unless Sound is off in Settings |
 | Asks with an on-screen picker whose options have descriptions | Its description |
 
 `yolook ask` takes them in `--text`, from the folder it runs in.
 
-**Files.** A link, a path in `code` or a bare path, from the folder of the workspace or whole, like `docs/plan.md` or `/tmp/report.pdf`. Up to 24 for each card, of 500 MB at most, 20 MB for a page or 2 MB for text, unless [`limits`](configuration.md) says otherwise. A page shows the pictures it has inside and the ones of its folder that it names by a relative path, like `<img src="img/one.png">`, up to another 20 MB. Pictures from the internet stay out. The browser lists them in the full message, and the screens for each option are only in the app.
+**Files.** A link, a path in `code` or a bare path, from the folder of the workspace or whole, like `docs/plan.md` or `/tmp/report.pdf`. Up to 24 for each card, of 500 MB at most, 20 MB for a page or 2 MB for text, unless [`limits`](configuration.md) says otherwise. A page shows the pictures it has inside and the ones of its folder that it names by a relative path, like `<img src="img/one.png">`, up to another 20 MB. Pictures from the internet stay out. The browser lists them in the full message, and the screens for each option are in the app and in the page inside Orca, where a document and a page that needs its scripts are a link.
 
 ## Questions on screen
 

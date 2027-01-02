@@ -502,6 +502,13 @@ import WebKit
         let lesson = Lesson(), model = lesson.model
         model.calm = true
         await model.refresh()
+        // Each option on its own, and then the question.
+        await model.push(.option(0))
+        #expect(lesson.step == .next && model.post?.id == "button-0")
+        model.forward()
+        #expect(lesson.step == .next && model.post?.id == "button-1")
+        model.forward()
+        #expect(lesson.step == .push && model.shown?.id == "colour")
         await model.later()
         #expect(lesson.step == .push && model.shown?.id == "colour")
         await model.push(.option(0))
@@ -535,6 +542,8 @@ import WebKit
         let lesson = Lesson(), model = lesson.model
         model.calm = true
         await model.refresh()
+        model.forward()
+        model.forward()
         await model.later()
         #expect(lesson.misses == 1)
         model.began(vertical: false, lane: .option(0))
@@ -584,6 +593,8 @@ import WebKit
         #expect(Skipped.steps == [.voice, .details, .ask])
         Skipped.leave(at: nil, first: false)
         #expect(Skipped.steps.isEmpty)
+        Skipped.leave(at: .next, first: true)
+        #expect(Skipped.steps == Lesson.Step.allCases)
     }
 }
 
@@ -727,7 +738,7 @@ import WebKit
     private func until(_ done: () -> Bool) async { for _ in 0..<50 where !done() { try? await Task.sleep(for: .milliseconds(20)) } }
     private func post(_ id: String, by: String = "a", batch: String = "1") -> Post { Post(id: id, by: by, agent: by, batch: batch, title: id) }
 
-    @Test func aQuestionComesUpOverItsOwnAndGoesDownAgain() async {
+    @Test func aQuestionComesAfterItsOwnAndGoesBackToIt() async {
         let (service, model) = await deck([.spring, SampleDeck.colour], Post.samples)
         #expect(model.here == .post("hill") && model.shown == nil)
         swipe(model, 0, -40)
@@ -738,38 +749,84 @@ import WebKit
         #expect(model.here == .post("lake"), "it went back")
         swipe(model, 0, -200)
         #expect(model.here == .post("mail"))
-        #expect(model.seat(of: "lake") == .init(y: -model.stage.height), "the one before left upwards")
+        #expect(model.level(of: .post("lake")) == -model.stage.height, "the one before left upwards")
 
-        model.measured("letter", 400)
         model.began(vertical: true, lane: nil)
-        model.moved(CGSize(width: 0, height: -100), width: 0)
-        #expect(model.seat(of: "mail") == .init(rise: 0.25) && model.level(of: "letter") == 300, "the picture stays and the question follows the finger")
         model.moved(CGSize(width: 0, height: -200), width: 0)
+        #expect(model.level(of: .post("mail")) == -200 && model.level(of: .card("letter")) == model.stage.height - 200, "the question is the next screen")
         model.ended(cancelled: false)
-        #expect(model.shown?.id == "letter" && model.main?.id == "mail" && model.seat(of: "mail") == .init(rise: 1))
+        #expect(model.shown?.id == "letter" && model.post == nil)
+        swipe(model, 200)
+        #expect(model.shown?.id == "letter" && service.log.isEmpty, "nothing is at its side")
 
-        swipe(model, 200)
-        #expect(model.main?.id == "lake" && model.shown?.id == "letter", "sideways, without leaving the question")
-        swipe(model, -200)
-        swipe(model, -200)
-        #expect(model.main?.id == "mail", "and no further than the last one")
-        swipe(model, 200)
-        swipe(model, 0, 200)
-        #expect(model.here == .post("lake") && service.log.isEmpty, "down, and what is left is the picture")
-        swipe(model, 0, -200)
-        #expect(model.shown?.id == "letter" && model.main?.id == "lake")
-        swipe(model, 0, 200)
-        swipe(model, 0, 200)
-        await until { model.here == .post("hill") }
-        #expect(model.here == .post("hill"), "before it comes what was before it")
-        swipe(model, 0, -200)
-        #expect(model.here == .post("lake"))
-        swipe(model, 0, -200)
-        #expect(model.shown?.id == "letter")
+        for id in ["mail", "lake", "hill"] {
+            swipe(model, 0, 200)
+            await until { model.here == .post(id) }
+            #expect(model.here == .post(id))
+        }
+        for next in [Screen.post("lake"), .post("mail"), .card("letter")] { swipe(model, 0, -200); #expect(model.here == next) }
+        model.look(at: model.about("letter")[0])
+        #expect(model.here == .post("hill"))
+        for next in [Screen.post("lake"), .post("mail"), .card("letter")] { swipe(model, 0, -200); #expect(model.here == next) }
         await model.push(.option(2))
         #expect(service.log == ["letter = Change a picture"] && model.here == .card("colour"))
         await until { service.seen.count == 3 }
         #expect(Set(service.seen) == ["hill", "lake", "mail"])
+    }
+
+    @Test func whatWasSeenLongAgoIsStillRightBeforeItsQuestion() async {
+        let service = SampleDeck([.reel]), model = DeckModel(service)
+        service.posts = Post.reel
+        try? await service.see(Post.reel.map(\.id))
+        model.calm = true
+        await model.refresh()
+        #expect(model.shown?.id == "reel")
+        for id in ["wide", "tall", "report", "scroll", "ad", "square"] {
+            swipe(model, 0, 200)
+            await until { model.here == .post(id) }
+            #expect(model.here == .post(id))
+        }
+    }
+
+    @Test func anOptionIsChosenFromItsPicture() async {
+        let (service, model) = await deck([.reel, SampleDeck.colour], Post.reel)
+        #expect(model.facing == nil && model.lanes == nil, "a photo of no option")
+        for _ in 0..<4 { swipe(model, 0, -200) }
+        #expect(model.here == .post("tall") && model.facing?.id == "reel" && model.lanes == "post:tall")
+        #expect(model.picture("The wide one", in: .reel)?.id == "wide" && model.picture("Neither", in: .reel) == nil)
+        await model.push(.option(0))
+        #expect(service.log == ["reel = The tall one"] && model.here == .card("colour"), "the rest of its pictures go with it")
+        await model.back()
+        #expect(model.shown?.id == "reel" && model.sent == nil && service.log.last == "reel undone")
+        swipe(model, 0, 200)
+        await until { model.here == .post("wide") }
+        #expect(model.here == .post("wide"))
+        model.pull(.option(1))
+        #expect(model.composer?.card.id == "reel" && model.composer?.about == "The wide one")
+    }
+
+    @Test func aNoticeBeginsWithWhatItsQuestionShows() async {
+        let (service, model) = await deck([SampleDeck.colour, .reel], Post.reel)
+        #expect(model.shown?.id == "colour")
+        try? await service.see(["square", "ad"])
+        await model.open(Notice(id: "reel"))
+        for next in [Screen.post("scroll"), .post("report"), .post("tall"), .post("wide"), .card("reel")] {
+            #expect(model.here == next)
+            if next != .card("reel") { swipe(model, 0, -200) }
+        }
+        #expect(model.passed.map(\.screen) == ["square", "ad", "scroll", "report", "tall", "wide"].map(Screen.post))
+    }
+
+    @Test func whatComesForTheQuestionOnScreenIsRightBeforeIt() async {
+        let (service, model) = await deck([.spring], [])
+        #expect(model.shown?.id == "letter")
+        service.posts = Post.samples
+        await model.refresh()
+        #expect(model.shown?.id == "letter" && !model.about("letter").isEmpty)
+        let last = model.about("letter").last.map { Screen.post($0.id) }
+        swipe(model, 0, 200)
+        await until { model.here == last }
+        #expect(model.here == last)
     }
 
     @Test func aQuestionPassedByWaitsAndIsOneSwipeAway() async {
@@ -864,13 +921,20 @@ import WebKit
 
     @Test func aPictureIsAsWideAsTheScreenAndALongOneGoesBy() {
         let phone = CGSize(width: 400, height: 870)
-        func fit(_ width: CGFloat, _ height: CGFloat, page: Bool = false, room: CGFloat? = 450) -> Fit { Fit(CGSize(width: width, height: height), page: page, on: phone, head: 120, foot: 150, room: room) }
-        let film = fit(1080, 1920)
-        #expect(film.size.width == 400 && film.full == 0 && film.risen < 0 && film.risen > -80, "its top half stays over a question")
+        func fit(_ width: CGFloat, _ height: CGFloat, page: Bool = false, film: Bool = false, whole: Bool = false) -> Fit { Fit(CGSize(width: width, height: height), page: page, film: film, whole: whole, on: phone, head: 120, foot: 150) }
+        let film = fit(1080, 1920, film: true)
+        #expect(film.size.width == 400 && film.top == 0)
+        #expect(fit(1170, 2532, film: true).size.height == 600, "its end is not under its words")
         let wide = fit(1600, 900)
-        #expect(wide.size == CGSize(width: 400, height: 225) && wide.full == 307.5 && wide.risen == 139.5 && wide.travel == 0, "whole in both")
+        #expect(wide.size == CGSize(width: 400, height: 225) && wide.top == 307.5 && wide.travel == 0)
+        for (width, height) in [(1170.0, 2532.0), (1080, 1920), (1000, 1000), (1200, 1600), (400, 700)] {
+            let all = fit(width, height)
+            #expect(all.top >= 120 && all.top + all.size.height <= 720 && all.travel == 0, "between the buttons and its words")
+        }
+        #expect(fit(400, 3000).travel == 2400 && fit(400, 3000).top == 120)
+        #expect(fit(372, 900, page: true).travel == 300 && fit(372, 900, page: true, whole: true).travel == 0, "one of several is compared, any other is read")
         let page = fit(372, 2000, page: true)
-        #expect(page.size.width == 372 && page.full == 120 && page.travel == 1400)
+        #expect(page.size.width == 372 && page.top == 120 && page.travel == 1400)
         #expect(fit(372, 400, page: true).travel == 0)
     }
 
@@ -923,16 +987,6 @@ import WebKit
         UserDefaults.standard.removeObject(forKey: "sound")
         #expect(film.player.isMuted)
         film.pause()
-    }
-
-    @Test func nothingOfATallPictureIsCutAtTheSides() {
-        let phone = CGSize(width: 400, height: 870)
-        func under(_ width: CGFloat, _ height: CGFloat, _ least: CGFloat = 130) -> CGFloat? { Film.under(CGSize(width: width, height: height), on: phone, least: least) }
-        #expect(under(1080, 1920).map { Int($0) } == 158)
-        #expect(under(1179, 2556) == 0, "as tall as the phone")
-        #expect(under(1000, 2000) == nil && under(1000, 2000, 0) == 70, "the words do not fit under it")
-        #expect(under(1920, 1080) == nil && under(1000, 1100) == nil && under(1000, 4000) == nil)
-        #expect(Film.under(CGSize(width: 1080, height: 1920), on: CGSize(width: 375, height: 667), least: 130) == 0)
     }
 
     @Test func aFilmOnlyTakesTheSoundOfThePhoneWhenItIsHeard() async throws {
@@ -1015,8 +1069,8 @@ import WebKit
             "<section><h2>" + name + "</h2><div style='width:240px;height:200px;background:#246'></div><p style='margin:0;width:240px;line-height:20px'><b>Risk</b> one<br>two<br>three</p></section>"
         }
         let html = "<!doctype html>" + part("A") + part("B")
-        let (image, more) = try await Cage.draw(html, part: "A", of: ["A", "B"], look: EnvironmentValues(), room: CGSize(width: 360, height: 560))
-        #expect(!more)
+        let (image, rest) = try await Cage.draw(html, part: "A", of: ["A", "B"], look: EnvironmentValues(), room: CGSize(width: 360, height: 560))
+        #expect(rest.isEmpty)
         #expect(abs(image.size.width - 260) < 4 && abs(image.size.height - 280) < 4, "\(image.size)")
     }
 
@@ -1038,19 +1092,68 @@ import WebKit
         #expect(views.count == 1)
     }
 
-    @Test func aLongPageGoesByAtItsSize() async throws {
+    @Test func aLongPageIsThereToItsEndAtItsSize() async throws {
         let room = CGSize(width: 360, height: 560)
-        func draw(_ body: String) async throws -> (image: UIImage, more: Bool) { try await Cage.draw("<!doctype html><body style='margin:0'>" + body, part: nil, of: [], look: EnvironmentValues(), room: room) }
+        func draw(_ body: String) async throws -> (image: UIImage, rest: [Pictures.Sheet]) { try await Cage.draw("<!doctype html><body style='margin:0'>" + body, part: nil, of: [], look: EnvironmentValues(), room: room) }
+        func high(_ all: (image: UIImage, rest: [Pictures.Sheet])) -> CGFloat { all.rest.reduce(all.image.size.height) { $0 + $1.size.height } }
         let words = String(repeating: "<p>" + String(repeating: "Something to read. ", count: 20) + "</p>", count: 60)
-        let long = try await draw(words)
-        #expect(long.more && long.image.size.width <= 380 && abs(long.image.size.height / long.image.size.width - 3 * 560 / 360) < 0.05, "\(long.image.size)")
+        let long = try await draw(words + "<div style='height:100vh;background:#eee'></div><div style='height:300px;background:#00f'></div>")
+        #expect(!long.rest.isEmpty && long.image.size.width <= 380 && abs(long.image.size.height / long.image.size.width - 3 * 560 / 360) < 0.05, "\(long.image.size)")
+        #expect(high(long) > 8000, "\(high(long))")
+        let last = try #require(await long.rest.last?.load()), at = CGPoint(x: last.size.width / 2, y: last.size.height - 60)
+        #expect(Self.colour(of: last, at: at) == [0, 0, 255], "the end of the page is at the end of the picture")
         // A letter of a fixed width is not cut at its side, which is the left one where it is read from the right.
         for side in ["ltr", "rtl"] {
             let letter = try await draw("<html dir=\(side)><table width=600 style='background:#fff'><tr><td>" + words + "</table>")
-            #expect(letter.more && letter.image.size.width >= 600 && letter.image.size.width < 640, "\(side) \(letter.image.size)")
+            #expect(!letter.rest.isEmpty && letter.image.size.width >= 600 && letter.image.size.width < 640, "\(side) \(letter.image.size)")
         }
         let wide = try await draw("<div style='width:1200px;height:500px;background:#246'></div>")
-        #expect(!wide.more && wide.image.size.width >= 1200, "\(wide.image.size)")
+        #expect(wide.rest.isEmpty && wide.image.size.width >= 1200, "\(wide.image.size)")
+        let band = try await draw("<div style='height:200px;background:linear-gradient(#246,#468)'></div><p>Under it</p>")
+        #expect(band.image.size.height > 220, "a band with no flat colour is part of it: \(band.image.size)")
+    }
+    private static func colour(of image: UIImage, at: CGPoint) -> [UInt8] {
+        let dot = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        let whole = image.cgImage!, scale = CGFloat(whole.width) / image.size.width
+        dot.draw(whole.cropping(to: CGRect(x: at.x * scale, y: at.y * scale, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        // What is packed for the disk is a little off.
+        return (0..<3).map { let value = dot.data!.load(fromByteOffset: $0, as: UInt8.self); return value < 12 ? 0 : value > 243 ? 255 : value }
+    }
+
+    @Test func aDocumentHasAllItsPages() async throws {
+        let place = URL.temporaryDirectory.appending(path: "three.pdf"), page = CGRect(x: 0, y: 0, width: 200, height: 280)
+        try UIGraphicsPDFRenderer(bounds: page).pdfData { pdf in
+            for colour in [UIColor.red, .green, .blue] { pdf.beginPage(); colour.setFill(); pdf.fill(page) }
+        }.write(to: place)
+        let pictures = Pictures { _ in place }
+        let all = try await pictures.picture(Post(id: "three", file: Attachment(id: "three", name: "three.pdf", kind: "pdf")), look: EnvironmentValues(), room: CGSize(width: 360, height: 560))
+        #expect(all.rest.count == 2 && abs(all.size.height / all.size.width - 3 * 1.4) < 0.02, "\(all.size)")
+        let last = try #require(await all.rest.last?.load())
+        #expect(Self.colour(of: last, at: CGPoint(x: last.size.width / 2, y: last.size.height / 2)) == [0, 0, 255])
+    }
+
+    @Test func aFileIsReadToItsEndInPieces() async throws {
+        let place = URL.temporaryDirectory.appending(path: "long.txt")
+        let text = (1...5000).map { "line \($0)" }.joined(separator: "\n") + "\n" + String(repeating: "x", count: 9000) + "\n\nthe end"
+        try Data(text.utf8).write(to: place)
+        let pieces = try await Block.read(place, markdown: false).map { block in if case .text(let words) = block { words } else { "" } }
+        #expect(pieces.joined().filter { $0 != "\n" } == text.filter { $0 != "\n" } && pieces.last?.hasSuffix("the end") == true)
+        #expect(pieces.allSatisfy { $0.utf8.count <= 4000 })
+        try Data("# One\n\nTwo\n\n```\n\(text)\n```\n\nThree".utf8).write(to: place)
+        let blocks = try await Block.read(place, markdown: true)
+        #expect(blocks.first == .title("One") && blocks.last == .text("Three") && blocks.count > 100)
+    }
+
+    @Test func whatIsReadIsMovedFirstAndItsEdgeWaitsForAMoment() {
+        let spots = Spots()
+        #expect(!spots.reads("a", down: false, now: 10), "nothing to read")
+        spots.edges["a"] = .init(high: true, low: false)
+        #expect(spots.reads("a", down: false, now: 10) && !spots.reads("a", down: true, now: 10), "it goes on down, and back from its top")
+        spots.edges["a"] = .init(high: false, low: false, since: 10)
+        #expect(spots.reads("a", down: false, now: 20) && spots.reads("a", down: true, now: 20))
+        spots.edges["a"] = .init(high: false, low: true, since: 20)
+        #expect(spots.reads("a", down: false, now: 20.2), "the last of several quick ones")
+        #expect(!spots.reads("a", down: false, now: 20.5) && spots.reads("a", down: true, now: 20.5))
     }
 
     @Test func aPageOfAnAgentHasNoStoreNoNetworkAndNoWayOut() async throws {

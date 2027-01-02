@@ -33,7 +33,7 @@ jobs:
       # They run on a Mac of your own: apps/ios/scripts/mac.sh test.
       - run: >-
           apps/ios/scripts/ci.sh ${{ matrix.part }}
-          '-skip-testing:Tests/StoryTests/aLongPageGoesByAtItsSize()'
+          '-skip-testing:Tests/StoryTests/aLongPageIsThereToItsEndAtItsSize()'
           -skip-testing:UITests/DeckUITests/testALongPageIsReadAtItsSize
   # In a private copy, on a Mac of your own that is reached over SSH (see apps/ios/scripts/mac.sh): set the variable RUNNER.
   # It waits for the Mac when others use it. So that it holds up nothing else, give it a runner of its own: a second

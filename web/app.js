@@ -44,6 +44,8 @@ export async function refresh(after) {
 }
 
 const cardNow = () => deck?.cards.find(c => c.id === current)
+/** The card that the lanes on screen answer: that one, or the one of the option that is looked at. */
+const facing = () => deck?.cards.find(c => c.id === (host.feed?.choice(current)?.card.id ?? current))
 
 function detail(card) {
   // What keeps a workspace from closing changes without the card.
@@ -74,7 +76,7 @@ export function draw() {
   if (host.feed) current = host.feed.turn(deck, current)
   else if (!cardNow()) current = deck.cards[0]?.id
   const card = cardNow(), post = host.feed?.post(current)
-  const key = JSON.stringify([post ?? card ?? [deck.done, deck.later, deck.kept], card?.steps && progress(card)])
+  const key = JSON.stringify([post && facing()?.id, post ?? card ?? [deck.done, deck.later, deck.kept], card?.steps && progress(card)])
   if (key === shown) return
   shown = key
   host.feed?.drawn()
@@ -118,7 +120,7 @@ function drawCard(card) {
       card.steps ? drawStep(card) : card.picker
         ? h('.screen', {}, icon('arrow-square-out'), t.screen)
         : h('.lanes', {},
-          card.options.map((option, i) => lane(option.label, { option: i, risky: option.risky, star: i === card.recommended, ask: card.canAsk, sub: option.sub })),
+          card.options.map((option, i) => lane(option.label, { option: i, risky: option.risky, star: i === card.recommended, ask: card.canAsk, sub: option.sub, picture: host.feed?.small(card, option.label) })),
           !card.finished && lane(t.other, { other: true, ask: card.canAsk })),
       card.finished && card.kept > 0 && h('button.kept', { onclick: e => { if (!e.detail) openDetail() } }, icon('lock-simple'), h('span', {}, t.kept(card.kept)), icon('caret-down')),
     ),
@@ -203,7 +205,7 @@ function drawStep(card) {
     h('.choices', { 'data-at': at },
       h('h1', {}, step.question),
       h('.lanes', { role: step.several && 'group' },
-        step.options.map((option, i) => lane(option.label, { option: i, risky: option.risky, chosen: options.includes(i), tick: step.several })),
+        step.options.map((option, i) => lane(option.label, { option: i, risky: option.risky, chosen: options.includes(i), tick: step.several, picture: host.feed?.small(card, option.label) })),
         !step.fixed && lane(t.other, { other: true }))),
     step.several && h('.lanes.next', {}, lane(saysOn(card), { next: true, risky: options.some(i => step.options[i].risky), off: !count })),
   ]
@@ -245,7 +247,7 @@ function write(card, text, at = progress(card).at, files) {
 
 const drawReply = ({ q, a }) => h('.reply', {}, h('small', {}, q), h('b', {}, a ?? ''))
 
-function lane(label, { option, risky, star, other, ask, tick, chosen, next, off, sub } = {}) {
+export function lane(label, { option, risky, star, other, ask, tick, chosen, next, off, sub, picture } = {}) {
   return h(`button.lane${chosen ? '.chosen' : ''}`, {
     type: 'button', 'data-option': option, 'data-risky': risky, 'data-other': other, 'data-ask': ask, 'data-tick': tick, 'data-next': next, disabled: off,
     ...(tick && { role: 'checkbox', 'aria-checked': String(!!chosen) }),
@@ -256,6 +258,7 @@ function lane(label, { option, risky, star, other, ask, tick, chosen, next, off,
     risky && icon('warning', t.risky),
     chosen && !tick && h('span.star', {}, icon('check', t.chosen)),
     star && h('span.star', {}, icon('star-fill', t.recommended)),
+    picture,
     ask && h('span.side', {}, icon('chat-circle-dots-fill')))
 }
 
@@ -325,6 +328,7 @@ async function answer(card, choice, label) {
   // The step is there before the next card is, to go back from it at once.
   const ok = await perform(async () => {
     await act(card.id, 'answer', choice)
+    host.feed?.left(card.id)
     taken.push(step = { id: card.id, action: 'undo', until: Date.now() + deck.undoSeconds * 1000 })
   }, 'translateX(100%)')
   if (ok) toast(label, () => back(step))
@@ -332,7 +336,7 @@ async function answer(card, choice, label) {
 }
 
 export function push(el) {
-  const card = cardNow()
+  const card = facing()
   if (!card || busy) return
   if (card.steps) return pushStep(card, el)
   const own = 'other' in el.dataset
@@ -352,7 +356,11 @@ export async function later() {
   }, 'translateY(-100%)')
 }
 
-const ask = (text, option, files) => perform(() => act(current, 'ask', { text, option, files }), 'translateX(-100%)')
+const ask = (text, option, files) => perform(async () => {
+  const { id } = facing()
+  await act(id, 'ask', { text, option, files })
+  host.feed?.left(id)
+}, 'translateX(-100%)')
 
 /** Takes back one step, or the newest one that still can be. Repeat to go further back. */
 export async function back(step) {
@@ -388,7 +396,7 @@ function toast(text, undo) {
 // Your own words
 
 export function compose(mode, option, text = '', given) {
-  const card = cardNow()
+  const card = facing()
   if (!card || composer) return
   const about = option === undefined ? undefined : card.options[option]?.label
   const input = h('textarea', { rows: 3, 'aria-label': mode === 'ask' ? t.ask : t.other, enterkeyhint: 'enter' }, text)

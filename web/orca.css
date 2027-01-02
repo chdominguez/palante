@@ -67,13 +67,14 @@ h1 { font-size: 22px; line-height: 1.25; letter-spacing: -.01em; font-weight: 60
 /* What agents made */
 .thing { flex: 1 1 0; min-height: 0; display: grid; place-items: center; text-decoration: none; cursor: zoom-in } .thing:is(div) { cursor: auto }
 .thing :is(img, video) { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 12px; display: block; box-shadow: 0 0 0 1px var(--line) } .thing .coming { width: 60%; height: 60%; background: var(--raised) }
-.about { flex: 0 0 auto; height: min(68cqh, 720px); display: flex; flex-direction: column; gap: 12px } .post .media { overflow: hidden }
+.post .media { overflow: hidden }
 .page { align-content: center; gap: 10px; border-radius: 12px; background: var(--raised); cursor: pointer; color: var(--text); padding: 24px } .page > .i { font-size: 28px; color: var(--muted) } .page b { font-weight: 500; overflow-wrap: anywhere } .page span { display: flex; align-items: center; gap: 6px; color: var(--muted) } .page:hover span { color: var(--text) }
 .still { flex: 0 1 auto; display: block; place-items: start center; overflow-y: auto; overscroll-behavior: contain; cursor: zoom-in; padding: 0; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line) } .still img { width: 100%; max-height: none; border-radius: 0; box-shadow: none }
+/* A question has them small: in the lane of its option, or over what its agent said */
+.small { flex: none; width: 40px; height: 52px; border-radius: 8px; object-fit: cover; object-position: top; background: var(--raised) } .push .small, .sent .small { opacity: 0 }
+.smalls { flex: none; display: flex; flex-wrap: wrap; gap: 8px } .smalls button { border-radius: 10px; display: grid; place-items: center; min-width: 54px; height: 72px; background: var(--raised); color: var(--muted); font-size: 20px } .smalls .small { width: 54px; height: 72px; border-radius: 10px } .smalls button:hover { opacity: .85 }
+.post .body .lanes { width: 100% }
 .out { flex: none; align-self: center; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border-radius: var(--round); color: var(--muted); text-decoration: none } .out:hover { background: var(--hover); color: var(--text) }
-.caption { flex: none; text-align: center } .caption b { display: inline-flex; gap: 6px; align-items: center; font-weight: 600 } .caption .i { color: var(--go) } .caption p { color: var(--muted) }
-.turns { flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums } .turns button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--round); color: var(--text) } .turns button:hover { background: var(--hover) } .turns :first-child > .i { rotate: 90deg } .turns :last-child > .i { rotate: -90deg }
-.words { align-content: center; background: var(--raised); border-radius: 12px; padding: 32px; text-align: center; font-size: 20px }
 strong { font-size: clamp(56px, 12cqw, 104px); line-height: 1; letter-spacing: -.045em; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 24px }
 .pick { display: flex; align-items: center; gap: 6px; color: var(--go); font-weight: 500; margin-top: 16px }
 .post .body p { font-size: 15px; color: var(--body); margin-top: 10px }
@@ -96,15 +97,10 @@ textarea, textarea:focus-visible { font-size: 16px; font-weight: 400; line-heigh
 
 .gate { position: fixed; inset: 0; z-index: 4; background: var(--ink); display: grid; gap: 16px; align-content: center; justify-content: center; justify-items: start; grid-template-columns: minmax(0, 360px); padding: 24px } .gate form { display: flex; gap: 8px; width: 100% } .gate p { display: flex; gap: 8px; color: var(--amber); overflow-wrap: anywhere; min-width: 0 } .gate p .i { margin-top: 3px } .gate span { min-width: 0 } .gate h1 { margin: 0 } .gate .find { border: 1px solid var(--orca-input, var(--line)) }
 
-/* What an agent made is as high as it is, with the words right under it */
-@container stage (min-width: 760px) {
-  .about, .about:has(.still) { height: auto; max-height: none } .about > .thing { flex: none } .about > .thing > :is(img, video) { max-height: min(56cqh, 600px) } .about > :is(.page, .words), .about .coming { min-height: 40cqh } .about > .still { max-height: min(60cqh, 660px) } .about > .still img { max-height: none }
-}
 /* A window as narrow as a phone is the deck of a phone */
 @media (max-width: 899px) {
   body { grid-template: "top" auto "stage" minmax(0, 1fr) / minmax(0, 1fr) } #rail { display: none } #top { border: 0; border-bottom: 1px solid var(--line) }
 }
 @container stage (max-width: 759px) {
   .card { display: flex; flex-direction: column } .card .media { flex: 1 0 25%; padding: 16px 20px } .card .body { flex: 0 1 auto; min-height: 0; padding: 16px 20px 8px; border: 0; border-top: 1px solid var(--line) } .card .keys { border: 0; padding: 4px 12px 12px } .told .body { flex: 1 1 0; border: 0 }
-  .about, .about:has(.still) { height: 100%; max-height: none; flex: 0 0 auto }
 }

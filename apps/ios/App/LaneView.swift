@@ -34,6 +34,10 @@ struct LaneView: View {
     var tick = false
     var chosen = false
     var lines: Int? = 2
+    /// How many lines of what it means.
+    var subs = 2
+    /// What it looks like, at its end.
+    var picture: MiniPicture?
     /// Read by what is drawn over the lane, and not here: a card measures itself again in all its sizes when one of its parts could change its own.
     let now: () -> Push
 
@@ -74,7 +78,7 @@ private struct LaneWords: View {
         row {
             VStack(alignment: .leading, spacing: 1) {
                 Text(lane.label).font(.title3).strong().foregroundStyle(ink).lineLimit(lane.said ? 4 : lane.lines).minimumScaleFactor(0.85)
-                if let sub = lane.sub, !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(soft).lineLimit(2) }
+                if let sub = lane.sub, !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(soft).lineLimit(lane.subs) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide?($0) }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -88,6 +92,7 @@ private struct LaneWords: View {
                 }
                 .opacity(marks)
             }
+            if let picture = lane.picture { picture.frame(width: MiniPicture.size.width, height: MiniPicture.size.height).clipShape(.rect(cornerRadius: 15)).padding(.trailing, Self.gap - 18).opacity(marks) }
         }
         .padding(.leading, Self.gap + knob + 14)
         .padding(.trailing, 18)

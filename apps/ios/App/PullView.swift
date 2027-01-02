@@ -60,32 +60,6 @@ struct PullView: View {
     }
 }
 
-/// The same in a line, for a question with something over it.
-struct PullLine: View {
-    let pull: Pull
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { parts }
-            VStack(alignment: .leading, spacing: 6) { parts }
-        }
-        .font(.code(.footnote)).lineLimit(1)
-    }
-    @ViewBuilder private var parts: some View {
-        HStack(spacing: 8) {
-            Text("#\(String(pull.number))").fontWeight(.semibold).foregroundStyle(.text)
-            Changes(add: pull.add, del: pull.del)
-        }
-        // Those that failed come first.
-        ForEach(Array(pull.checks.prefix(2).enumerated()), id: \.offset) { _, check in
-            HStack(spacing: 5) {
-                Image(systemName: check.icon).foregroundStyle(check.tint).accessibilityHidden(true)
-                Text(check.name).foregroundStyle(check.state == .ok ? .body : check.tint)
-            }
-            .accessibilityElement(children: .combine).accessibilityValue(check.spoken)
-        }
-    }
-}
-
 private struct Changes: View {
     let add: Int, del: Int
     var body: some View {

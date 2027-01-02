@@ -39,8 +39,9 @@
   "DeckUITests/testLongWordsFitTheirScreen": 45,
   "DeckUITests/testAFilmIsQuietWithTheSoundOff": 36,
   "DeckUITests/testASoundIsHeardWithTheSoundOff": 32,
-  "DeckUITests/testAnAnswerByVoiceOverAFilmWithoutSound": 58,
-  "DeckUITests/testAnAnswerByVoiceStopsAFilmThatIsHeard": 51,
+  "DeckUITests/testAnAnswerByVoiceAfterAFilmWithoutSound": 58,
+  "DeckUITests/testTheMicrophoneWaitsForAFilmThatIsHeard": 51,
+  "DeckUITests/testEverythingHasTheScreenForItself": 300,
   "DeckUITests/testThePicturesOfACardComeBeforeIt": 34,
   "DeckUITests/testALongPageIsReadAtItsSize": 0,
   "DeckUITests/testFilesOpenFromTheCard": 45

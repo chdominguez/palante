@@ -3,9 +3,12 @@ import SwiftUI
 /// The gestures, learnt by doing them on sample cards. Each step lets through only its own.
 @Observable final class Lesson {
     nonisolated enum Step: Int, CaseIterable {
-        case push, undo, later, back, voice, details, ask, risky
+        // In the order they are learnt. The numbers are kept on the phone.
+        case next = 8, push = 0, undo, later, back, voice, details, ask, risky
+        var at: Int { Self.allCases.firstIndex(of: self)! }
         var move: Move {
             switch self {
+            case .next: .next
             case .push: .answer
             case .undo: .undo
             case .later: .later
@@ -18,7 +21,7 @@ import SwiftUI
         }
     }
 
-    private(set) var step: Step? = .push
+    private(set) var step: Step? = .next
     /// The step before this one has just been done.
     private(set) var praising = false
     /// Gestures that were not the one of the step, or fell short.
@@ -30,7 +33,9 @@ import SwiftUI
 
     init() {
         // The undo waits for you here.
-        model = DeckModel(SampleDeck(undoSeconds: 600))
+        let deck = SampleDeck(undoSeconds: 600)
+        deck.posts = SampleDeck.buttons
+        model = DeckModel(deck)
         model.voice.script = Self.phrase
         model.prompt = String(localized: "Why did e2e fail before?", table: "Sample")
         model.gate = { [weak self] in self?.lets($0) ?? true }
@@ -45,11 +50,12 @@ import SwiftUI
     private func lets(_ move: Move) -> Bool { move == step?.move || (step == .voice && move == .answer && model.voice.listening) }
 
     private func did(_ move: Move) {
-        guard let step, move == step.move else { return }
+        // All the pictures, until their question.
+        guard let step, move == step.move, move != .next || model.shown != nil else { return }
         // The others already felt it when their card left.
-        if [.undo, .back, .details].contains(move) { Haptics.done() }
+        if [.next, .undo, .back, .details].contains(move) { Haptics.done() }
         if move == .voice { model.forget() }
-        self.step = Step(rawValue: step.rawValue + 1)
+        self.step = Step.allCases.dropFirst(step.at + 1).first
         praising = true
         praise?.cancel()
         praise = Task {
@@ -85,6 +91,7 @@ import SwiftUI
         let green = SampleDeck.colour.options[0].label, merge = SampleDeck.merge.options[0].label
         let (later, back, details) = (String(localized: "Not now"), String(localized: "Back"), String(localized: "Details"))
         switch step {
+        case .next: return .init(title: String(localized: "Swipe the picture up"), gain: String(localized: "The question comes last"), spoken: action(String(localized: "Next")))
         case .push: return .init(title: String(localized: "Swipe \(green) to the right"), gain: String(localized: "That's your answer"), spoken: String(localized: "Double-tap \(green)"))
         case .undo: return .init(title: tap(String(localized: "Undo")))
         case .later: return .init(title: folded ? tap(later) : String(localized: "Swipe the card up"), gain: String(localized: "Leaves it for later"), spoken: action(later))
@@ -118,12 +125,12 @@ struct TutorialView: View {
             HStack(spacing: 14) {
                 HStack(spacing: 5) {
                     ForEach(Lesson.Step.allCases, id: \.self) { step in
-                        Capsule().fill(step.rawValue < (page.step?.rawValue ?? 99) ? Color.go : step == page.step ? .text : .knob).frame(height: 5)
+                        Capsule().fill(step.at < (page.step?.at ?? 99) ? Color.go : step == page.step ? .text : .knob).frame(height: 5)
                     }
                 }
                 .accessibilityElement()
                 .accessibilityLabel("Tutorial")
-                .accessibilityValue(Text(verbatim: "\(min(8, (page.step?.rawValue ?? 7) + 1))/8"))
+                .accessibilityValue(Text(verbatim: "\((page.step?.at ?? Lesson.Step.allCases.count - 1) + 1)/\(Lesson.Step.allCases.count)"))
                 Button("Skip", action: leave).strong().foregroundStyle(.muted).frame(minHeight: 44).accessibilityIdentifier("skip")
             }
             .padding(.horizontal, 24)
