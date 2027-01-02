@@ -26,6 +26,8 @@ The name is YOLO + look. *You still look at the code?* Yes, the part that needs 
 
 It works with [Orca](https://github.com/stablyai/orca) and [T3 Code](https://github.com/pingdotgg/t3code), on iPhone, iPad and any browser. Free, MIT, and it runs on your own computer: Node, with no dependencies to install and no build step.
 
+Yolook is an independent, unofficial project. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. or the makers of Orca.
+
 <table>
   <tr>
     <td width="33%"><img src="docs/images/options.png" alt="One option on a screen of its own, with its picture and what it means"></td>
@@ -129,4 +131,4 @@ Whoever gets in can answer everything, so keep the list of logins yours. The who
 
 Bugs, ideas and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-[MIT](LICENSE). Icons, font and models of others are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Yolook is an independent project, made on top of Orca and T3 Code.
+[MIT](LICENSE). Icons, font and models of others are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
