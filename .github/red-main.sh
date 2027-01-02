@@ -41,8 +41,10 @@ done
 if [ ${#prs[@]} -gt 1 ] || [ -n "$stray" ]; then
   tell "Main is red, also the second time, and it can be because of any of the changes since $green, this one among them. Nothing is reverted by itself. Somebody has to look now: $url"; exit 1
 fi
-if gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qx 'hard to undo'; then
-  tell "Main is red since this change, also the second time: $url. It is hard to undo, so nothing reverts it by itself. Somebody has to look now."; exit 1
+labels=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name')
+# Without a label, like one from a fork, it counts as hard.
+if ! grep -qx 'easy to undo' <<< "$labels" || grep -qx 'hard to undo' <<< "$labels"; then
+  tell "Main is red since this change, also the second time: $url. It is not labelled as easy to undo, so nothing reverts it by itself. Somebody has to look now."; exit 1
 fi
 tell "Main is red since this change, also the second time: $url. Without a fix on main it is reverted half an hour after it failed."
 left=$((failed + ${WAIT:-1800} - $(date +%s)))
