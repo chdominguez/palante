@@ -59,4 +59,11 @@ test('reads only what it knows', () => {
   assert.deepEqual(toJobs({ jobs: [{ state: 'running', name: 4, min: '9' }, null, { state: 'odd' }] }).jobs, [{ name: '', session: '', state: 'running', machine: '', started: 0, min: 0 }])
   assert.equal(lastSentence('# Done\n\nAll **tests** pass. See [the PR](https://x.y).'), 'See the PR.')
   assert.equal(lastSentence(''), '')
+  // A table says nothing in one row. Orca gives the whole message in one line, and cuts it anywhere.
+  assert.equal(lastSentence('It went well.\n\n| Part | Time |\n|---|---|\n| One | 2 min |'), 'It went well.')
+  assert.equal(lastSentence('Not yet. **It stopped after 45 min.** | Part | Time | |---|---| | One | 2 mi'), 'It stopped after 45 min.')
+  assert.equal(lastSentence('The times: | Part | Ti'), 'The times:')
+  assert.equal(lastSentence('All done. ## Times | Part | Time | |---|---| | One | 2 mi'), 'All done.')
+  assert.equal(lastSentence('All done. **Result** | Part | Time | |:---|---:| | One | 2 mi'), 'All done.')
+  assert.equal(lastSentence('It takes a | b.'), 'It takes a | b.')
 })

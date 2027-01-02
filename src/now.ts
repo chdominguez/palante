@@ -33,9 +33,9 @@ export function toJobs(raw: any): { jobs: Job[]; away: string[] } {
   }
 }
 
-/** The last sentence of a message, without its marks. */
+/** The last sentence of a message, without its marks nor its tables, which can come with their heading and all their rows in one line. */
 export function lastSentence(text: string) {
-  const plain = text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s>#|-]+|[*`]/gm, '').trim()
+  const plain = text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/(^|[.:!?][*`)]*[ \t])(?:[ \t]*\||[^.:!?|\n]*\|.*\|[ \t]*:?-{3}).*/gm, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s>#|-]+|[*`]/gm, '').trim()
   return [...new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(plain.split(/\n+/).at(-1)!)].map(s => s.segment.trim()).filter(Boolean).at(-1)?.slice(0, 200) ?? ''
 }
 
