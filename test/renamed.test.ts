@@ -59,10 +59,6 @@ test('the old command is still there', async () => {
   assert.match(stdout, /Old phone/)
 })
 
-test('Orca keeps the address of the deck under the id of the plugin, so it stays', () => {
-  for (const folder of ['web', 'apps/orca']) assert.equal(JSON.parse(readFileSync(join(root, folder, 'orca-plugin.json'), 'utf8')).id, 'palante')
-})
-
 test('the settings of the Mac that builds the app are found in either folder', () => {
   // Without a command it stops before it goes to any Mac, and says what it had read.
   const says = (folder: string) => {

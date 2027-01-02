@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { promisify } from 'node:util'
@@ -114,10 +115,19 @@ async function plugin([command, ...first]: string[], ...args: string[]) {
   try { return JSON.parse(reply) } catch { return { ok: false, error: { message: 'Orca is not open, or this is not one of its terminals' } } }
 }
 
+/** Its id before the project had its name. Orca keeps the address of the deck under the id, and deletes it with the plugin. */
+const OLD = 'local.palante'
+function keepAddress() {
+  const data = process.env.ORCA_USER_DATA_PATH || join(process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'orca')
+  const [from, to] = [OLD, 'local.yolook'].map(key => join(data, 'plugins-data', key, 'settings.json')) as [string, string]
+  if (existsSync(from) && !existsSync(to)) cpSync(from, to)
+}
+
 /** Adds the deck to Orca and shows it. False when it is not there to press. */
 export async function panel(command: string[]) {
   // The page needs Orca 1.4.330. An older one refuses it, and gets the panel with the code for a phone. Both have the same key, so only one stays.
   const [page, side] = [join(root, 'web'), join(root, 'apps/orca')]
+  keepAddress()
   await plugin(command, 'dev', 'unload', side)
   let load = ['dev', 'load', page], reply = await plugin(command, ...load)
   if (!reply.ok && reply.error?.code !== 'approval_required') {
@@ -133,7 +143,11 @@ export async function panel(command: string[]) {
     if (/^n/i.test(said.trim())) return false
     reply = await plugin(command, ...load, '--approve', approvalFingerprint)
   }
-  if (reply.ok) reply = await plugin(command, 'open', reply.result.pluginKey)
+  if (reply.ok) {
+    // Only now, so that there is always one: a folder loaded from another clone, and a copy.
+    for (const remove of [['dev', 'unload'], ['uninstall']]) await plugin(command, ...remove, OLD)
+    reply = await plugin(command, 'open', reply.result.pluginKey)
+  }
   if (!reply.ok) console.log(`\nNot in Orca: ${reply.error?.message.split('\n')[0]}`)
   return Boolean(reply.ok)
 }

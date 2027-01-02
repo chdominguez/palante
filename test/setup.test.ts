@@ -10,6 +10,7 @@ import { configure, panel, publish } from '../src/setup.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'yolook-'))
 after(() => rmSync(root, { recursive: true }))
+process.env.ORCA_USER_DATA_PATH = join(root, 'orca-data')
 
 /** Tailscale, as far as the setup sees it. What it is told to serve goes to a file. */
 function tailscale(login: string, state = 'Running') {
@@ -72,12 +73,12 @@ function run(name: string, host: string, programs: Record<string, string>) {
 }
 
 test('Orca gets the page without Tailscale too', async () => {
-  const { home, done } = run('alone', 'orca', { orca: `echo "$*" >> "$HOME/calls"\necho '{"ok":true,"result":{"pluginKey":"local.palante","agents":[],"worktrees":[],"repos":[]}}'` })
+  const { home, done } = run('alone', 'orca', { orca: `echo "$*" >> "$HOME/calls"\necho '{"ok":true,"result":{"pluginKey":"local.yolook","agents":[],"worktrees":[],"repos":[]}}'` })
   const { stdout } = await done
   process.kill(Number(readFileSync(join(home, '.local/state/yolook/serve.log'), 'utf8').match(/process (\d+)/)![1]))
   assert.match(stdout, /Only this computer can open it/)
   assert.doesNotMatch(stdout, /phone"|Scan this/)
-  assert.match(readFileSync(join(home, 'calls'), 'utf8'), /^plugin open local\.palante/m)
+  assert.match(readFileSync(join(home, 'calls'), 'utf8'), /^plugin open local\.yolook/m)
 })
 
 test('without the command of T3 Code, the setup says how to get it', async () => {
@@ -91,18 +92,49 @@ test('Orca gets the page, and the panel when it is too old for it', async () => 
     writeFileSync(orca, `#!/bin/sh
 echo "$*" >> '${calls}'
 case "$*" in
-  *"load ${clone}/web"*) ${version === 'old' ? `echo '{"ok":false,"error":{"code":"plugin_invalid","message":"requires Orca >=1.4.330"}}'; exit 1` : `echo '{"ok":true,"result":{"pluginKey":"local.palante"}}'`} ;;
-  *) echo '{"ok":true,"result":{"pluginKey":"local.palante"}}' ;;
+  *"load ${clone}/web"*) ${version === 'old' ? `echo '{"ok":false,"error":{"code":"plugin_invalid","message":"requires Orca >=1.4.330"}}'; exit 1` : `echo '{"ok":true,"result":{"pluginKey":"local.yolook"}}'`} ;;
+  *) echo '{"ok":true,"result":{"pluginKey":"local.yolook"}}' ;;
 esac`, { mode: 0o755 })
     assert.equal(await panel([orca]), true)
     return readFileSync(calls, 'utf8').trim().split('\n').map(line => line.replace('plugin ', '').replace(' --json', '').replace(`${clone}/`, ''))
   }
-  assert.deepEqual(await run('new'), ['dev unload apps/orca', 'dev load web', 'open local.palante'])
-  assert.deepEqual(await run('old'), ['dev unload apps/orca', 'dev load web', 'dev unload web', 'dev load apps/orca', 'open local.palante'])
+  const old = ['dev unload local.palante', 'uninstall local.palante']
+  assert.deepEqual(await run('new'), ['dev unload apps/orca', 'dev load web', ...old, 'open local.yolook'])
+  assert.deepEqual(await run('old'), ['dev unload apps/orca', 'dev load web', 'dev unload web', 'dev load apps/orca', ...old, 'open local.yolook'])
+})
+
+test('the plugin with the old id leaves its address to the new one, and goes only when that one is in', async () => {
+  const data = join(process.env.ORCA_USER_DATA_PATH!, 'plugins-data'), saved = (key: string) => join(data, key, 'settings.json')
+  const orca = join(root, 'orca-renamed')
+  const answers = (load: string) => writeFileSync(orca, `#!/bin/sh
+case "$*" in
+  *"dev load "*) echo '${load}' ;;
+  *"uninstall local.palante"*) rm -r '${data}/local.palante'; echo '{"ok":true,"result":{}}' ;;
+  *) echo '{"ok":true,"result":{}}' ;;
+esac`, { mode: 0o755 })
+  const old = '{"address":"https://deck.example.com"}'
+  mkdirSync(join(data, 'local.palante'), { recursive: true })
+  writeFileSync(saved('local.palante'), old, { mode: 0o600 })
+
+  answers('{"ok":false,"error":{"code":"approval_required","message":"approve it"}}')
+  assert.equal(await panel([orca]), false)
+  assert.equal(readFileSync(saved('local.palante'), 'utf8'), old, 'not approved: the old one stays')
+
+  answers('{"ok":true,"result":{"pluginKey":"local.yolook"}}')
+  assert.equal(await panel([orca]), true)
+  assert.equal(existsSync(saved('local.palante')), false)
+  assert.equal(readFileSync(saved('local.yolook'), 'utf8'), old)
+
+  writeFileSync(saved('local.yolook'), '{"address":"https://other.example.com"}')
+  mkdirSync(join(data, 'local.palante'))
+  writeFileSync(saved('local.palante'), old)
+  await panel([orca])
+  assert.match(readFileSync(saved('local.yolook'), 'utf8'), /other/, 'an address you gave later stays')
 })
 
 test('the two folders for Orca share one file, as each is installed alone', () => {
   const read = (path: string) => readFileSync(join(import.meta.dirname, '..', path), 'utf8')
   assert.equal(read('web/panel.mjs'), read('apps/orca/worker.mjs'))
+  assert.equal(JSON.parse(read('web/orca-plugin.json')).id, JSON.parse(read('apps/orca/orca-plugin.json')).id)
   for (const [, path] of read('web/worker.mjs').matchAll(/from '(\.[^']*)'/g)) assert.match(path!, /^\.\/[^/]+$/, 'nothing from outside the folder')
 })
