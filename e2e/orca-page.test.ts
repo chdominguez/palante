@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { after, afterEach, beforeEach, test as run } from 'node:test'
 import playwright, { type BrowserContext, type Page } from 'playwright'
 import { createApp } from '../src/server.ts'
@@ -25,10 +26,10 @@ let world: ReturnType<typeof setup>, server: Server, origin: string, up: boolean
 let context: BrowserContext, page: Page, settings: Record<string, string>, handlers: Map<string, Handler>, outside: string[], opened: string[], closing: AbortController
 let errors: string[]
 
-const worker = (address: string) => {
+const worker = (address: string, start = activate) => {
   settings = { address }
   handlers = new Map()
-  activate({
+  start({
     settings: { get: async (key: string) => settings[key], set: async (key: string, value: string) => { settings[key] = value } },
     panels: { handle: (name: string, answer: Handler) => handlers.set(name, answer) },
   })
@@ -297,6 +298,23 @@ test('a server that goes says so, and the page goes on when it is back', async (
   await say(COLOUR)
   await title('Red or blue?')
   await page.locator('.trouble').waitFor({ state: 'detached' })
+})
+
+test('the folder of the page alone asks where the server is, and says how to get one', async () => {
+  const alone = join(folder, 'alone')
+  cpSync(web, alone, { recursive: true })
+  worker('', (await import(pathToFileURL(join(alone, 'worker.mjs')).href)).default)
+  await enter()
+  const link = page.getByRole('link', { name: 'Install the server' })
+  await link.click()
+  await until(() => opened.length, 'the browser opens')
+  assert.match(opened[0]!, /yolook#install$/)
+  await shot('alone')
+  await say(COLOUR)
+  await page.getByRole('textbox', { name: 'Yolook address' }).fill(origin)
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await title('Red or blue?')
+  assert.equal(await link.count(), 0)
 })
 
 test('a narrow window has one column', async () => {

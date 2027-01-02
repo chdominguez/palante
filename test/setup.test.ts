@@ -99,7 +99,7 @@ esac`, { mode: 0o755 })
     assert.equal(await panel([orca]), true)
     return readFileSync(calls, 'utf8').trim().split('\n').map(line => line.replace('plugin ', '').replace(' --json', '').replace(`${clone}/`, ''))
   }
-  const old = ['dev unload local.palante', 'uninstall local.palante']
+  const old = ['dev unload local.palante', 'uninstall local.palante', 'uninstall chdominguez.yolook']
   assert.deepEqual(await run('new'), ['dev unload apps/orca', 'dev load web', ...old, 'open local.yolook'])
   assert.deepEqual(await run('old'), ['dev unload apps/orca', 'dev load web', 'dev unload web', 'dev load apps/orca', ...old, 'open local.yolook'])
 })
