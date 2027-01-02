@@ -873,6 +873,19 @@ import WebKit
         #expect(page.size.width == 372 && page.full == 120 && page.travel == 1400)
         #expect(fit(372, 400, page: true).travel == 0)
     }
+
+    @Test func twoFingersBringAPictureNearerUntilTheyLetGo() {
+        let nearer = Nearer(), stage = CGSize(width: 400, height: 800)
+        func pinch(_ scale: CGFloat) { nearer.follow(Pinch.Hold(scale: scale, start: CGPoint(x: 100, y: 200), now: CGPoint(x: 130, y: 180)), on: stage, calm: true) }
+        pinch(3)
+        #expect(nearer.scale == 3 && nearer.anchor == UnitPoint(x: 0.25, y: 0.25) && nearer.by == CGSize(width: 30, height: -20), "it grows from between the fingers and goes with them")
+        pinch(0.5)
+        #expect(nearer.scale == 1, "never smaller than its place")
+        pinch(20)
+        #expect(nearer.scale == 8)
+        nearer.follow(nil, on: stage, calm: true)
+        #expect(nearer.scale == 1 && nearer.by == .zero)
+    }
 }
 
 /// The pictures, the films and the files of a card. One at a time: the sound of the phone is only one.

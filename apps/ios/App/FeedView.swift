@@ -63,9 +63,10 @@ struct TileView: View {
     @State private var lost = false
     @State private var again = 0
     @State private var open: Opened?
-    /// A long picture is at its end.
-    @State private var down = false
+    /// How much of a long picture has gone by, 0 to 1.
+    @State private var gone: CGFloat = 0
     @State private var foot: CGFloat = 150
+    @State private var nearer = Nearer()
     @Environment(\.self) private var look
     @Environment(\.scenePhase) private var phase
 
@@ -92,6 +93,7 @@ struct TileView: View {
             .onDisappear {
                 film?.rewind()
                 model.sound(post.id, false)
+                if tile.main { model.pinched = false }
             }
     }
     private var whole: some View {
@@ -105,20 +107,21 @@ struct TileView: View {
         paused = !(tile.main && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
         guard !tile.main else { return }
         film?.rewind()
-        down = false
+        gone = 0
+        model.pinched = false
     }
     private func sound() {
         if plays { film?.play() } else { film?.pause() }
         model.sound(post.id, plays, loud: Film.loud())
     }
-    private var roams: Bool { tile.main && (fit?.travel ?? 0) > 0 }
+    private var roams: Bool { tile.main && (fit?.travel ?? 0) > 0 && !model.pinched }
     private func roam() async {
         guard roams, let travel = fit?.travel, !model.calm, !UIAccessibility.isVoiceOverRunning else { return }
         try? await Task.sleep(for: .seconds(1))
         guard !Task.isCancelled else { return }
         // Slow enough to read it, and never so long that nobody waits for the end.
-        let time: Double = min(14, max(2, Double(travel) / 130))
-        withAnimation(.easeInOut(duration: time)) { down = true }
+        let time: Double = min(14, max(2, Double(travel * (1 - gone)) / 130))
+        withAnimation(.easeInOut(duration: time)) { gone = 1 }
     }
 
     private func load() async {
@@ -163,11 +166,27 @@ struct TileView: View {
                 .frame(width: fit.size.width, height: fit.size.height)
                 .clipShape(.rect(cornerRadius: isPage ? 14 : 0))
                 .modifier(Cut(more: picture?.more == true))
-                .modifier(Rising(model: model, post: post.id, full: fit.full, risen: fit.risen + (down ? shift(fit) : 0)))
-                .offset(y: down ? -fit.travel : 0)
+                .modifier(Rising(model: model, post: post.id, full: fit.full, risen: fit.risen + gone * shift(fit)))
+                .modifier(Passing(gone: gone, travel: fit.travel, nearer: nearer))
                 // One longer than the screen would push the rest up.
                 .frame(width: model.stage.width, height: model.stage.height, alignment: .top)
+                .modifier(Near(nearer: nearer))
             }
+            over.opacity(model.pinched ? 0 : 1).animation(.smooth(duration: 0.15), value: model.pinched)
+        }
+        .gesture(Pinch { hold in
+            if model.pinched != (hold != nil) {
+                model.pinched = hold != nil
+                // It stays where it is while it is looked at, and then goes on from there.
+                if model.pinched { gone = nearer.gone }
+            }
+            nearer.follow(hold, on: model.stage, calm: model.calm)
+        })
+        .environment(\.colorScheme, .dark)
+    }
+    /// What is over the picture, and would be in the way of who looks closer.
+    private var over: some View {
+        ZStack(alignment: .top) {
             LinearGradient(colors: [.black.opacity(isPage ? 0.9 : 0.5), .black.opacity(isPage ? 0.6 : 0.25), .clear], startPoint: .top, endPoint: .bottom).frame(height: insets.top + 70)
             state.frame(height: model.stage.height * 0.8)
             VStack {
@@ -183,7 +202,6 @@ struct TileView: View {
                     .modifier(Coming(model: model, post: post.id)).accessibilityHidden(true)
             }
         }
-        .environment(\.colorScheme, .dark)
     }
     /// Over its question a long one goes on until its end is seen in what is left.
     private func shift(_ fit: Fit) -> CGFloat {
@@ -330,6 +348,41 @@ private struct Coming: ViewModifier {
     let model: DeckModel
     let post: String
     func body(content: Content) -> some View { content.opacity(model.seat(of: post).rise) }
+}
+/// How much closer two fingers have brought a picture. It goes back when they let go.
+@Observable final class Nearer {
+    private(set) var scale: CGFloat = 1
+    private(set) var anchor = UnitPoint.center
+    private(set) var by = CGSize.zero
+    /// How much of a long one has gone by on screen, also halfway.
+    @ObservationIgnored var gone: CGFloat = 0
+
+    func follow(_ pinch: Pinch.Hold?, on stage: CGSize, calm: Bool) {
+        guard let pinch else {
+            guard scale != 1 || by != .zero else { return }
+            return withAnimation(calm ? nil : .spring(response: 0.32, dampingFraction: 0.9)) { (scale, by) = (1, .zero) }
+        }
+        anchor = UnitPoint(x: pinch.start.x / max(1, stage.width), y: pinch.start.y / max(1, stage.height))
+        scale = min(8, max(1, pinch.scale))
+        by = CGSize(width: pinch.now.x - pinch.start.x, height: pinch.now.y - pinch.start.y)
+    }
+}
+private struct Near: ViewModifier {
+    let nearer: Nearer
+    func body(content: Content) -> some View { content.scaleEffect(nearer.scale, anchor: nearer.anchor).offset(nearer.by) }
+}
+private struct Passing: ViewModifier, Animatable {
+    var gone: CGFloat
+    let travel: CGFloat
+    let nearer: Nearer
+    var animatableData: CGFloat {
+        get { gone }
+        set { gone = newValue }
+    }
+    func body(content: Content) -> some View {
+        nearer.gone = gone
+        return content.offset(y: -travel * gone)
+    }
 }
 struct Seated: ViewModifier {
     let model: DeckModel

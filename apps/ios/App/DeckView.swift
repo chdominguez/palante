@@ -91,8 +91,8 @@ struct DeckView: View {
 
     /// What is behind the buttons is dark, whatever the phone is in.
     private var pictured: Bool { model.main?.isPicture == true }
-    /// A film that has the screen for itself.
-    private var watching: Bool { model.post != nil && model.playing != nil }
+    /// A film that has the screen for itself, or anything that two fingers bring nearer.
+    private var watching: Bool { model.pinched || model.post != nil && model.playing != nil }
     private var asking: String { model.confirming.map { "\(label($0))?" } ?? "" }
     private func label(_ lane: LaneID) -> String {
         switch lane {
