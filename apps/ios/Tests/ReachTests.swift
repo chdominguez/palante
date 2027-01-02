@@ -17,11 +17,86 @@ import Testing
         #expect(Reach.pulled(-97))
         #expect(!Reach.pulled(200))
     }
-    @Test func theHandFeelsEightSteps() {
-        let steps = stride(from: 0.0, through: 300, by: 2).map { Reach.notch($0, width: 360, risky: true) }
-        #expect(steps == steps.sorted())
-        #expect(Set(steps) == Set(0...8))
-        #expect(Reach.notch(268, width: 360, risky: true) == 7, "the last one is the answer")
+    @Test func theHandFeelsEveryStep() {
+        for risky in [false, true] {
+            let steps = stride(from: 0.0, through: 300, by: 0.5).map { Reach.notch($0, width: 360, risky: risky) }
+            #expect(steps == steps.sorted())
+            #expect(Set(steps) == Set(0...12))
+        }
+        #expect(Reach.notch(268, width: 360, risky: true) == 11, "the last one is the answer")
+    }
+    @Test func aQuickShortPushCounts() {
+        func thrown(_ x: CGFloat, _ speed: CGFloat, down: CGFloat = 0, risky: Bool = false) -> Bool { Reach.thrown(x, speed: CGPoint(x: speed, y: down), width: 360, risky: risky) }
+        #expect(thrown(90, 1000))
+        #expect(!thrown(90, 400), "slow")
+        #expect(!thrown(30, 3000), "a touch that slips")
+        #expect(!thrown(90, 1000, down: 900), "it was for something else")
+        #expect(!thrown(260, 5000, risky: true), "a risky one is never thrown")
+        #expect(!thrown(-90, -1000))
+    }
+    @Test func theKnobFallsBehindAndNeverGoesBack() {
+        for risky in [false, true] {
+            let places = stride(from: 0.0, through: 300, by: 1).map { Reach.held($0, width: 360, risky: risky) }
+            #expect(places == places.sorted())
+            #expect(zip(places, stride(from: 0.0, through: 300, by: 1)).allSatisfy { $0 <= $1 })
+        }
+        #expect(Reach.held(-80, width: 360, risky: true) == -80)
+    }
+}
+
+@MainActor @Suite struct HandTests {
+    private let hand = Hand()
+    private func drag(_ way: [CGFloat], risky: Bool = false, pulls: Bool = false) {
+        hand.began()
+        for x in way { hand.moved(x, width: 360, risky: risky, pulls: pulls) }
+    }
+    private func ends(_ speed: CGFloat = 0, cancelled: Bool = false) -> Bool { hand.ended(cancelled: cancelled, speed: CGPoint(x: speed, y: 0)) }
+
+    @Test func aReadyLaneLetsGoALittleLater() {
+        drag([10, 190])
+        #expect(hand.ready)
+        hand.moved(175, width: 360, risky: false, pulls: false)
+        #expect(hand.ready, "it does not tremble at the point")
+        hand.moved(160, width: 360, risky: false, pulls: false)
+        #expect(!hand.ready && !ends())
+    }
+    @Test func aQuickOneIsSentAndOneThrownBackIsNot() {
+        drag([10, 60, 95])
+        #expect(!hand.ready && ends(1100))
+        drag([10, 95])
+        #expect(!ends(1100, cancelled: true))
+        drag([10, 250])
+        #expect(!ends(-900))
+    }
+    @Test func aRiskyOneIsHeldAtItsEnd() async {
+        drag([10, 150, 300], risky: true)
+        #expect(!hand.ready && hand.hold == 1, "it closes while it is held")
+        #expect(!ends(3000) && hand.unsent, "however quick, going by is not enough")
+        drag([10, 300, 200], risky: true)
+        #expect(hand.hold == 0, "and opens when it leaves")
+        drag([10, 150, 300], risky: true)
+        try? await Task.sleep(for: .seconds(Hand.wait * 3))
+        #expect(hand.ready && !ends(2500), "a stall is not a finger that waits")
+        drag([10, 150, 300], risky: true)
+        try? await Task.sleep(for: .seconds(Hand.wait * 3))
+        #expect(hand.ready && ends() && !hand.unsent)
+        drag([10, 150, 300], risky: true)
+        #expect(hand.ended(cancelled: false, speed: .zero, rested: Hand.wait), "held, in an app that had no time to see it")
+        drag([10, 150, 300], risky: true)
+        #expect(!hand.ended(cancelled: true, speed: .zero, rested: 1))
+        drag([10, 30], risky: true)
+        #expect(!ends() && !hand.unsent, "a touch has nothing to say")
+        drag([10, 300, 200], risky: true)
+        try? await Task.sleep(for: .seconds(Hand.wait * 3))
+        #expect(!hand.ready, "it has to stay there")
+    }
+    @Test func theKnobStartsWhereItWas() {
+        drag([14])
+        #expect(hand.push == 0)
+        drag([14, 100])
+        #expect(hand.push > 90)
+        drag([-14, -120], pulls: true)
+        #expect(hand.push == -120 && ends())
     }
 }
 

@@ -93,15 +93,19 @@ import WebKit
 
     @Test func theFingerDecidesByDistance() async {
         await model.later() // merge: its first lane is risky
-        func drag(_ x: CGFloat, _ lane: LaneID, cancelled: Bool = false) async {
+        func drag(_ x: CGFloat, _ lane: LaneID, held: Bool = true, speed: CGFloat = 0, cancelled: Bool = false) async {
             model.began(vertical: false, lane: lane)
             model.moved(CGSize(width: x, height: 0), width: 360)
-            model.ended(cancelled: cancelled)
+            if held { try? await Task.sleep(for: .seconds(Hand.wait * 3)) }
+            model.ended(cancelled: cancelled, speed: CGPoint(x: speed, y: 0))
             try? await Task.sleep(for: .milliseconds(300))
         }
         let before = service.log.count
         await drag(240, .option(0))
         #expect(service.log.count == before, "a risky lane needs the whole way")
+        await drag(300, .option(0), held: false, speed: 4000)
+        #expect(service.log.count == before && model.push == 0, "and a moment there")
+        #expect(model.returned == .option(0), "and it says that nothing was sent")
         await drag(300, .option(0), cancelled: true)
         #expect(service.log.count == before, "a touch the system took away is not an answer")
         await drag(-120, .option(0))

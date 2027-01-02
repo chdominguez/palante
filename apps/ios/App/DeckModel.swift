@@ -87,8 +87,14 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     // The finger
     private(set) var lane: LaneID?
-    private(set) var push: CGFloat = 0
-    private(set) var ready = false
+    let hand = Hand()
+    var push: CGFloat { hand.push }
+    var ready: Bool { hand.ready }
+    /// The lane under a finger that has not moved yet.
+    private(set) var touched: LaneID?
+    /// A risky lane that has just come back, and says that nothing was sent.
+    private(set) var returned: LaneID?
+    @ObservationIgnored private var telling: Task<Void, Never>?
     private(set) var holding = false
     /// How far the finger has moved the feed, and what is over a question.
     private(set) var drag: CGFloat = 0
@@ -103,14 +109,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     var covered: Bool { away || playing == Self.file || looking || composer != nil || creating != nil || details != nil || confirming != nil }
     @ObservationIgnored private(set) lazy var pictures = Pictures { [service] in try await service.file(of: $0) }
     @ObservationIgnored private var by = CGSize.zero
-    @ObservationIgnored private var notch = 0
     @ObservationIgnored private var vertical = false
 
     // Set by the view
     @ObservationIgnored var size = CGSize(width: 390, height: 844)
     /// Without what is beside the feed on a wide screen.
     var stage = CGSize(width: 390, height: 844)
-    @ObservationIgnored var calm = false
+    @ObservationIgnored var calm = false { didSet { hand.calm = calm } }
 
     // The tutorial
     @ObservationIgnored var gate: ((Move) -> Bool)?
@@ -250,7 +255,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             }
             drag = 0
             slide = 0
-            push = 0
+            hand.clear()
+            returned = nil
             arrange()
             moving = [old, main?.id].compactMap(\.self)
         }
@@ -482,25 +488,25 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     }
 
     /// Does it, takes the card away and brings what comes next.
-    @discardableResult private func leave(_ card: Card, _ action: Action, saying label: String? = nil) async -> Bool {
+    @discardableResult private func leave(_ card: Card, _ action: Action, saying label: String? = nil, _ landing: Task<Void, Never>? = nil) async -> Bool {
         guard !busy else { return false }
         busy = true
         do { try await service.act(card.id, action) } catch {
+            await landing?.value
             Haptics.failed()
             composer?.sending = false
             say(Say.trouble(error))
+            sent = nil
             rest()
             await load()
             busy = false
-            sent = nil
             settle()
             return false
         }
         composer = nil
         draft = nil
-        Haptics.done()
         // Time to see the lane full.
-        if !calm { try? await Task.sleep(for: .milliseconds(160)) }
+        if let landing { await landing.value } else if !calm { try? await Task.sleep(for: .milliseconds(160)) }
         let step = Step(id: card.id, action: .undo, until: label == nil ? .distantPast : .now + (deck?.undoSeconds ?? 5))
         take(card.id)
         busy = false
@@ -541,29 +547,43 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         land(id)
     }
 
-    private func answer(_ card: Card, _ action: Action, _ label: String, _ move: Move) async {
-        if await leave(card, action, saying: label) { did?(move) }
+    private func answer(_ card: Card, _ action: Action, _ label: String, _ move: Move, _ landing: Task<Void, Never>? = nil) async {
+        if await leave(card, action, saying: label, landing) { did?(move) }
     }
 
     /// A lane pushed all the way, or named aloud.
-    func push(_ lane: LaneID) async {
+    func push(_ lane: LaneID, speed: CGFloat = 0) async {
         guard let card = shown, !busy else { return }
-        if let half = half(card) { return await pick(lane, half, card) }
-        guard !card.picker else { return }
+        if let go = outcome(lane, card) { await go(launch(lane, card, speed)) } else if !holding { rest(speed) }
+    }
+    /// Sends the knob to its end and shows it there for a moment. The server hears of it meanwhile.
+    private func launch(_ lane: LaneID, _ card: Card, _ speed: CGFloat) -> Task<Void, Never> {
+        holding = false
+        self.lane = lane
+        let time = hand.launch(speed, over: size.width), spot = Spot.lane(lane, card: place(card))
+        return Task {
+            if time > 0 { try? await Task.sleep(for: .seconds(time), tolerance: .zero) }
+            sent = spot
+            Haptics.land()
+            if !calm { try? await Task.sleep(for: .milliseconds(220)) }
+        }
+    }
+    /// What goes on while the lane lands. Nothing when it has to go back: it marks an option, or opens a box.
+    private func outcome(_ lane: LaneID, _ card: Card) -> ((Task<Void, Never>) async -> Void)? {
+        if let half = half(card) { return pick(lane, half, card) }
+        guard !card.picker else { return nil }
         switch lane {
-        case .next: return
+        case .next: return nil
         case .other:
-            guard card.finished == nil else { return }
+            guard card.finished == nil else { return nil }
             let text = words
-            if text.isEmpty { return compose(.answer) }
-            sent = .lane(.other, card: place(card))
-            await answer(card, .reply(text), text, .answer)
+            if text.isEmpty { compose(.answer); return nil }
+            return { await self.answer(card, .reply(text), text, .answer, $0) }
         case .option(let i):
-            guard card.options.indices.contains(i) else { return }
+            guard card.options.indices.contains(i) else { return nil }
             let move: Move = card.options[i].risky ? .risky : .answer
-            guard gate?(move) ?? true else { return nudge(lane) }
-            sent = .lane(lane, card: place(card))
-            await answer(card, .answer(option: i), card.options[i].label, move)
+            guard gate?(move) ?? true else { nudge(lane); return nil }
+            return { await self.answer(card, .answer(option: i), card.options[i].label, move, $0) }
         }
     }
 
@@ -581,32 +601,41 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         withAnimation(calm ? nil : .smooth(duration: 0.2)) { halves[card.id] = half }
     }
 
-    private func pick(_ lane: LaneID, _ now: Half, _ card: Card) async {
+    private func pick(_ lane: LaneID, _ now: Half, _ card: Card) -> ((Task<Void, Never>) async -> Void)? {
         var half = now
         switch lane {
         case .option(let i):
-            guard half.ask.options.indices.contains(i) else { return }
+            guard half.ask.options.indices.contains(i) else { return nil }
             if half.ask.several {
                 if half.choice.options.contains(i) { half.choice.options.removeAll { $0 == i } } else { half.choice.options.append(i) }
                 Haptics.nudge()
-                return keep(half, card)
+                keep(half, card)
+                return nil
             }
             half.choice = Choice(options: [i])
         case .other:
-            guard !half.ask.fixed else { return }
-            if half.choice.text.isEmpty || half.ask.several { return compose(.answer) }
+            guard !half.ask.fixed else { return nil }
+            if half.choice.text.isEmpty || half.ask.several { compose(.answer); return nil }
         case .next:
-            guard half.ask.several, half.choice.count > 0 else { return }
+            guard half.ask.several, half.choice.count > 0 else { return nil }
         }
         keep(half, card)
-        if !half.last { return step(by: 1) }
-        sent = .lane(lane, card: place(card))
-        await answer(card, .steps(half.choices), half.said, .answer)
+        if half.last { return { await self.answer(card, .steps(half.choices), half.said, .answer, $0) } }
+        return { landing in
+            self.busy = true
+            await landing.value
+            self.busy = false
+            self.hand.clear()
+            self.lane = nil
+            // Its lane stays at its end while the question leaves.
+            self.step(by: 1)
+        }
     }
 
     func step(by: Int) {
         guard let card = shown, !busy, var half = half(card), half.asks.indices.contains(half.at + by) else { return }
         half.at += by
+        if by < 0 { sent = nil }
         Haptics.nudge()
         keep(half, card)
         AccessibilityNotification.ScreenChanged().post()
@@ -844,6 +873,12 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     // The finger
 
+    /// A finger is down, and may still be for anything.
+    func touch(_ lane: LaneID?) {
+        touched = busy ? nil : lane
+        if touched != nil { Haptics.prepare() }
+    }
+
     /// The first points decide: along a lane or what is over the question, or the whole feed.
     func began(vertical: Bool, lane: LaneID?) {
         guard !busy else { return }
@@ -853,10 +888,10 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         self.lane = vertical ? nil : lane
         // With nothing chosen there is no going on.
         if lane == .next, shown.flatMap(half)?.choice.count == 0 { self.lane = nil }
-        notch = 0
+        if self.lane == nil { touched = nil } else { hand.began() }
+        returned = nil
         // What can no longer be undone does not come back.
         arrange()
-        Haptics.prepare()
     }
 
     func moved(_ by: CGSize, width: CGFloat) {
@@ -866,38 +901,39 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             // With nothing there, it resists.
             drag = by.height * (can(by.height > 0) ? 1 : 0.25)
         } else if let lane {
-            push = min(max(by.width, shown?.canAsk == true ? -(width - Reach.knob) : 0), width - Reach.knob)
-            let risky = isRisky(lane)
-            let now = Reach.notch(push, width: width, risky: risky)
-            if now != notch, now < 8, now > 0 { Haptics.notch(now, risky: risky) }
-            notch = now
-            turn(ready: now == 8 || (Reach.pulled(push) && shown?.canAsk == true), risky: risky && push > 0)
+            hand.moved(by.width, width: width, risky: isRisky(lane), pulls: shown?.canAsk == true)
         } else if let shown, !about(shown.id).isEmpty {
             slide = by.width * (about(shown.id).indices.contains(strip(shown.id) + (by.width < 0 ? 1 : -1)) ? 1 : 0.25)
         }
     }
 
-    private func turn(ready now: Bool, risky: Bool) {
-        guard now != ready else { return }
-        ready = now
-        now ? Haptics.ready(risky: risky) : Haptics.unready()
-    }
-
-    func ended(cancelled: Bool, speed: CGPoint = .zero) {
+    func ended(cancelled: Bool, speed: CGPoint = .zero, rested: Double = 0) {
         guard holding else { return }
-        let (go, lane, push) = (ready && !cancelled, lane, push)
+        let lane = lane, push = push, go = lane != nil && hand.ended(cancelled: cancelled, speed: speed, rested: rested)
         holding = false
-        ready = false
+        touched = nil
         /// A flick is enough, unless it goes back.
         func far(_ by: CGFloat, _ speed: CGFloat) -> Bool { !cancelled && (abs(speed) > 250 && abs(by) > 20 ? (speed < 0) == (by < 0) : abs(by) > Reach.away) }
         if vertical, far(by.height, speed.y) { return by.height < 0 ? forward() : backward() }
         if slide != 0, far(by.width, speed.x) { return turn(by: by.width < 0 ? 1 : -1) }
         guard go, let lane else {
             if !cancelled, slide == 0 { missed?() }
-            return rest()
+            if let lane, hand.unsent { tell(lane) }
+            return rest(speed.x)
         }
-        rest()
-        if push > 0 { Task { await self.push(lane) } } else { pull(lane) }
+        guard push <= 0 else { Task { await self.push(lane, speed: speed.x) }; return }
+        rest(speed.x)
+        pull(lane)
+    }
+
+    private func tell(_ lane: LaneID) {
+        returned = lane
+        AccessibilityNotification.Announcement(String(localized: "Not sent")).post()
+        telling?.cancel()
+        telling = Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Task.isCancelled { returned = nil }
+        }
     }
 
     /// Asks about a lane. Pulling your own words sends them as the question.
@@ -907,12 +943,12 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         else { compose(.ask) }
     }
 
-    private func rest() {
+    private func rest(_ speed: CGFloat = 0) {
         withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.78)) {
-            push = 0
             drag = 0
             slide = 0
         }
+        hand.rest(speed)
         lane = nil
     }
 

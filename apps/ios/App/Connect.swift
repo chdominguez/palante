@@ -7,11 +7,6 @@ import VisionKit
 /// The first thing on screen: the way in is already a push.
 struct WelcomeView: View {
     let begin: () -> Void
-    @State private var push: CGFloat = 0
-    @State private var width: CGFloat = 340
-    @State private var sent = false
-    @State private var nudges = 0
-    private var ready: Bool { Reach.pushed(push, width: width, risky: false) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,39 +15,15 @@ struct WelcomeView: View {
             Spacer()
             Text(App.name).font(.system(.largeTitle, weight: .semibold)).tracking(-1).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
             Text("Your agents ask, you push").font(.title3).foregroundStyle(.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 6).padding(.bottom, 36)
-            LaneView(label: String(localized: "Start"), look: .send, push: push, ready: ready, sent: sent, nudges: nudges)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .contentShape(.rect)
-                .onTapGesture { nudges += 1; Haptics.nudge() }
-                .pointed(push == 0 && !sent)
-                .gesture(CardPan(sideways: true, handle: pan))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Start").accessibilityAddTraits(.isButton).accessibilityAction(.default, go)
-                .accessibilityIdentifier("start")
+            SendLane(label: String(localized: "Start"), id: "start", pointed: true) {
+                try? await Task.sleep(for: .milliseconds(260))
+                begin()
+            }
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 20).padding(.bottom, 24)
         .frame(maxWidth: 560).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ink)
-    }
-
-    private func pan(_ phase: CardPan.Phase) {
-        switch phase {
-        case .began: Haptics.prepare()
-        case .moved(let by):
-            let before = ready
-            push = min(max(0, by.width), width - Reach.knob)
-            if ready != before { ready ? Haptics.ready(risky: false) : Haptics.unready() }
-        case .ended(let cancelled, _):
-            let done = ready && !cancelled
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { push = 0 }
-            if done { go() }
-        }
-    }
-    private func go() {
-        sent = true
-        Haptics.done()
-        Task { try? await Task.sleep(for: .milliseconds(260)); begin() }
     }
 }
 

@@ -168,13 +168,9 @@ struct ComposerView: View {
     /// What it was about, to go on showing it while the sheet leaves.
     @State var last: DeckModel.Composer
     @FocusState private var writing: Bool
-    @State private var push: CGFloat = 0
-    @State private var width: CGFloat = 340
-    @State private var nudges = 0
     @State private var height: CGFloat = 280
 
     private var now: DeckModel.Composer { model.composer ?? last }
-    private var ready: Bool { Reach.pushed(push, width: width, risky: false) }
 
     var body: some View {
         let text = Binding { now.text } set: { model.composer?.text = $0 }
@@ -195,16 +191,7 @@ struct ComposerView: View {
             EnclosureRow(files: now.files)
             HStack(spacing: 10) {
                 if model.deck?.canAttach == true, !model.teaching { ClipButton(files: now.files) }
-                LaneView(label: now.go, look: .send, push: push, ready: ready, sent: now.sending, nudges: nudges)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                    .contentShape(.rect)
-                    .onTapGesture { nudges += 1; Haptics.nudge() }
-                    .pointed(model.teaching && push == 0 && !now.sending)
-                    .gesture(CardPan(sideways: true, handle: pan))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(now.go).accessibilityAddTraits(.isButton)
-                    .accessibilityAction { Task { await model.submit() } }
-                    .accessibilityIdentifier("send")
+                SendLane(label: now.go, id: "send", pointed: model.teaching, missed: { model.missed?() }) { await model.submit() }
             }
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, model.teaching ? 44 : 12)
@@ -219,19 +206,5 @@ struct ComposerView: View {
         // The tutorial has already written it.
         .onAppear { writing = !model.teaching }
         .onChange(of: "\(now.sending)\(now.text)") { last = now }
-    }
-
-    private func pan(_ phase: CardPan.Phase) {
-        switch phase {
-        case .began: Haptics.prepare()
-        case .moved(let by):
-            let before = ready
-            push = min(max(0, by.width), width - Reach.knob)
-            if ready != before { ready ? Haptics.ready(risky: false) : Haptics.unready() }
-        case .ended(let cancelled, _):
-            let go = ready && !cancelled
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { push = 0 }
-            if go { Task { await model.submit() } } else if !cancelled { model.missed?() }
-        }
     }
 }

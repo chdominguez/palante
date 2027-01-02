@@ -92,7 +92,7 @@ import SwiftUI
         case .voice: return .init(title: String(localized: "Tap \(String(localized: "Auto voice")) and say “\(Self.phrase.lowercased())”"), gain: String(localized: "Answers by voice"))
         case .details: return .init(title: folded ? tap(details) : String(localized: "Tap the card"), gain: String(localized: "Opens the whole message"))
         case .ask: return .init(title: String(localized: "Swipe \(merge) to the left"), gain: String(localized: "Asks the agent before you decide"), spoken: action(String(localized: "Ask")))
-        case .risky: return .init(title: String(localized: "Swipe \(merge) all the way"), gain: String(localized: "Confirms what is hard to undo"), spoken: String(localized: "Double-tap \(merge)"))
+        case .risky: return .init(title: String(localized: "Swipe \(merge) all the way and hold"), gain: String(localized: "Confirms what is hard to undo"), spoken: String(localized: "Double-tap \(merge)"))
         }
     }
     private func tap(_ button: String) -> String { String(localized: "Tap \(button)") }

@@ -9,10 +9,19 @@ struct LaneView: View {
     var look = Look.option
     var risky = false
     var star = false
-    /// Points the finger has moved it. Right is an answer, left a question.
+    /// Points the knob is from its place. Right is an answer, left a question.
     var push: CGFloat = 0
+    /// How fast it goes, -1 to 1.
+    var swell: CGFloat = 0
+    /// How much of its moment at the end a risky one has been held, 0 to 1.
+    var hold: CGFloat = 0
+    /// A finger is on it.
+    var held = false
     var ready = false
+    /// At its end, and answered.
     var sent = false
+    /// Pushed a good way and not sent.
+    var returned = false
     /// Words that were heard and wait here.
     var said = false
     /// They were written, not heard.
@@ -24,33 +33,104 @@ struct LaneView: View {
     var lines: Int? = 2
 
     @State private var width: CGFloat = 340
+    /// How wide its words are, and the room they have.
+    @State private var words: CGFloat = 0
+    @State private var room: CGFloat = 0
     @ScaledMetric(relativeTo: .title3) private var scaled = 44
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var calm
     /// The words need the room more than it does.
     private var knob: CGFloat { min(scaled, 64) }
     private let gap: CGFloat = 7
-
-    private var x: CGFloat { max(0, push) }
-    private var pull: CGFloat { max(0, -push) }
+    private var end: CGFloat { max(0, width - knob - gap * 2) }
+    private var shape: RoundedRectangle { .rect(cornerRadius: gap + 15) }
+    /// Letting go answers, or it already did.
     private var on: Bool { sent || (ready && push > 0) }
-    private var paint: Color { risky && !on ? .cautionFill : .go }
+
+    /// Where the words start, and how far the knob can take them before it.
+    private var start: CGFloat { gap + knob + 14 }
+    private var spare: CGFloat { max(0, room - words) }
+    /// The knob pushes the words, and when they fit behind it they go there at once: they are never left cut in half.
+    /// Long ones have no room before it, and go behind sooner.
+    private var passed: Bool { sent || push > min(words + 24, max(24, spare)) }
+
+    /// What the lane looks like in one frame. Everything that moves is a number here, so nothing goes at its own pace.
+    private struct Pose {
+        /// Where the knob is, to the right, and what it has uncovered to the left.
+        var x: CGFloat, pull: CGFloat
+        /// Coming back it goes past its place, and there is a wall.
+        var dent: CGFloat
+        var swell: CGFloat
+        /// How much the end has caught the knob, and a finger holds it. They go a little past 1.
+        var caught: CGFloat, held: CGFloat
+        /// The blow against the end, and the light that comes back from it.
+        var hit: Hit
+        /// How much the words have gone from before the knob to behind it, and where they are.
+        var behind: CGFloat, slide: CGFloat
+        var hold: CGFloat
+        var flood: CGFloat { min(1, max(0, caught)) }
+    }
+    private struct Hit { var blow = 0.0, light = 0.0 }
 
     var body: some View {
-        content(ink: said ? .ink : look == .other ? .muted : .text, soft: .muted)
-            .background(said ? Color.text : Color.card)
-            .overlay { painted }
-            .overlay(alignment: .trailing) { question }
-            .overlay(alignment: .leading) { handle }
-            .clipShape(.rect(cornerRadius: gap + 15))
-            .overlay { RoundedRectangle(cornerRadius: gap + 15).strokeBorder(.line) }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .keyframeAnimator(initialValue: 0.0, trigger: nudges) { view, x in view.offset(x: x) } keyframes: { _ in
-                SpringKeyframe(16, duration: 0.12)
-                SpringKeyframe(0, duration: 0.3, spring: .bouncy)
+        KeyframeAnimator(initialValue: Hit(), trigger: sent) { hit in
+            Moving(at: AnimatablePair(push, swell)) { at in
+                Moving(at: on ? 1 : 0) { (caught: CGFloat) in
+                    Moving(at: held && !calm ? 1 : 0) { (held: CGFloat) in
+                        Moving(at: passed ? 1 : 0) { (behind: CGFloat) in
+                            Moving(at: hold) { lane(pose(at.first, at.second, caught, held, hit, behind, $0)).transaction { $0.animation = nil } }
+                        }
+                        .animation(.smooth(duration: 0.16), value: passed)
+                    }
+                    .animation(.spring(duration: 0.2, bounce: 0.4), value: held)
+                }
+                .animation(calm ? .smooth(duration: 0.15) : .spring(duration: 0.26, bounce: 0.35), value: on)
             }
+        } keyframes: { _ in
+            let on = sent && !calm
+            KeyframeTrack(\.blow) {
+                CubicKeyframe(on ? 1 : 0, duration: Hand.blow)
+                SpringKeyframe(0, duration: 0.4, spring: .init(duration: 0.28, bounce: 0.5))
+            }
+            KeyframeTrack(\.light) {
+                LinearKeyframe(on ? 1 : 0, duration: 0.2)
+                MoveKeyframe(0)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .keyframeAnimator(initialValue: 0.0, trigger: nudges) { view, x in view.offset(x: x) } keyframes: { _ in
+            SpringKeyframe(calm ? 0 : 16, duration: 0.12)
+            SpringKeyframe(0, duration: 0.3, spring: .bouncy)
+        }
+        // Once the knob is back, or it would be over it.
+        .overlay(alignment: .trailing) {
+            ZStack { if returned { unsent } }.animation(.smooth(duration: 0.15).delay(returned ? 0.2 : 0), value: returned)
+        }
+        // It goes with its card as one piece: inside, nothing takes part in the flight.
+        .geometryGroup()
     }
 
-    private func content(ink: Color, soft: Color) -> some View {
+    private func pose(_ at: CGFloat, _ swell: CGFloat, _ caught: CGFloat, _ held: CGFloat, _ hit: Hit, _ behind: CGFloat, _ hold: CGFloat) -> Pose {
+        let free = sent ? end : min(end, max(0, at))
+        // A risky one is caught whole: it took long enough to get there.
+        let x = free + (end - free) * (risky ? 1 : 0.35) * caught * (free > 0 ? 1 : 0)
+        let pull = push < 0 ? max(0, -at) : 0, ahead = min(free, spare)
+        return Pose(x: min(end, x), pull: pull, dent: push < 0 ? 0 : max(0, -at), swell: swell, caught: caught, held: held, hit: hit,
+                    behind: behind, slide: ahead + (gap + 11 - start - ahead) * behind, hold: hold)
+    }
+
+    private func lane(_ now: Pose) -> some View {
+        content(ink: said ? .ink : look == .other ? .muted : .text, soft: .muted, now)
+            .background(said ? Color.text : Color.card)
+            .overlay { if now.x > 0 { painted(now) } }
+            .overlay(alignment: .trailing) { if now.pull > 0 { question(now.pull) } }
+            .overlay(alignment: .leading) { handle(now) }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.line) }
+            .offset(x: now.hit.blow * 7)
+    }
+
+    private func content(ink: Color, soft: Color, _ now: Pose) -> some View {
         // With the largest text the marks go under the words, or no word would fit.
         let row = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         return row {
@@ -58,64 +138,89 @@ struct LaneView: View {
                 Text(label).font(.title3).strong().foregroundStyle(ink).lineLimit(said ? 4 : lines).minimumScaleFactor(0.85)
                 if let sub, !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(soft).lineLimit(2) }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { words = $0 }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+            .offset(x: now.slide)
             if risky || star || (chosen && !tick) {
                 HStack(spacing: 12) {
                     if risky { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(soft == .muted ? .caution : soft) }
                     if chosen, !tick { Image(systemName: "checkmark").strong().foregroundStyle(soft == .muted ? .goText : soft) }
                     if star { Image(systemName: "star.fill").foregroundStyle(soft == .muted ? .goText : soft) }
                 }
+                // The knob comes to rest here.
+                .opacity(1 - now.flood)
             }
         }
-        .padding(.leading, gap + knob + 14)
+        .padding(.leading, start)
         .padding(.trailing, 18)
         .padding(.vertical, gap)
         .frame(minHeight: knob + gap * 2)
-        .offset(x: x * 0.06 - pull)
+        .offset(x: -now.pull)
     }
 
-    /// The same lane in the colour of the answer, uncovered as far as the knob goes.
-    private var painted: some View {
-        content(ink: .onGo, soft: .onGo)
-            .background(paint)
-            .mask(alignment: .leading) { Rectangle().frame(width: sent ? width : x > 0 ? x + knob + gap * 2 : 0) }
-            .opacity(sent ? 1 : min(1, x / 14))
-            .animation(.smooth(duration: 0.18), value: sent)
-            .animation(.smooth(duration: 0.15), value: on)
+    /// The same lane in the colour of the answer, uncovered as far as the knob goes, and whole once it is caught.
+    private func painted(_ now: Pose) -> some View {
+        let front = now.x + knob + gap * 2
+        return content(ink: .onGo, soft: .onGo, now)
+            .background { if now.hit.light > 0 { light(now.hit.light) } }
+            // A risky one turns green from its start while it is held, and is not sent before that is done.
+            .background(alignment: .leading) { if risky { Color.go.frame(width: front * max(now.hold, now.flood)) } }
+            .background(risky && !sent && now.hold < 1 ? Color.cautionFill.mix(with: .go, by: now.flood) : .go)
+            .clipShape(Front(at: front + (width + 40 - front) * now.flood, swell: now.swell))
+            .opacity(min(1, now.x / 10))
             .accessibilityHidden(true)
     }
 
-    @ViewBuilder private var handle: some View {
-        if tick { mark } else { grip }
+    @ViewBuilder private func handle(_ now: Pose) -> some View {
+        let long = 1 + 0.26 * abs(now.swell), dent = min(0.3, now.dent / 30), blow = now.hit.blow * 0.26
+        Group { if tick { mark(now) } else { grip(now) } }
+            .scaleEffect(1 + 0.06 * now.held + 0.08 * now.caught)
+            .scaleEffect(x: long, y: 2 - long * 0.6 - 0.4)
+            .scaleEffect(x: 1 - blow, y: 1 + blow * 0.5, anchor: .trailing)
+            .scaleEffect(x: 1 - dent, y: 1 + dent * 0.4, anchor: .leading)
+            .offset(x: now.x - now.pull)
+            .padding(.leading, gap)
     }
 
-    private var mark: some View {
+    private func mark(_ now: Pose) -> some View {
         Image(systemName: "checkmark")
             .font(.callout.weight(.bold)).foregroundStyle(.onGo).opacity(chosen ? 1 : 0)
             .frame(width: knob * 0.64, height: knob * 0.64)
             .background(chosen ? Color.go : .clear, in: .rect(cornerRadius: 9))
-            .overlay { if !chosen { RoundedRectangle(cornerRadius: 9).strokeBorder(x > 0 ? Color.onGo : .muted, lineWidth: 2) } }
+            .overlay { if !chosen { RoundedRectangle(cornerRadius: 9).strokeBorder(now.x > 0 ? Color.onGo : .muted, lineWidth: 2) } }
             .frame(width: knob, height: knob)
-            .offset(x: x)
-            .padding(.leading, gap)
     }
 
-    private var grip: some View {
-        let bright = look == .other && !said
-        return Image(systemName: on ? "checkmark" : look == .other ? (said && !typed ? "mic.fill" : "pencil") : "chevron.right.2")
-            .contentTransition(.symbolEffect(.replace))
-            .font(.body.weight(.bold))
-            .foregroundStyle(x > 0 || sent ? (risky && !on ? .cautionFill : .go) : bright || said ? .ink : .text)
-            .frame(width: knob, height: knob)
-            .background(x > 0 || sent ? Color.onGo : said ? .clear : bright ? .text : .knob, in: .rect(cornerRadius: 15))
-            .scaleEffect(ready && push > 0 ? 1.06 : 1)
-            .animation(.bouncy(duration: 0.2), value: ready)
-            .offset(x: sent ? width - knob - gap * 2 : x - pull)
-            .animation(.smooth(duration: 0.18), value: sent)
-            .padding(.leading, gap)
+    private func grip(_ now: Pose) -> some View {
+        let bright = look == .other && !said, moved = min(1, now.x / 10)
+        return ZStack {
+            Image(systemName: look == .other ? (said && !typed ? "mic.fill" : "pencil") : "chevron.right.2")
+                .offset(x: 16 * now.flood).opacity(1 - now.flood * 1.6)
+            Image(systemName: "checkmark").scaleEffect(0.3 + 0.7 * max(0, now.caught)).opacity(now.flood)
+        }
+        .font(.body.weight(.bold))
+        .foregroundStyle((bright || said ? Color.ink : .text).mix(with: risky && !on ? .cautionFill : .go, by: moved))
+        .frame(width: knob, height: knob)
+        .background((said ? Color.clear : bright ? .text : .knob).mix(with: .onGo, by: moved), in: .rect(cornerRadius: 15))
     }
 
-    private var question: some View {
+    private var unsent: some View {
+        Text("Not sent").font(.callout).strong().foregroundStyle(.onGo).lineLimit(1)
+            .padding(.horizontal, 12).frame(minHeight: 32)
+            .background(.cautionFill, in: .capsule)
+            .padding(.trailing, 11)
+            .accessibilityHidden(true)
+    }
+
+    private func light(_ way: CGFloat) -> some View {
+        LinearGradient(colors: [.white.opacity(0), .white.opacity(0.5), .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
+            .frame(width: 120)
+            .offset(x: (width / 2 + 60) * (1 - 2 * way))
+            .opacity(1 - way * way)
+    }
+
+    private func question(_ pull: CGFloat) -> some View {
         Image(systemName: "questionmark.bubble.fill")
             .font(.title2)
             .foregroundStyle(.ink.opacity(ready ? 1 : 0.55))
@@ -126,5 +231,29 @@ struct LaneView: View {
             .background(.text)
             .clipped()
             .accessibilityHidden(true)
+    }
+}
+
+/// Draws its content with the values of each frame of an animation, and not only the ones it goes to.
+private struct Moving<Value: VectorArithmetic, Content: View>: View, Animatable {
+    var at: Value
+    @ViewBuilder let content: (Value) -> Content
+    var animatableData: Value { get { at } set { at = newValue } }
+    var body: some View { content(at) }
+}
+
+/// The edge of the paint: round around the knob, longer the faster it goes, and hollow on the way back.
+private nonisolated struct Front: Shape {
+    let at: CGFloat
+    let swell: CGFloat
+    func path(in box: CGRect) -> Path {
+        let mid = box.height / 2, tip = at + 12 * swell, edge = at - 18 - 34 * swell
+        return Path { path in
+            path.move(to: .zero)
+            path.addLine(to: CGPoint(x: edge, y: 0))
+            path.addCurve(to: CGPoint(x: tip, y: mid), control1: CGPoint(x: edge + (tip - edge) * 0.6, y: 0), control2: CGPoint(x: tip, y: mid * 0.35))
+            path.addCurve(to: CGPoint(x: edge, y: box.height), control1: CGPoint(x: tip, y: mid * 1.65), control2: CGPoint(x: edge + (tip - edge) * 0.6, y: box.height))
+            path.addLine(to: CGPoint(x: 0, y: box.height))
+        }
     }
 }
