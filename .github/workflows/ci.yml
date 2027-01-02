@@ -16,15 +16,18 @@ jobs:
     # Keep the version equal to the one in package.json.
     container: mcr.microsoft.com/playwright:v1.66.1-noble
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [server, chromium, webkit]
     steps:
       - uses: actions/checkout@v6
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run e2e
-        env: { BROWSER: chromium, HOME: /root }
-      - run: npm run e2e
-        env: { BROWSER: webkit, HOME: /root }
+      - if: matrix.part == 'server'
+        run: npm run typecheck && npm test
+      - if: matrix.part != 'server'
+        run: npm run e2e
+        env: { BROWSER: "${{ matrix.part }}", HOME: /root }
       # The container writes as root, and other jobs of the same machine could not clean up after it.
       - if: always()
         run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
