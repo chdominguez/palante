@@ -795,6 +795,71 @@ import notify
         for _ in 0..<4 where !(any("post-The hill goes on top").exists && any("post-The hill goes on top").isHittable) { swipe(260); sleep(1) }
         seen("post-The hill goes on top")
     }
+    private var before: [UInt8] = []
+    private var during: [CGFloat] = []
+    /// From where to where down the screen, 0 to 1: what is between the buttons and the words.
+    private static let middle: ClosedRange<CGFloat> = 0.14...0.7
+    private var part = middle
+    /// That part, in 16 by 16 points of colour.
+    private func colours() -> [UInt8] {
+        let all = XCUIScreen.main.screenshot().image.cgImage!, w = CGFloat(all.width), h = CGFloat(all.height)
+        let small = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        small.interpolationQuality = .high
+        small.draw(all.cropping(to: CGRect(x: 0, y: part.lowerBound * h, width: w, height: (part.upperBound - part.lowerBound) * h))!, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+        return Array(UnsafeRawBufferPointer(start: small.data!, count: 1024))
+    }
+    /// 0 to 1.
+    private func changed() -> CGFloat { zip(before, colours()).reduce(0) { $0 + abs(CGFloat($1.0) - CGFloat($1.1)) } / 768 / 255 }
+    @objc private func watch() {
+        during.append(changed())
+        shot("pinch-\(during.count)")
+    }
+    /// It goes back when the fingers let go, so it is looked at while they are down.
+    private func pinch(_ id: String, in part: ClosedRange<CGFloat> = middle, moves: Bool = false, line: UInt = #line) {
+        seen(id, line: line)
+        sleep(1)
+        self.part = part
+        before = colours()
+        during = []
+        let timer = Timer.scheduledTimer(timeInterval: 0.4, target: self, selector: #selector(watch), userInfo: nil, repeats: true)
+        any(id).pinch(withScale: 4, velocity: 1.5)
+        timer.invalidate()
+        sleep(1)
+        XCTAssertGreaterThan(during.max() ?? 0, 0.02, "it gets bigger", line: line)
+        if !moves { XCTAssertLessThan(changed(), 0.005, "and goes back", line: line) }
+        XCTAssertFalse(any("close-file").exists, "it does not open", line: line)
+        seen(id, line: line)
+    }
+    func testTwoFingersLookCloserInTheFeed() {
+        continueAfterFailure = true
+        open(["-taught", "YES", "-server", "feed"])
+        pinch("post-The hill goes on top")
+        swipe(-260)
+        seen("post-The lake, in the middle")
+        swipe(-260)
+        // A long one that is on its way.
+        seen("post-The whole letter")
+        sleep(2)
+        pinch("post-The whole letter", moves: true)
+        XCTAssert(any("settings").isHittable, "what was over it is back")
+        open(["-fresh", "-taught", "YES", "-server", "film", "-sound", "NO"])
+        seen("post-Ad")
+        film("Ad", "Playing")
+        // All of it is one colour, and black under it until it gets there.
+        pinch("post-Ad", in: 0.96...0.99)
+        film("Ad", "Playing")
+        any("post-Ad").tap()
+        film("Ad", "Paused")
+        pinch("post-Ad", in: 0.96...0.99)
+        film("Ad", "Paused")
+        // Over its question too.
+        swipe(-260)
+        seen("post-Cover")
+        swipe(-260)
+        question("Publish the ad?")
+        pinch("post-Cover")
+        question("Publish the ad?")
+    }
     func testTheFeedInTheDark() { feed("dark", "-look", "dark") }
     func testTheFeedWithTheLargestText() {
         feed("largest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")

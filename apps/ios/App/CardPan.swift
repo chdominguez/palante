@@ -102,3 +102,23 @@ struct CardPan: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other.view is UIScrollView && other is UIPanGestureRecognizer }
     }
 }
+
+/// Two fingers that open over something. Nothing once one of them is lifted.
+struct Pinch: UIGestureRecognizerRepresentable {
+    struct Hold { let scale: CGFloat, start: CGPoint, now: CGPoint }
+    let handle: (Hold?) -> Void
+
+    final class Start { var at: CGPoint? }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Start { Start() }
+    func makeUIGestureRecognizer(context: Context) -> UIPinchGestureRecognizer { UIPinchGestureRecognizer() }
+    func handleUIGestureRecognizerAction(_ pinch: UIPinchGestureRecognizer, context: Context) {
+        let now = context.converter.localLocation
+        if pinch.state == .began { context.coordinator.at = now }
+        // With one finger left, the middle of both jumps to it.
+        guard pinch.state == .began || pinch.state == .changed, pinch.numberOfTouches > 1, let start = context.coordinator.at else {
+            context.coordinator.at = nil
+            return handle(nil)
+        }
+        handle(Hold(scale: pinch.scale, start: start, now: now))
+    }
+}

@@ -107,6 +107,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// The screen whose film plays, and whether it is heard.
     private(set) var playing: String?
     private(set) var loud = false
+    /// Two fingers are on what is looked at, and nothing is over it.
+    var pinched = false
     /// In the place of a screen, for a file that is open over them.
     static let file = "file"
     var covered: Bool { away || playing == Self.file || looking || composer != nil || creating != nil || details != nil || confirming != nil }
