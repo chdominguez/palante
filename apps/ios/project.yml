@@ -30,11 +30,11 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UIBackgroundModes: [fetch, remote-notification]
         BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).refresh]
-        NSCameraUsageDescription: Reads the QR code of your server
-        NSMicrophoneUsageDescription: Hears your answers and your tasks
+        NSCameraUsageDescription: Scans the QR code on your computer to connect this device to your server.
+        NSMicrophoneUsageDescription: Sends what you say to your own server, which turns it into an answer or a task for an agent.
         # A server in your own network, without a certificate.
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
-        NSLocalNetworkUsageDescription: Reaches a server in your own network
+        NSLocalNetworkUsageDescription: Connects to your server when it is in your own network, to show the questions of your agents.
         ITSAppUsesNonExemptEncryption: false
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID)

@@ -3,6 +3,8 @@ import SwiftUI
 @main struct App: SwiftUI.App {
     static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
     static let version = Bundle.main.object(forInfoDictionaryKey: "AppVersion") as? String ?? ""
+    /// In the repository the build comes from. Nil when it does not know which one.
+    static let policy = (Bundle.main.object(forInfoDictionaryKey: "RepoURL") as? String).flatMap { $0.isEmpty ? nil : URL(string: "\($0)/blob/main/docs/privacy.md") }
 
     @UIApplicationDelegateAdaptor private var notices: Notices
 
@@ -176,7 +178,10 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Section { LabeledContent("Version", value: App.version) }
+                Section {
+                    if let policy = App.policy { Link("Privacy policy", destination: policy).foregroundStyle(.text) }
+                    LabeledContent("Version", value: App.version)
+                }
             }
             .strong()
             .scrollContentBackground(.hidden)
