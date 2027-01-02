@@ -2,13 +2,14 @@ name: Undo
 # On each pull request, a label that says whether its change is easy to take back. What touches sign-in, pairing, keys or
 # saved data is not: somebody reads it whole before it is merged, and a red main does not revert it by itself.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize]
-# This one can write, also for a pull request from a fork, so it never checks out nor runs anything of it: it only reads what changed.
 permissions:
   pull-requests: write
 jobs:
   label:
+    # One from a fork gets a token that only reads, and so no label. Without a label a change counts as hard.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
