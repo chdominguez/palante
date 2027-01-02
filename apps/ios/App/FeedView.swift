@@ -56,6 +56,7 @@ struct TileView: View {
     /// How high its lane is.
     @State private var high: CGFloat = 58
     @State private var nearer = Nearer()
+    @State private var place = ScrollPosition()
     @Environment(\.self) private var look
     @Environment(\.scenePhase) private var phase
 
@@ -116,7 +117,6 @@ struct TileView: View {
     private func turned() {
         paused = !(tile.main && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
         guard !tile.main else { return }
-        if let edge = spots.edges[post.id] { if edge.low, !edge.high { spots.read.insert(issue) } else { spots.read.remove(issue) } }
         film?.rewind()
         model.pinched = false
     }
@@ -128,7 +128,8 @@ struct TileView: View {
     private func long(top: CGFloat, foot: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
         ScrollView { content() }
             // Who comes back finds it where they left it.
-            .defaultScrollAnchor(spots.read.contains(issue) ? .bottom : .top, for: .initialOffset)
+            .scrollPosition($place)
+            .onAppear { if spots.read.contains(issue) { place.scrollTo(edge: .bottom) } }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDisabled(model.pinched)
             .scrollIndicatorsFlash(trigger: tile.main)
@@ -141,6 +142,8 @@ struct TileView: View {
                 // The one that it has when it comes counts at once.
                 if old != new, spots.edges[post.id] != nil { edge.since = ProcessInfo.processInfo.systemUptime }
                 spots.edges[post.id] = edge
+                // Out of sight it says other things.
+                if tile.main, edge.low != edge.high { if edge.low { spots.read.insert(issue) } else { spots.read.remove(issue) } }
             }
             .ignoresSafeArea()
     }
