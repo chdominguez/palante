@@ -13,8 +13,8 @@ test('nothing is needed to run but Node', () => {
 })
 
 test('the words of the web page are in English and in Spanish', async () => {
-  // Up to where it looks at the language of the browser.
-  const [words] = read('web/strings.js').split(/^export /m)
+  // Up to where it looks at the language of the browser, and without what only that needs.
+  const [words] = read('web/strings.js').replace(/^import .*$/gm, '').split(/^export /m)
   const { en, es } = await import(`data:text/javascript,${encodeURIComponent(words + '\nexport { en, es }')}`)
   const keys = (words: object, at = ''): string[] => Object.entries(words).flatMap(([key, value]) => value && typeof value === 'object' ? keys(value, `${at}${key}.`) : at + key).sort()
   assert.deepEqual(keys(es), keys(en))
