@@ -905,10 +905,11 @@ import WebKit
 
         // Open in the whole screen without sound, and then its own button.
         let url = try await SampleDeck().file(Attachment(id: "ad", name: "ad.mp4", kind: "video", at: "ad.mp4"), of: "film")
+        // The player can say the same twice.
         var heard: [Bool?] = []
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: FilmView(url: url, loud: false).environment(\.hears, Hears { heard.append($0) }))
+        window.rootViewController = UIHostingController(rootView: FilmView(url: url, loud: false).environment(\.hears, Hears { if heard.isEmpty || heard.last! != $0 { heard.append($0) } }))
         window.isHidden = false
         #expect(await now(.ambient), "it obeys the silence of the phone")
         func inside(_ from: UIViewController) -> AVPlayerViewController? { from as? AVPlayerViewController ?? from.children.lazy.compactMap(inside).first }
@@ -928,7 +929,8 @@ import WebKit
         player?.isMuted = false
         #expect(await now(.playback), "asked for, it is heard also in silence")
         try await Task.sleep(for: .milliseconds(300))
-        #expect(player?.rate == 1 && heard == [false, true])
+        #expect(player?.rate == 1, "and it goes on")
+        #expect(heard == [false, true])
         player?.isMuted = true
         #expect(await now(.ambient), "quiet again, the microphone can go on")
         try await Task.sleep(for: .milliseconds(100))
