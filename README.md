@@ -1,6 +1,6 @@
 <div align="center">
   <img src="web/icon.svg" width="88" alt="">
-  <h1>Palante</h1>
+  <h1>Yolook</h1>
   <p><strong>Your coding agents stop and wait for you. Answer them all from your phone, with a swipe.</strong></p>
   <p>
     <a href="#install">Install</a> ·
@@ -12,7 +12,9 @@
   <img src="docs/images/deck.gif" width="300" alt="A deck of cards on a phone. Each one has the question of an agent. A finger pushes a lane to answer, and the next card comes in.">
 </div>
 
-Ten agents, ten long reports, and in each one a question that stops the work. Palante reads what every agent wrote, finds the decision and deals it to you as one card. You push a lane, the agent goes on, and the next card is there.
+Ten agents, ten long reports, and in each one a question that stops the work. Yolook reads what every agent wrote, finds the decision and deals it to you as one card. You push a lane, the agent goes on, and the next card is there.
+
+The name is YOLO + look. *You still look at the code?* Yes, the part that needs you: the question, the diff and the checks, on one card.
 
 - **One push, one answer.** The lanes are the options that the agent gave you, with the one it recommends marked. The last lane is your own words.
 - **Enough to decide.** The pull request with its checks and diff, every file the agent names and, in the app, a picture of each option.
@@ -42,8 +44,8 @@ It works with [Orca](https://github.com/stablyai/orca) and [T3 Code](https://git
 With [Node](https://nodejs.org) 24 or later, a deck of made-up agents on your computer:
 
 ```bash
-git clone https://github.com/chdominguez/palante
-cd palante
+git clone https://github.com/chdominguez/yolook
+cd yolook
 npm run demo
 ```
 
@@ -61,11 +63,11 @@ On the computer where your agents run, you need:
 Then, in a terminal of Orca, or in one where the `t3` command works (`npx t3@latest install` adds it):
 
 ```bash
-git clone https://github.com/chdominguez/palante
-node palante/setup.js
+git clone https://github.com/chdominguez/yolook
+node yolook/setup.js
 ```
 
-It finds which of the two is there. With both, name the one to add: `node palante/setup.js t3`.
+It finds which of the two is there. With both, name the one to add: `node yolook/setup.js t3`.
 
 The setup writes the settings, starts the server, gives it an address that only your Tailscale reaches, and ends with the code for your phone. In Orca it also adds the deck as a page, after asking you. Run it again whenever you like: it only does what is missing.
 
@@ -75,10 +77,10 @@ To keep the server running after a restart, see [Keep it running](docs/configura
 
 **In the browser**, with nothing to install: open the address that the setup shows, and add it to the home screen.
 
-**With the app for iPhone and iPad**: scan the code. It is in the **Palante** panel of Orca, under the phone button of the deck, and in the terminal:
+**With the app for iPhone and iPad**: scan the code. It is in the **Yolook** panel of Orca, under the phone button of the deck, and in the terminal:
 
 ```bash
-node palante/src/cli.ts pair
+node yolook/src/cli.ts pair
 ```
 
 Each code works once, for five minutes.
@@ -88,8 +90,8 @@ Each code works once, for five minutes.
 A native app for iOS 26 or later, with the pictures of each option full screen, haptics, notifications and VoiceOver actions for every gesture. You build it with your own Apple account, on a Mac with Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```bash
-cd palante/apps/ios
-echo "BUNDLE_ID = com.your-name.palante" > Local.xcconfig   # any identifier of your own
+cd yolook/apps/ios
+echo "BUNDLE_ID = com.your-name.yolook" > Local.xcconfig   # any identifier of your own
 xcodegen generate
 open Deck.xcodeproj
 ```
@@ -111,7 +113,7 @@ Both can be on at once. [Another program](CONTRIBUTING.md#another-program-that-r
 
 - **What listens.** One server, on loopback. Tailscale gives it an address inside your tailnet, with HTTPS. Nothing is open to the internet.
 - **Who gets in.** The logins in your settings, which Tailscale checks, and the phones you connect with a code. On your own domain, a GitHub or Google account from the same list.
-- **Where your data is.** Settings in `~/.config/palante`, decisions in `~/.local/state/palante`, both in folders that only your user can read. No account, no telemetry, no server of ours.
+- **Where your data is.** Settings in `~/.config/yolook`, decisions in `~/.local/state/yolook`, both in folders that only your user can read. No account, no telemetry, no server of ours.
 - **Who reads the messages.** The model that you choose: the setup uses your own Claude Code, without tools. Remove `extractor` from the settings and no model reads them.
 - **What an answer can do.** It goes only to the question you saw. If the agent said something new in between, the push is refused.
 
@@ -127,4 +129,4 @@ Whoever gets in can answer everything, so keep the list of logins yours. The who
 
 Bugs, ideas and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-[MIT](LICENSE). Icons, font and models of others are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Palante is an independent project, made on top of Orca and T3 Code.
+[MIT](LICENSE). Icons, font and models of others are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Yolook is an independent project, made on top of Orca and T3 Code.

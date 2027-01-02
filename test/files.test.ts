@@ -7,7 +7,7 @@ import { arrange, attach, LIMITS, openInside, openNamed, whole } from '../src/fi
 import { commandChooser, type Chooser } from '../src/screens.ts'
 import { fakeExtract, setup, wait } from './helpers.ts'
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), 'palante-files-'))), workspace = join(base, 'work'), own = join(base, '.chats', 'one')
+const base = realpathSync(mkdtempSync(join(tmpdir(), 'yolook-files-'))), workspace = join(base, 'work'), own = join(base, '.chats', 'one')
 process.on('exit', () => rmSync(base, { recursive: true, force: true }))
 const put = (path: string, text: string | Buffer = 'x') => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path }
 const folders = { workspace, own }

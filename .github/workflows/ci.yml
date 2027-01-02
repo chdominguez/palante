@@ -65,12 +65,12 @@ jobs:
       # As in docs/configuration.md: the service manager starts it, and starts it again.
       - run: |
           up() { curl -sf --retry 20 --retry-delay 1 --retry-all-errors http://localhost:4180/api/deck > /dev/null; }
-          mkdir -p ~/.config/palante ~/Library/LaunchAgents
-          echo '{ "origin": "http://localhost:4180" }' > ~/.config/palante/config.json
-          node src/cli.ts service > ~/Library/LaunchAgents/palante.plist
-          plutil -lint ~/Library/LaunchAgents/palante.plist
-          launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/palante.plist
+          mkdir -p ~/.config/yolook ~/Library/LaunchAgents
+          echo '{ "origin": "http://localhost:4180" }' > ~/.config/yolook/config.json
+          node src/cli.ts service > ~/Library/LaunchAgents/yolook.plist
+          plutil -lint ~/Library/LaunchAgents/yolook.plist
+          launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/yolook.plist
           up
-          launchctl kickstart -k gui/$(id -u)/palante
+          launchctl kickstart -k gui/$(id -u)/yolook
           sleep 1
           up

@@ -19,7 +19,7 @@ import { answersOnScreen, closes, creates, EXPORT, fakeExtract, paint, setup, th
 const port = Number(process.env.PORT ?? 4190)
 const origin = process.env.ORIGIN ?? `http://localhost:${port}`
 const cues = new Map<string, string>()
-const { store, host, engine } = setup({ feed: { everySeconds: 1 }, undoSeconds: 5, projects: mkdtempSync(join(tmpdir(), 'palante-demo-')), inspect: async (_, branch) => (branch.endsWith('invoices') ? { kept: 'unpushed', count: 1 } : { gone: branch.endsWith('questions') ? 'unchanged' : 'merged' }) }, context => fakeExtract({ ...context, message: `${context.message}\n${cues.get(context.message) ?? ''}` }))
+const { store, host, engine } = setup({ feed: { everySeconds: 1 }, undoSeconds: 5, projects: mkdtempSync(join(tmpdir(), 'yolook-demo-')), inspect: async (_, branch) => (branch.endsWith('invoices') ? { kept: 'unpushed', count: 1 } : { gone: branch.endsWith('questions') ? 'unchanged' : 'merged' }) }, context => fakeExtract({ ...context, message: `${context.message}\n${cues.get(context.message) ?? ''}` }))
 // What fakeExtract reads stays off the screen.
 const say = host.say.bind(host)
 host.say = (id, text, state) => {
@@ -49,7 +49,7 @@ const app = createApp({
   config: {
     // Made-up machines: WORK=late goes over its time, and one of them does not answer.
     work: { command: ['node', '-e', WORK, process.env.WORK ?? ''], machines: { desk: 'Desktop', rack: 'Server', lap: 'Laptop' }, here: 'rack' },
-    origin, port, logins: ['me@example.com', 'github:demo'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: mkdtempSync(join(tmpdir(), 'palante-demo-state-')), push },
+    origin, port, logins: ['me@example.com', 'github:demo'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: mkdtempSync(join(tmpdir(), 'yolook-demo-state-')), push },
   store, engine, token: 'demo', web: join(import.meta.dirname, '../web'),
   transcribe: process.env.SAYS ? async () => process.env.SAYS! : process.env.TRANSCRIBER ? httpTranscriber(process.env.TRANSCRIBER, 'en') : undefined,
   signIn: process.env.SIGN_IN ? new SignIn(store, origin, ['github:demo'], { github: { id: 'demo', secret: 'demo' } }, { github: provider }) : undefined,
@@ -104,7 +104,7 @@ app.listen(port, '127.0.0.1', () => console.log(`demo deck on 127.0.0.1:${port},
 host.say('parser', 'PR 42 is ready and the tests pass.\nQ: Merge the parser? | *!Merge #42 | Wait')
 host.say('palette', 'The button works in both themes.\n\n- `Button.tsx` changed\n- Contrast is **5.2:1**\n\nQ: Red or blue? | *Red | Blue | Keep both')
 host.say('docs', 'The first draft has no title yet.\n\nQ: What is the guide called?')
-const drawn = mkdtempSync(join(tmpdir(), 'palante-demo-drawn-'))
+const drawn = mkdtempSync(join(tmpdir(), 'yolook-demo-drawn-'))
 Object.assign(host, { folder: () => drawn })
 writeFileSync(join(drawn, 'filters.html'), `<!doctype html><style>main{display:flex;flex-wrap:wrap;gap:40px}.phone{width:240px;height:480px;border-radius:30px;background:#eef;border:1px solid #99a;overflow:hidden;position:relative}
 .phone div{position:absolute;background:#2f6f5e}</style><main>${[['Side panel', '0 40% 0 0'], ['Top bar', '0 0 82% 0'], ['Bottom sheet', '55% 0 0 0']].map(([name, inset]) => `<section><h2>${name}</h2><div class="phone"><div style="inset:${inset}"></div></div></section>`).join('')}</main>`)

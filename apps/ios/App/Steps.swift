@@ -15,7 +15,7 @@ struct StepsView: View {
     /// The build knows where it was cloned from. Without that, whoever built it has the clone.
     private var command: String {
         let repo = Bundle.main.object(forInfoDictionaryKey: "RepoURL") as? String ?? ""
-        return (repo.isEmpty ? "node setup.js" : "git clone \(repo) palante; node palante/setup.js") + (host == .t3 ? " t3" : "")
+        return (repo.isEmpty ? "node setup.js" : "git clone \(repo) yolook; node yolook/setup.js") + (host == .t3 ? " t3" : "")
     }
 
     var body: some View {

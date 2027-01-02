@@ -8,18 +8,18 @@ const run = promisify(execFile)
 const cli = ['../src/cli.ts', '../../src/cli.ts'].map(path => join(import.meta.dirname, path)).find(existsSync)
 
 /** The server is a program of its own, and the command of the clone this folder is in does the work. */
-async function palante(...args) {
+async function yolook(...args) {
   try {
     return (await run('node', [cli, ...args], { timeout: 20_000 })).stdout
   } catch (error) {
-    if (error.stderr?.includes('ERR_UNKNOWN_FILE_EXTENSION')) throw new Error('Palante needs Node 24')
+    if (error.stderr?.includes('ERR_UNKNOWN_FILE_EXTENSION')) throw new Error('Yolook needs Node 24')
     throw new Error(error.stderr?.match(/Error(?: \[\w+\])?: (.*)/)?.[1] ?? (error.stderr?.trim().split('\n')[0] || error.message))
   }
 }
 const here = {
-  status: async () => JSON.parse(await palante('status', '--json')),
-  start: async () => { await palante('start'); return here.status() },
-  pair: async () => JSON.parse(await palante('pair', '--json')),
+  status: async () => JSON.parse(await yolook('status', '--json')),
+  start: async () => { await yolook('start'); return here.status() },
+  pair: async () => JSON.parse(await yolook('pair', '--json')),
 }
 
 /** On another machine it answers whoever may open the deck, which Tailscale tells it. */

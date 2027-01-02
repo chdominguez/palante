@@ -111,7 +111,7 @@ test('without network it is told later, and a phone that is gone is left alone',
 
 test('Apple gets a signed note with its headers', async () => {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const key = join(mkdtempSync(join(tmpdir(), 'palante-push-')), 'push.p8')
+  const key = join(mkdtempSync(join(tmpdir(), 'yolook-push-')), 'push.p8')
   writeFileSync(key, privateKey.export({ type: 'pkcs8', format: 'pem' }))
   const got: any[] = [], server = createServer()
   server.on('stream', async (stream, headers) => {
@@ -140,7 +140,7 @@ test('Apple gets a signed note with its headers', async () => {
 
 test('the whole way: a question reaches Apple, and its answer takes the notice back', async () => {
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const key = join(mkdtempSync(join(tmpdir(), 'palante-push-')), 'push.p8')
+  const key = join(mkdtempSync(join(tmpdir(), 'yolook-push-')), 'push.p8')
   writeFileSync(key, privateKey.export({ type: 'pkcs8', format: 'pem' }))
   const got: { path: string; type: string; payload: any }[] = [], server = createServer()
   server.on('stream', async (stream, headers) => {

@@ -26,7 +26,7 @@ const pull: Pull = {
 }
 
 /** What the browser's fake microphone hears: a quiet room with a hum of 0.6 s every 2.5 s. `saying` is what it means. */
-const folder = mkdtempSync(join(tmpdir(), 'palante-'))
+const folder = mkdtempSync(join(tmpdir(), 'yolook-'))
 const sound = join(folder, 'mic.wav')
 let saying = '', hearing = 0
 {
@@ -870,7 +870,7 @@ test('a phone is connected with a code and removed', async () => {
 })
 
 test('the files of a card open from its details, and a page that an agent made reaches nothing of the deck', async () => {
-  const work = mkdtempSync(join(tmpdir(), 'palante-e2e-files-'))
+  const work = mkdtempSync(join(tmpdir(), 'yolook-e2e-files-'))
   const visits: string[] = [], port = await freePort(), site = createSite((req, res) => { visits.push(req.url!); res.end('hello') }).listen(port, '127.0.0.1').unref()
   writeFileSync(join(work, 'page.html'), `<!doctype html><title>Mine</title><p id="out"></p><script>
     const out = document.getElementById('out'), say = x => { out.textContent += x + ' ' }

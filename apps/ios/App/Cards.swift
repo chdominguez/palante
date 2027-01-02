@@ -14,7 +14,7 @@ nonisolated struct Attachment: Codable, Equatable, Identifiable, Sendable {
     /// As the agent wrote it.
     var at = ""
 
-    static let scheme = "palante-file"
+    static let scheme = "yolook-file"
     /// How its name in a message leads to it.
     var link: URL { URL(string: "\(Self.scheme):\(id)")! }
     var icon: String {

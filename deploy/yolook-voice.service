@@ -1,11 +1,11 @@
 # Copy to ~/.config/systemd/user/, set the path to your clone, then:
-#   systemctl --user daemon-reload && systemctl --user enable --now palante-voice
+#   systemctl --user daemon-reload && systemctl --user enable --now yolook-voice
 [Unit]
-Description=Palante speech to text
+Description=Yolook speech to text
 After=network-online.target
 
 [Service]
-ExecStart=/usr/bin/env uv run --script %h/palante/deploy/transcribe.py
+ExecStart=/usr/bin/env uv run --script %h/yolook/deploy/transcribe.py
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Restart=on-failure
 RestartSec=10

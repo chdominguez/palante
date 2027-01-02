@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import type { FeedOptions, News, Telling } from '../src/feed.ts'
 import { answersOnScreen, setup } from './helpers.ts'
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), 'palante-feed-')))
+const base = realpathSync(mkdtempSync(join(tmpdir(), 'yolook-feed-')))
 process.on('exit', () => rmSync(base, { recursive: true, force: true }))
 let n = 0
 /** A workspace of its own, and a folder where its chat draws. */

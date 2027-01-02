@@ -16,7 +16,7 @@ Every answer can be undone for a few seconds. Swipe the notice up to reach what 
 
 ## A repo from its address
 
-Paste the address of a repo where you choose the one for a new agent, https, ssh or `owner/name` of GitHub, and Palante clones it into the folder in [`projects`](configuration.md), with the git credentials of the server.
+Paste the address of a repo where you choose the one for a new agent, https, ssh or `owner/name` of GitHub, and Yolook clones it into the folder in [`projects`](configuration.md), with the git credentials of the server.
 
 ## The feed
 
@@ -41,7 +41,7 @@ Each one goes to your server, up to 100 MB unless [`limits`](configuration.md) s
 
 ## Pictures and files
 
-Palante finds them in what the agent wrote since it asked, in Orca and in T3 Code alike. Nothing has to be set up.
+Yolook finds them in what the agent wrote since it asked, in Orca and in T3 Code alike. Nothing has to be set up.
 
 **A picture for each option.** The agent writes the name of the option as the caption:
 
@@ -69,33 +69,33 @@ The line that starts with the name of an option is its explanation. It can also 
 | Writes a film, as `![Name](film.mp4)` or `[Name](film.mp4)` | The same as a picture: it goes from side to side with the words under it, and plays while it is there, with its sound unless Sound is off in Settings |
 | Asks with an on-screen picker whose options have descriptions | Its description |
 
-`palante ask` takes them in `--text`, from the folder it runs in.
+`yolook ask` takes them in `--text`, from the folder it runs in.
 
 **Files.** A link, a path in `code` or a bare path, from the folder of the workspace or whole, like `docs/plan.md` or `/tmp/report.pdf`. Up to 24 for each card, of 500 MB at most, 20 MB for a page or 2 MB for text, unless [`limits`](configuration.md) says otherwise. A page shows the pictures it has inside and the ones of its folder that it names by a relative path, like `<img src="img/one.png">`, up to another 20 MB. Pictures from the internet stay out. The browser lists them in the full message, and the screens for each option are only in the app.
 
 ## Questions on screen
 
-Some agents ask with a picker in their own window, with one or several questions at once. Orca only takes those answers from a paired phone, so until you pair Palante they are shown in the deck and answered in Orca:
+Some agents ask with a picker in their own window, with one or several questions at once. Orca only takes those answers from a paired phone, so until you pair Yolook they are shown in the deck and answered in Orca:
 
 ```bash
 orca pair --mobile --address 127.0.0.1   # on the machine of Orca, prints a link
-palante answer-orca                       # reads the link from stdin
+yolook answer-orca                       # reads the link from stdin
 ```
 
 Then each question is a step: push a lane, or mark several and go on. Nothing reaches the agent until the last push, and undo brings the card back with all its answers. A card left half way goes on where it was, on the same device.
 
-What you give away: Orca has no smaller permission than a whole phone, which can also use terminals, files and git, start and close workspaces, and talk to agents. Palante uses it only to read the question on screen and to answer it, after checking that it is still the same one, and connects to loopback addresses only. The key is in the state folder, in a file only your user can read, and never in a log. `palante answer-orca --off` forgets it, and `orca pair revoke <id>` ends it. Pairing the first phone also makes an Orca that listened on loopback listen on every interface, unless it runs with `--bind`.
+What you give away: Orca has no smaller permission than a whole phone, which can also use terminals, files and git, start and close workspaces, and talk to agents. Yolook uses it only to read the question on screen and to answer it, after checking that it is still the same one, and connects to loopback addresses only. The key is in the state folder, in a file only your user can read, and never in a log. `yolook answer-orca --off` forgets it, and `orca pair revoke <id>` ends it. Pairing the first phone also makes an Orca that listened on loopback listen on every interface, unless it runs with `--bind`.
 
 ## Questions from scripts
 
-Any program on the same machine can put a card in the deck and wait for the answer. `palante` stands for `node palante/src/cli.ts`, and `npm link` in the clone makes it a command:
+Any program on the same machine can put a card in the deck and wait for the answer. `yolook` stands for `node yolook/src/cli.ts`, and `npm link` in the clone makes it a command:
 
 ```bash
-palante ask "Which region?" --option "Frankfurt" --option "Paris" --recommend 1
-palante ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two breaking changes"
+yolook ask "Which region?" --option "Frankfurt" --option "Paris" --recommend 1
+yolook ask "Publish the package?" --risky "Publish" --option "Wait" --why "Two breaking changes"
 ```
 
-With `--no-wait`, `ask` prints the id of the card, and `palante close <id>` takes it away when the question no longer matters, or with `--answer "Paris"` when you answered somewhere else, which your record then keeps as a decision of yours.
+With `--no-wait`, `ask` prints the id of the card, and `yolook close <id>` takes it away when the question no longer matters, or with `--answer "Paris"` when you answered somewhere else, which your record then keeps as a decision of yours.
 
 ## Now
 
@@ -143,4 +143,4 @@ Sound goes to the server in `transcriber`, which can be any with the OpenAI tran
 uv run --script deploy/transcribe.py
 ```
 
-To keep it running with systemd, see [`deploy/palante-voice.service`](../deploy/palante-voice.service). The microphone closes when you leave the page, and in the app while a film is heard. With Sound off in Settings it stays open. Safari asks for it on every visit until you choose Allow in the settings of the website.
+To keep it running with systemd, see [`deploy/yolook-voice.service`](../deploy/yolook-voice.service). The microphone closes when you leave the page, and in the app while a film is heard. With Sound off in Settings it stays open. Safari asks for it on every visit until you choose Allow in the settings of the website.

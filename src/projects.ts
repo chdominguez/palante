@@ -31,7 +31,7 @@ export async function makeProject(path: string) {
   if (!await isFolder(join(path, '.git'))) await git(path, 'init', '--quiet', `--initial-branch=${await git(path, 'config', 'init.defaultBranch').catch(() => '') || 'main'}`)
   if (await git(path, 'rev-parse', '--verify', '--quiet', 'HEAD').then(() => true, () => false)) return
   const known = await git(path, 'config', 'user.email').catch(() => '')
-  await git(path, ...(known ? [] : ['-c', 'user.name=palante', '-c', 'user.email=palante@localhost']), '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '--no-verify', '-m', 'Start')
+  await git(path, ...(known ? [] : ['-c', 'user.name=yolook', '-c', 'user.email=yolook@localhost']), '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '--no-verify', '-m', 'Start')
 }
 
 /** The repos of the folder of projects that are not in the list yet. */

@@ -7,8 +7,8 @@
 You need a Mac with Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
-cd palante/apps/ios
-echo "BUNDLE_ID = com.your-name.palante" > Local.xcconfig   # any identifier of your own
+cd yolook/apps/ios
+echo "BUNDLE_ID = com.your-name.yolook" > Local.xcconfig   # any identifier of your own
 xcodegen generate
 open Deck.xcodeproj
 ```
@@ -40,7 +40,7 @@ The phone still has to reach the server: with Tailscale, it needs Tailscale on. 
 Over SSH, from the machine where the clone is:
 
 ```bash
-mkdir -p ~/.config/palante && echo "MAC_HOST=my-mac" >> ~/.config/palante/mac.conf   # more keys in the script
+mkdir -p ~/.config/yolook && echo "MAC_HOST=my-mac" >> ~/.config/yolook/mac.conf   # more keys in the script
 cd apps/ios
 scripts/mac.sh test      # unit and interface tests in a simulator
 scripts/mac.sh demo      # the app against servers with made-up agents

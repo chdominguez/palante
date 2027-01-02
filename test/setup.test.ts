@@ -6,7 +6,7 @@ import { after, test } from 'node:test'
 import { loadConfig } from '../src/config.ts'
 import { configure, panel, publish } from '../src/setup.ts'
 
-const root = mkdtempSync(join(tmpdir(), 'palante-'))
+const root = mkdtempSync(join(tmpdir(), 'yolook-'))
 after(() => rmSync(root, { recursive: true }))
 
 /** Tailscale, as far as the setup sees it. What it is told to serve goes to a file. */

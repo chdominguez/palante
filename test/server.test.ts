@@ -14,7 +14,7 @@ import { setup } from './helpers.ts'
 
 const origin = 'https://deck.example.com:8490'
 const { store, host, engine } = setup()
-const config = { origin, logins: ['Me@example.com'], undoSeconds: 0.05, language: 'en', port: 0, owner: '', laterMinutes: 1, stateDir: mkdtempSync(join(tmpdir(), 'palante-state-')) } as const
+const config = { origin, logins: ['Me@example.com'], undoSeconds: 0.05, language: 'en', port: 0, owner: '', laterMinutes: 1, stateDir: mkdtempSync(join(tmpdir(), 'yolook-state-')) } as const
 let heard = ''
 const app = createApp({ config: { ...config, logins: [...config.logins] }, store, engine, token: 'abc123', web: join(import.meta.dirname, '../web'), transcribe: async () => heard })
 await new Promise<void>(resolve => app.listen(0, '127.0.0.1', resolve))
@@ -110,7 +110,7 @@ test('the record knows the device and what was said, and only the owner reads it
 })
 
 test('the files of a card open for the owner alone, by their number, and a page in an origin of its own', async () => {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'palante-serve-')))
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'yolook-serve-')))
   after(() => rmSync(folder, { recursive: true, force: true }))
   mkdirSync(join(folder, 'docs'))
   writeFileSync(join(folder, 'docs/plan.html'), '<h1>Plan</h1>')
@@ -184,12 +184,12 @@ test('a program closes the cards that programs posted, and only while they are o
   await close(open)
 })
 
-test('palante close, and palante ask that stops waiting', async () => {
-  const folder = mkdtempSync(join(tmpdir(), 'palante-cli-')), path = join(folder, 'config.json')
+test('yolook close, and yolook ask that stops waiting', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'yolook-cli-')), path = join(folder, 'config.json')
   after(() => rmSync(folder, { recursive: true, force: true }))
   writeFileSync(path, JSON.stringify({ origin, logins: ['me@example.com'], port: (app.address() as AddressInfo).port, stateDir: folder }))
   writeFileSync(join(folder, 'inbox-token'), 'abc123')
-  const run = (...args: string[]) => promisify(execFile)(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), ...args], { env: { ...process.env, PALANTE_CONFIG: path } })
+  const run = (...args: string[]) => promisify(execFile)(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), ...args], { env: { ...process.env, YOLOOK_CONFIG: path } })
   const id = (await run('ask', 'Which cloud?', '--option', 'One', '--no-wait')).stdout.trim()
   await run('close', id, '--answer', 'The other one')
   assert.deepEqual([store.get(id)!.state, store.get(id)!.answer], ['answered', 'The other one'])
@@ -270,7 +270,7 @@ test('a file goes up once and its path goes to the agent with the words, never t
 })
 
 test('the size of a file is up to the config, and what does not arrive whole leaves nothing', async () => {
-  const stateDir = mkdtempSync(join(tmpdir(), 'palante-given-')), left = () => readdirSync(join(stateDir, 'given'), { recursive: true })
+  const stateDir = mkdtempSync(join(tmpdir(), 'yolook-given-')), left = () => readdirSync(join(stateDir, 'given'), { recursive: true })
   const small = createApp({ config: { ...config, logins: [...config.logins], stateDir, limits: { attachMB: 1 } }, store, engine, token: 'abc123', web: join(import.meta.dirname, '../web') })
   await new Promise<void>(resolve => small.listen(0, '127.0.0.1', resolve))
   const send = (size: number, cut = false) => new Promise<number>(resolve => {
@@ -291,7 +291,7 @@ test('the size of a file is up to the config, and what does not arrive whole lea
 })
 
 test('the feed goes with the deck for who asks for it, without paths, and keeps what was seen', async () => {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'palante-server-feed-')))
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'yolook-server-feed-')))
   after(() => rmSync(folder, { recursive: true, force: true }))
   writeFileSync(join(folder, 'hill.png'), 'a hill')
   const place = host.place

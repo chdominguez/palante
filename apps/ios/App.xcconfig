@@ -7,7 +7,7 @@ MARKETING_VERSION = 0.0.0
 CURRENT_PROJECT_VERSION = 1
 APP_VERSION = dev
 // Where people clone this from, for the steps to connect. scripts/mac.sh takes it from git. The $() is there because // opens a comment.
-REPO_URL = https:/$()/github.com/chdominguez/palante
+REPO_URL = https:/$()/github.com/chdominguez/yolook
 
 // For notices from your server, with a paid account: App/Push.entitlements. Without it the app looks for new cards now and then.
 PUSH_ENTITLEMENTS =

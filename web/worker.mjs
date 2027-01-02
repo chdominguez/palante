@@ -5,7 +5,7 @@ import panel from './panel.mjs'
 const PIECE = 700 << 10, REPLY = 1_000_000, MAX = 20 << 20
 const SYSTEM = { darwin: 'Macintosh', win32: 'Windows' }[process.platform] ?? 'Linux'
 
-/** The page has no network: what it asks for goes from here, and only to the server of Palante. */
+/** The page has no network: what it asks for goes from here, and only to the server of Yolook. */
 export default function activate(orca) {
   const answers = new Map()
   // Starting the server, its address and a code for a phone are the same as in the panel.

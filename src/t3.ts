@@ -19,7 +19,7 @@ export class T3 implements Source {
 
   #session() {
     // Only these two: the default ones also open terminals and files.
-    const issue = ['auth', 'session', 'issue', '--scope', 'orchestration:read', '--scope', 'orchestration:operate', '--ttl', '1d', '--label', 'palante', '--token-only']
+    const issue = ['auth', 'session', 'issue', '--scope', 'orchestration:read', '--scope', 'orchestration:operate', '--ttl', '1d', '--label', 'yolook', '--token-only']
     this.#token ??= run([...this.#options.command, ...issue]).then(out => out.trim(), error => { this.#token = undefined; throw error })
     return this.#token
   }

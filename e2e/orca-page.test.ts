@@ -12,7 +12,7 @@ import activate from '../web/worker.mjs'
 
 // Orca draws its pages with Chromium, and nothing else opens this one.
 const test = (name: string, fn: () => Promise<void>) => run(name, { skip: process.env.BROWSER === 'webkit' }, fn)
-const web = join(import.meta.dirname, '../web'), folder = realpathSync(mkdtempSync(join(tmpdir(), 'palante-')))
+const web = join(import.meta.dirname, '../web'), folder = realpathSync(mkdtempSync(join(tmpdir(), 'yolook-')))
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 /** What Orca lets a page do. */
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
