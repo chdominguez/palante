@@ -63,7 +63,10 @@ test('reads only what it knows', () => {
   assert.equal(lastSentence('It went well.\n\n| Part | Time |\n|---|---|\n| One | 2 min |'), 'It went well.')
   assert.equal(lastSentence('Not yet. **It stopped after 45 min.** | Part | Time | |---|---| | One | 2 mi'), 'It stopped after 45 min.')
   assert.equal(lastSentence('The times: | Part | Ti'), 'The times:')
-  assert.equal(lastSentence('All done. ## Times | Part | Time | |---|---| | One | 2 mi'), 'All done.')
-  assert.equal(lastSentence('All done. **Result** | Part | Time | |:---|---:| | One | 2 mi'), 'All done.')
+  // What goes before it stays, also when it is only a heading or has no full stop.
+  assert.equal(lastSentence('All done. ## Node 1.4 times | Part | Time | |---|---| | One | 2 mi'), 'Node 1.4 times')
+  assert.equal(lastSentence('All done. **Result** | Part | Ti'), 'Result')
+  assert.equal(lastSentence('Done ✅ | Part | Time | |---|---| | One | 2 min |'), 'Done ✅')
+  assert.equal(lastSentence('Run `cat a | sort | uniq`.'), 'Run cat a | sort | uniq.')
   assert.equal(lastSentence('It takes a | b.'), 'It takes a | b.')
 })

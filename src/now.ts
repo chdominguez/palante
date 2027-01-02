@@ -33,10 +33,12 @@ export function toJobs(raw: any): { jobs: Job[]; away: string[] } {
   }
 }
 
-/** The last sentence of a message, without its marks nor its tables, which can come with their heading and all their rows in one line. */
+/** The last sentence of a message, without its marks nor its tables. All of it can come in one line, and cut anywhere. */
 export function lastSentence(text: string) {
-  const plain = text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/(^|[.:!?][*`)]*[ \t])(?:[ \t]*\||[^.:!?|\n]*\|.*\|[ \t]*:?-{3}).*/gm, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s>#|-]+|[*`]/gm, '').trim()
-  return [...new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(plain.split(/\n+/).at(-1)!)].map(s => s.segment.trim()).filter(Boolean).at(-1)?.slice(0, 200) ?? ''
+  // A table goes from its first bar on. A command in `code` has bars too, and stays.
+  const noTables = text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/`[^`\n]*`|[ \t]*\|[^|\n]*\|.*|(?<=[.:!?*][ \t])\|.*/g, part => (part[0] === '`' ? part : ''))
+  const plain = noTables.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s>#|-]+|[*`]/gm, '').trim()
+  return [...new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(plain.split(/\n+/).at(-1)!)].map(s => s.segment.replace(/^#+\s/, '').trim()).filter(Boolean).at(-1)?.slice(0, 200) ?? ''
 }
 
 export class Now {
