@@ -425,6 +425,8 @@ final class Pictures {
             }
         }
         func draw(_ n: Int, _ size: CGSize, wide: CGFloat) async -> UIImage? {
+            // Passed by while it waited for its turn.
+            guard !Task.isCancelled else { return nil }
             let image = all.page(at: n)?.thumbnail(of: CGSize(width: wide, height: wide * size.height / max(1, size.width)), for: .cropBox)
             return image?.preparingForDisplay() ?? image
         }
@@ -456,6 +458,8 @@ final class Pictures {
         return url
     }
     private func key(_ post: Post, _ look: EnvironmentValues) -> String { key(post) + (post.file?.kind == "html" ? "/\(look.colorScheme)" : "") }
+    /// To make it again.
+    func forget(_ post: Post, _ look: EnvironmentValues) { made[key(post, look)] = nil }
     /// `parts` are the titles that the page has for the others.
     func picture(_ post: Post, parts: [String] = [], look: EnvironmentValues, room: CGSize) async throws -> Picture {
         guard let file = post.file else { throw Trouble.closed }

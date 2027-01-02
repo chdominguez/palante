@@ -817,6 +817,16 @@ import WebKit
         #expect(model.passed.map(\.screen) == ["square", "ad", "scroll", "report", "tall", "wide"].map(Screen.post))
     }
 
+    @Test func whatComesForTheQuestionOnScreenIsRightBeforeIt() async {
+        let (service, model) = await deck([.spring], [])
+        #expect(model.shown?.id == "letter")
+        service.posts = Post.samples
+        await model.refresh()
+        #expect(model.shown?.id == "letter" && !model.about("letter").isEmpty)
+        swipe(model, 0, 200)
+        #expect(model.here == model.about("letter").last.map { .post($0.id) })
+    }
+
     @Test func aQuestionPassedByWaitsAndIsOneSwipeAway() async {
         let (service, model) = await deck([SampleDeck.colour, SampleDeck.merge])
         swipe(model, 0, -200)
@@ -909,13 +919,18 @@ import WebKit
 
     @Test func aPictureIsAsWideAsTheScreenAndALongOneGoesBy() {
         let phone = CGSize(width: 400, height: 870)
-        func fit(_ width: CGFloat, _ height: CGFloat, page: Bool = false, whole: Bool = false) -> Fit { Fit(CGSize(width: width, height: height), page: page, whole: whole, on: phone, head: 120, foot: 150) }
-        let film = fit(1080, 1920)
+        func fit(_ width: CGFloat, _ height: CGFloat, page: Bool = false, film: Bool = false, whole: Bool = false) -> Fit { Fit(CGSize(width: width, height: height), page: page, film: film, whole: whole, on: phone, head: 120, foot: 150) }
+        let film = fit(1080, 1920, film: true)
         #expect(film.size.width == 400 && film.top == 0)
+        #expect(fit(1170, 2532, film: true).size.height == 600, "its end is not under its words")
         let wide = fit(1600, 900)
         #expect(wide.size == CGSize(width: 400, height: 225) && wide.top == 307.5 && wide.travel == 0)
-        let option = fit(1170, 2532, whole: true)
-        #expect(option.size.height == 600 && option.top == 120 && option.travel == 0, "over its lane and not under it")
+        for (width, height) in [(1170.0, 2532.0), (1080, 1920), (1000, 1000), (1200, 1600), (400, 700)] {
+            let all = fit(width, height)
+            #expect(all.top >= 120 && all.top + all.size.height <= 720 && all.travel == 0, "between the buttons and its words")
+        }
+        #expect(fit(400, 3000).travel == 2400 && fit(400, 3000).top == 120)
+        #expect(fit(372, 900, page: true).travel == 300 && fit(372, 900, page: true, whole: true).travel == 0, "one of several is compared, any other is read")
         let page = fit(372, 2000, page: true)
         #expect(page.size.width == 372 && page.top == 120 && page.travel == 1400)
         #expect(fit(372, 400, page: true).travel == 0)
@@ -970,16 +985,6 @@ import WebKit
         UserDefaults.standard.removeObject(forKey: "sound")
         #expect(film.player.isMuted)
         film.pause()
-    }
-
-    @Test func nothingOfATallPictureIsCutAtTheSides() {
-        let phone = CGSize(width: 400, height: 870)
-        func under(_ width: CGFloat, _ height: CGFloat, _ least: CGFloat = 130) -> CGFloat? { Film.under(CGSize(width: width, height: height), on: phone, least: least) }
-        #expect(under(1080, 1920).map { Int($0) } == 158)
-        #expect(under(1179, 2556) == 0, "as tall as the phone")
-        #expect(under(1000, 2000) == nil && under(1000, 2000, 0) == 70, "the words do not fit under it")
-        #expect(under(1920, 1080) == nil && under(1000, 1100) == nil && under(1000, 4000) == nil)
-        #expect(Film.under(CGSize(width: 1080, height: 1920), on: CGSize(width: 375, height: 667), least: 130) == 0)
     }
 
     @Test func aFilmOnlyTakesTheSoundOfThePhoneWhenItIsHeard() async throws {

@@ -16,7 +16,7 @@ struct Badge: View {
     }
 }
 
-/// Where a picture goes. It is as wide as the screen, or covers it when that loses next to nothing. What is longer is read with the finger.
+/// Where a picture goes: all of it over its words. What is too long to be seen at once is read with the finger.
 nonisolated struct Fit: Equatable {
     var size: CGSize
     /// Its top edge.
@@ -24,24 +24,16 @@ nonisolated struct Fit: Equatable {
     /// How far a long one is moved until its end is seen.
     var travel: CGFloat = 0
 
-    /// `foot` is what its words take. One of several ways to do something is `whole`.
-    init(_ picture: CGSize, page: Bool = false, whole: Bool = false, on screen: CGSize, head: CGFloat, foot: CGFloat) {
-        let margin: CGFloat = page ? 14 : 0, wide = screen.width - 2 * margin, low = screen.height - foot
+    /// `foot` is what its words take. A page is for reading, unless it is compared with others: then it is `whole`. A film can go under the clock.
+    init(_ picture: CGSize, page: Bool = false, film: Bool = false, whole: Bool = false, on screen: CGSize, head: CGFloat, foot: CGFloat) {
+        let wide = screen.width - (page ? 28 : 0), room = screen.height - foot - head
         size = CGSize(width: wide, height: wide * picture.height / max(1, picture.width))
-        // It is compared better smaller than going by, or with its end under its lane. Any other page is for reading.
-        if whole, size.height > low - head, size.height * (page ? 0.65 : 0.5) <= low - head { size = CGSize(width: size.width * (low - head) / size.height, height: low - head) }
-        let under = page || whole ? nil : Film.under(picture, on: screen, least: 130)
-        if under == 0 {
-            let scale = max(screen.width / picture.width, screen.height / picture.height)
-            size = CGSize(width: picture.width * scale, height: picture.height * scale)
-            top = 0
-        } else if under != nil { top = 0 }
-        else if size.height <= low - head { top = head + (low - head - size.height) / 2 }
-        else if !page, size.height <= screen.height { top = 0 }
-        else {
-            top = page ? head : 0
-            travel = size.height - (low - top)
-        }
+        top = film ? 0 : head
+        guard size.height > (film ? room + head : room) else { if size.height <= room { top = head + (room - size.height) / 2 }; return }
+        // Smaller, while its words can still be told.
+        if film || !page && size.height * 0.5 <= room || whole && size.height * 0.65 <= room {
+            (size, top) = (CGSize(width: size.width * room / size.height, height: room), head)
+        } else { travel = size.height - room }
     }
 }
 
@@ -78,7 +70,7 @@ struct TileView: View {
     }
     private var fit: Fit? {
         (film?.size ?? picture?.size).map { size in
-            Fit(size, page: isPage, whole: post.shot?.mark != nil || choice != nil, on: model.stage, head: head, foot: foot)
+            Fit(size, page: isPage, film: isFilm, whole: post.shot?.mark != nil || choice != nil, on: model.stage, head: head, foot: foot)
         }
     }
 
@@ -189,7 +181,7 @@ struct TileView: View {
                 Group {
                     if fit.travel > 0, let picture {
                         long(top: head, foot: foot) {
-                            Sheets(picture: picture, width: fit.size.width, round: isPage ? 14 : 0)
+                            Sheets(picture: picture, width: fit.size.width, round: isPage ? 14 : 0) { model.pictures.forget(post, look); lost = true }
                                 // Its end stops over the shade of its words.
                                 .padding(.top, fit.top).padding(.bottom, foot + 70)
                                 .frame(maxWidth: .infinity)
@@ -240,7 +232,7 @@ struct TileView: View {
     }
 
     /// The picture goes on behind its words.
-    private var under: Bool { fit.map { $0.travel > 0 || $0.top + $0.size.height > model.stage.height - foot + 1 } ?? false }
+    private var under: Bool { fit.map { $0.travel > 0 } ?? false }
     private var caption: some View {
         VStack(alignment: .leading, spacing: 8) {
             who
@@ -366,12 +358,14 @@ private struct Sheets: View {
     let picture: Pictures.Picture
     let width: CGFloat
     let round: CGFloat
+    /// A piece could not be drawn.
+    let missed: () -> Void
     var body: some View {
         LazyVStack(spacing: 0) {
             let last = picture.rest.count
             ForEach(0...last, id: \.self) { n in
                 let size = n == 0 ? picture.image.size : picture.rest[n - 1].size
-                Group { if n == 0 { Image(uiImage: picture.image).resizable() } else { Piece(sheet: picture.rest[n - 1]) } }
+                Group { if n == 0 { Image(uiImage: picture.image).resizable() } else { Piece(sheet: picture.rest[n - 1], missed: missed) } }
                     .frame(width: width, height: width * size.height / max(1, size.width))
                     .clipShape(.rect(topLeadingRadius: n == 0 ? round : 0, bottomLeadingRadius: n == last ? round : 0, bottomTrailingRadius: n == last ? round : 0, topTrailingRadius: n == 0 ? round : 0))
             }
@@ -380,10 +374,17 @@ private struct Sheets: View {
     }
     private struct Piece: View {
         let sheet: Pictures.Sheet
+        let missed: () -> Void
         @State private var image: UIImage?
         var body: some View {
             ZStack { if let image { Image(uiImage: image).resizable() } else { Color.white.opacity(0.06) } }
-                .task { image = await sheet.load() }
+                .task {
+                    let new = await sheet.load()
+                    // Out of sight again, it would stay in memory.
+                    guard !Task.isCancelled else { return }
+                    image = new
+                    if new == nil { missed() }
+                }
                 .onDisappear { image = nil }
         }
     }

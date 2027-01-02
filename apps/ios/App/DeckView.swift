@@ -49,7 +49,7 @@ struct DeckView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect)
             // With something on screen that is no question, the end under it takes no swipe.
-            .gesture(CardPan(scrolls: { at, down in model.post.map { spots.reads($0.id, down: down) } ?? spots.scrolls(model.shown.map(model.place), at: at, down: down) }, touched: touch, handle: pan))
+            .gesture(CardPan(scrolls: { at, down in model.post.map { spots.reads($0.id, down: down) && spots.lane(of: model.lanes, at: at) == nil } ?? spots.scrolls(model.shown.map(model.place), at: at, down: down) }, touched: touch, handle: pan))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { model.size = $0 }
             .ignoresSafeArea()
         }

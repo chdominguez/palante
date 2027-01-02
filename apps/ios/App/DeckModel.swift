@@ -296,6 +296,8 @@ nonisolated enum Move: Equatable { case next, answer, risky, undo, later, back, 
     /// Puts the right thing on screen, unless somebody is in the middle of something.
     private func settle() {
         guard let deck, !busy, composer == nil, creating == nil, !looking, !holding, confirming == nil else { return }
+        // What came for the question on screen is there when somebody goes back.
+        if case .card(let id)? = here, abouts[id]?.contains(where: { !gone.contains(.post($0)) }) == true { precede(id) }
         arrange()
         let asked = wanted?.card(in: deck)
         if trouble == nil { wanted = nil }
