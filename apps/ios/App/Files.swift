@@ -385,7 +385,7 @@ final class Cage: NSObject, WKNavigationDelegate {
     for (const e of document.body.querySelectorAll('*')) {
       const s = getComputedStyle(e)
       if (s.visibility === 'hidden' || e.ownerSVGElement) continue
-      const paint = !/^(rgba\\(.*, 0\\)|transparent)$/.test(s.backgroundColor) || parseFloat(s.borderTopWidth) > 0 || /^(svg|canvas|img)$/i.test(e.tagName)
+      const paint = !/^(rgba\\(.*, 0\\)|transparent)$/.test(s.backgroundColor) || s.backgroundImage !== 'none' || parseFloat(s.borderTopWidth) > 0 || /^(svg|canvas|img)$/i.test(e.tagName)
       const words = [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())
       if (!paint && !words) continue
       let q = e.getBoundingClientRect()

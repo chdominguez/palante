@@ -257,7 +257,7 @@ nonisolated enum Move: Equatable { case next, answer, risky, undo, later, back, 
             switch screen {
             case .card(let id)?:
                 shown = card ?? deck?.cards.first { $0.id == id }
-                if case .lane(_, let place)? = sent, place.hasPrefix(id) { sent = nil }
+                if case .lane(_, let place)? = sent, place.hasPrefix(id) || (abouts[id] ?? []).contains(where: { Self.lanes($0) == place }) { sent = nil }
                 precede(id)
             case .post(let id)?: if case .lane(_, Self.lanes(id))? = sent { sent = nil }
             case nil: break

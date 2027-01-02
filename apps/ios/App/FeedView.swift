@@ -85,6 +85,11 @@ struct TileView: View {
         whole
             // Beside it and not inside, where VoiceOver would not find it.
             .overlay(alignment: .bottom) { lane }
+            .overlay(alignment: .bottomTrailing) {
+                Onward().opacity(low || model.pinched ? 0 : 1).animation(.smooth(duration: 0.2), value: low)
+                    .padding(.trailing, 20).padding(.bottom, post.isPicture ? foot - 50 : insets.bottom + 14)
+                    .environment(\.colorScheme, post.isPicture ? .dark : look.colorScheme)
+            }
             .fullScreenCover(item: $open) { FileView(file: $0.file, url: $0.url) }
             .task(id: "\(tile.ready)\(look.colorScheme)\(again)\(post.v ?? "")") { await load() }
             .onChange(of: tile.main, initial: true) { turned() }
@@ -142,7 +147,6 @@ struct TileView: View {
                 spots.edges[post.id] = edge
             }
             .ignoresSafeArea()
-            .overlay(alignment: .bottomTrailing) { Onward().opacity(low || model.pinched ? 0 : 1).animation(.smooth(duration: 0.2), value: low).padding(.trailing, 20).padding(.bottom, foot) }
     }
 
     private func load() async {
@@ -181,9 +185,10 @@ struct TileView: View {
             if let fit {
                 Group {
                     if fit.travel > 0, let picture {
-                        long(top: head, foot: foot - 50) {
+                        long(top: head, foot: foot) {
                             Sheets(picture: picture, width: fit.size.width, round: isPage ? 14 : 0)
-                                .padding(.top, fit.top).padding(.bottom, foot)
+                                // Its end stops over the shade of its words.
+                                .padding(.top, fit.top).padding(.bottom, foot + 56)
                                 .frame(maxWidth: .infinity)
                         }
                     } else {

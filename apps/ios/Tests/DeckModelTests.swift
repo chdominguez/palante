@@ -1102,6 +1102,8 @@ import WebKit
         }
         let wide = try await draw("<div style='width:1200px;height:500px;background:#246'></div>")
         #expect(wide.rest.isEmpty && wide.image.size.width >= 1200, "\(wide.image.size)")
+        let band = try await draw("<div style='height:200px;background:linear-gradient(#246,#468)'></div><p>Under it</p>")
+        #expect(band.image.size.height > 220, "a band with no flat colour is part of it: \(band.image.size)")
     }
     private static func colour(of image: UIImage, at: CGPoint) -> [UInt8] {
         let dot = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
