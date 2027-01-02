@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 
-type Case = { second?: string, before?: string[], green?: number, labels?: string, other?: number }
+type Case = { second?: string, before?: string[], green?: number, labels?: string, other?: number, failed?: number }
 
 /** A repo whose last two commits are of pull request 7, or one of `other`, and a GitHub that answers what the case says. */
-function red(t: TestContext, { second = 'failure', before = ['success good'], green = 0, labels = '', other = 7 }: Case) {
+function red(t: TestContext, { second = 'failure', before = ['success good'], green = 0, labels = '', other = 7, failed = 1 }: Case) {
   const folder = mkdtempSync(join(tmpdir(), 'red-')), repo = join(folder, 'repo')
   t.after(() => rmSync(folder, { recursive: true }))
   const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...args], { encoding: 'utf8', stdio: 'pipe' }).trim()
@@ -22,6 +22,7 @@ function red(t: TestContext, { second = 'failure', before = ['success good'], gr
 case "$*" in
   *event=push*) printf '%s\\n' ${before.map(run => `'${run.replace(/\w+$/, name => commits[names.indexOf(name)])}'`).join(' ')} ;;
   *head_sha*) printf '%s\\t5\\t0\\thttps://example.com/run\\n' ${commits[2]} ;;
+  *actions/runs/9/jobs*) echo ${failed} ;;
   *actions/runs/9*.status) echo completed ;;
   *actions/runs/9*.conclusion) echo ${second} ;;
   *commits/${commits[0]}/pulls*) echo 6 ;;
@@ -73,6 +74,9 @@ test('a second time that was cancelled or cut short reverts nothing and is told'
     assert.equal(file, 'two')
     assert.match(said, new RegExp(`pr comment 7 .*ended as ${second}`))
   }
+  const { file, said } = red(t, { failed: 0 })
+  assert.equal(file, 'two', 'a job without a machine makes its run a failure')
+  assert.match(said, /pr comment 7 .*ended as cancelled/)
 })
 
 test('the run of a push to main shares its group with no other, so nothing cancels it', () => {
