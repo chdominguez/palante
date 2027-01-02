@@ -24,19 +24,19 @@ import { T3 } from './t3.ts'
 import { httpTranscriber } from './voice.ts'
 import { learn } from './words.ts'
 
-const HELP = `palante setup [orca|t3]   from a new clone to a phone: settings, server, address and the page in Orca, or T3 Code
-palante serve
-palante start             the same, in the background
-palante service           prints the service that keeps it running, for systemd or for launchd on a Mac
-palante status [--json]   whether it is running, and the phones that are connected
-palante pair [--json]     a QR code and an address that connect one phone
-palante devices           the phones that are connected
-palante remove <id>       ends one
-palante answer-orca       reads a link of orca pair --mobile and answers from the deck what agents ask on screen
-palante answer-orca --off forgets it
-palante ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
+const HELP = `yolook setup [orca|t3]   from a new clone to a phone: settings, server, address and the page in Orca, or T3 Code
+yolook serve
+yolook start             the same, in the background
+yolook service           prints the service that keeps it running, for systemd or for launchd on a Mac
+yolook status [--json]   whether it is running, and the phones that are connected
+yolook pair [--json]     a QR code and an address that connect one phone
+yolook devices           the phones that are connected
+yolook remove <id>       ends one
+yolook answer-orca       reads a link of orca pair --mobile and answers from the deck what agents ask on screen
+yolook answer-orca --off forgets it
+yolook ask <question> [--option <label>]... [--risky <label>]... [--recommend <n>]
              [--why <text>] [--blocks <text>] [--title <text>] [--text <text>] [--pr <n>] [--no-wait]
-palante close <id> [--answer <text>]   takes away a card of palante ask, or keeps what you answered somewhere else`
+yolook close <id> [--answer <text>]   takes away a card of yolook ask, or keeps what you answered somewhere else`
 
 const settings = () => loadConfig(undefined, false)
 
@@ -102,7 +102,7 @@ async function running(config: Config) {
   } catch { return false }
 }
 
-/** shortcut: it ends with the session or service it was started from. deploy/palante.service keeps it up for good. */
+/** shortcut: it ends with the session or service it was started from. deploy/yolook.service keeps it up for good. */
 async function start() {
   const config = settings()
   if (await running(config)) return console.log(`${NAME} is already running`)
@@ -134,7 +134,7 @@ async function setup(asked?: Host) {
     })
     await answers(5)
   }
-  if (!source && !settings().orca && !settings().t3) console.log('Neither Orca nor T3 Code is here. The deck has what your scripts ask with: palante ask')
+  if (!source && !settings().orca && !settings().t3) console.log('Neither Orca nor T3 Code is here. The deck has what your scripts ask with: yolook ask')
   await start()
   await publish(settings())
   if (isLocal(settings().origin)) return console.log('Only this computer can open it. For your phone, install Tailscale from https://tailscale.com/download and run this again, or see Sign-in in docs/configuration.md')
@@ -165,7 +165,7 @@ function list() {
   const day = (time: number) => new Date(time).toISOString().slice(0, 10)
   for (const d of phones().list()) console.log(`${d.id}  ${d.name}  connected ${day(d.since)}  seen ${day(d.seen)}`)
 }
-function remove(id = '') { if (!phones().remove(id)) throw new Error('No such device. See: palante devices') }
+function remove(id = '') { if (!phones().remove(id)) throw new Error('No such device. See: yolook devices') }
 
 /** What programs may do, with their token. */
 async function questions(path: string, body?: unknown) {

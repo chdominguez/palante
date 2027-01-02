@@ -126,7 +126,7 @@ export async function panel(command: string[]) {
   }
   if (reply.error?.code === 'approval_required' && process.stdin.isTTY) {
     const { grants, approvalFingerprint } = reply.error.data
-    console.log(`\nPalante in Orca:\n${[grants.executionDescription, ...grants.capabilities.map((c: any) => c.description)].map(line => `- ${line}`).join('\n')}`)
+    console.log(`\nYolook in Orca:\n${[grants.executionDescription, ...grants.capabilities.map((c: any) => c.description)].map(line => `- ${line}`).join('\n')}`)
     const ask = createInterface({ input: process.stdin, output: process.stdout }), said = await ask.question('Add it? [Y/n] ')
     ask.close()
     if (/^n/i.test(said.trim())) return false
@@ -145,7 +145,7 @@ export function service(system: string = process.platform) {
     return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key>${text('palante')}
+  <key>Label</key>${text('yolook')}
   <key>ProgramArguments</key><array>${[process.execPath, cli, 'serve'].map(text).join('')}</array>
   <key>EnvironmentVariables</key><dict><key>PATH</key>${text(paths)}</dict>
   <key>RunAtLoad</key><true/>
@@ -154,7 +154,7 @@ export function service(system: string = process.platform) {
 </dict></plist>`
   }
   const text = (value: string) => `"${value.replaceAll('%', '%%').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-  return readFileSync(join(root, 'deploy/palante.service'), 'utf8').trim()
+  return readFileSync(join(root, 'deploy/yolook.service'), 'utf8').trim()
     .replace(/^#.*\n/gm, '')
     .replace(/^ExecStart=.*/m, () => `ExecStart=${[process.execPath, cli].map(text).join(' ')} serve`)
     .replace(/^Environment=PATH=.*/m, () => `Environment=${text(`PATH=${paths}`)}`)

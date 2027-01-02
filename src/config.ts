@@ -57,13 +57,13 @@ export interface Config {
   stateDir: string
 }
 
-const NAMES = ['palante', 'decklane']
-/** Where a file is, or would go. The project had another name once, and what was saved under it still counts. */
+const NAMES = ['yolook', 'palante', 'decklane']
+/** Where a file is, or would go. The project had other names once, and what was saved under them still counts. */
 function home(env: string, fallback: string, file: (name: string) => string) {
   const places = NAMES.map(name => join(process.env[env] || join(homedir(), fallback), name, file(name)))
   return places.find(p => existsSync(p)) ?? places[0]!
 }
-export const configPath = () => process.env.PALANTE_CONFIG || process.env.DECKLANE_CONFIG || home('XDG_CONFIG_HOME', '.config', () => 'config.json')
+export const configPath = () => process.env.YOLOOK_CONFIG || process.env.PALANTE_CONFIG || process.env.DECKLANE_CONFIG || home('XDG_CONFIG_HOME', '.config', () => 'config.json')
 export function databasePath(stateDir: string) {
   const places = NAMES.map(name => join(stateDir, `${name}.db`))
   return places.find(p => existsSync(p)) ?? places[0]!

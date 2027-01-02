@@ -11,7 +11,7 @@ import { NAME } from '../src/name.ts'
 import { createApp } from '../src/server.ts'
 import { setup } from '../test/helpers.ts'
 
-const root = join(import.meta.dirname, '..'), folder = mkdtempSync(join(tmpdir(), 'palante-'))
+const root = join(import.meta.dirname, '..'), folder = mkdtempSync(join(tmpdir(), 'yolook-'))
 const browser = await playwright[(process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit'].launch()
 after(async () => {
   const pid = readFileSync(join(folder, 'state/serve.log'), 'utf8').match(/process (\d+)/)?.[1]
@@ -45,8 +45,8 @@ test('the panel of the Orca plugin starts the server and connects a phone', asyn
     const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address() as { port: number }; probe.close(() => resolve(port)) })
   })
   const origin = `http://localhost:${port}`
-  process.env.PALANTE_CONFIG = join(folder, 'config.json')
-  const configure = () => writeFileSync(process.env.PALANTE_CONFIG!, JSON.stringify({ origin, port, logins: ['me@example.com'], stateDir: join(folder, 'state') }))
+  process.env.YOLOOK_CONFIG = join(folder, 'config.json')
+  const configure = () => writeFileSync(process.env.YOLOOK_CONFIG!, JSON.stringify({ origin, port, logins: ['me@example.com'], stateDir: join(folder, 'state') }))
 
   const { page, shot, errors } = await open()
   await page.getByRole('alert').filter({ hasText: 'No config at' }).waitFor()
@@ -93,9 +93,9 @@ test('the panel reaches a server on another machine by its address', async t => 
     store, engine, token: 'program', web: join(root, 'web'),
   })
 
-  process.env.PALANTE_CONFIG = join(folder, 'none.json')
+  process.env.YOLOOK_CONFIG = join(folder, 'none.json')
   const { page, shot, errors } = await open()
-  const field = page.getByRole('textbox', { name: 'Palante address' })
+  const field = page.getByRole('textbox', { name: 'Yolook address' })
   await field.fill('http://deck.example.com')
   await field.press('Enter')
   await page.getByRole('alert').filter({ hasText: 'https://' }).waitFor()

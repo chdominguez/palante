@@ -1,6 +1,6 @@
 # Configuration
 
-[The setup](../README.md#install) writes `~/.config/palante/config.json` for you. `PALANTE_CONFIG` names another file. Only `origin` is always needed. A value that cannot be stops the server with the name of its key, and a key that nobody reads is told in the log.
+[The setup](../README.md#install) writes `~/.config/yolook/config.json` for you. `YOLOOK_CONFIG` names another file. Only `origin` is always needed. A value that cannot be stops the server with the name of its key, and a key that nobody reads is told in the log.
 
 | Key | Meaning |
 |---|---|
@@ -29,19 +29,19 @@
 | `work` | What runs on your machines, for the [Now](guide.md#now) list. |
 | `push` | Your key for [notices that arrive at once](#notices) in the app. |
 | `transcriber` | Address of a speech server. Without it there is no auto voice. |
-| `stateDir` | Folder of the decisions. `~/.local/state/palante` by default. |
+| `stateDir` | Folder of the decisions. `~/.local/state/yolook` by default. |
 
 ## Extractor
 
-Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Palante only finds plain questions near the end of a message. `npm run measure` runs yours on made-up messages and counts how often it tells a question, loose ends and finished work apart.
+Agents bury the question in the middle of a report, so a small model reads each final message once. The command gets the message on stdin and prints JSON that follows `{schema}`. The example runs Claude Code with a small model, no tools and no settings. Leave the key out and Yolook only finds plain questions near the end of a message. `npm run measure` runs yours on made-up messages and counts how often it tells a question, loose ends and finished work apart.
 
 [`deploy/model.ts`](../deploy/model.ts) asks any server with the OpenAI chat endpoint instead: Ollama, LM Studio or llama.cpp on your own computer, or a provider. Give it the address and the model:
 
 ```json
-"extractor": ["node", "/home/sam/palante/deploy/model.ts", "http://127.0.0.1:11434/v1", "qwen2.5:7b", "{prompt}", "{schema}"]
+"extractor": ["node", "/home/sam/yolook/deploy/model.ts", "http://127.0.0.1:11434/v1", "qwen2.5:7b", "{prompt}", "{schema}"]
 ```
 
-For a server that wants a key, put it in a file that only you can read and start the command with `"env", "MODEL_KEY_FILE=/home/sam/.config/palante/model.key"`. Measure a small model before you trust it: one of 3 billion parameters took questions for finished work. Without a graphics card, a model may need a higher `modelSeconds`, and its server room for 8,000 tokens.
+For a server that wants a key, put it in a file that only you can read and start the command with `"env", "MODEL_KEY_FILE=/home/sam/.config/yolook/model.key"`. Measure a small model before you trust it: one of 3 billion parameters took questions for finished work. Without a graphics card, a model may need a higher `modelSeconds`, and its server room for 8,000 tokens.
 
 When an agent leaves pictures, films or pages with its question, the command is asked a second time for that card: which of them the answer needs, and in what order. A card with nothing to show costs no second call, and `"screens": false` saves them all. It gets a list of what was found, with the captions, sizes and titles, and picks by number, so it cannot bring any other file. If it fails, fixed rules choose. `npm run measure:screens` counts how often yours is right, how long it takes and what it uses.
 
@@ -90,7 +90,7 @@ With an `extractor` that has `{prompt}` in it, this is on by itself. It asks the
 
 ## By hand
 
-Copy `config.example.json` to `~/.config/palante/config.json`, edit it, and run:
+Copy `config.example.json` to `~/.config/yolook/config.json`, edit it, and run:
 
 ```bash
 node src/cli.ts start
@@ -104,19 +104,32 @@ tailscale serve --bg --https 8490 http://127.0.0.1:4180
 On Linux, with systemd:
 
 ```bash
-mkdir -p ~/.config/systemd/user && node src/cli.ts service > ~/.config/systemd/user/palante.service
-systemctl --user daemon-reload && systemctl --user enable --now palante
+mkdir -p ~/.config/systemd/user && node src/cli.ts service > ~/.config/systemd/user/yolook.service
+systemctl --user daemon-reload && systemctl --user enable --now yolook
 loginctl enable-linger
 ```
 
 On a Mac:
 
 ```bash
-node src/cli.ts service > ~/Library/LaunchAgents/palante.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/palante.plist
+node src/cli.ts service > ~/Library/LaunchAgents/yolook.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/yolook.plist
 ```
 
-After a change in the settings, start it again: `systemctl --user restart palante`, or `launchctl kickstart -k gui/$(id -u)/palante` on a Mac. Without a service, end the process that the first line of `~/.local/state/palante/serve.log` names, and run `start`.
+After a change in the settings, start it again: `systemctl --user restart yolook`, or `launchctl kickstart -k gui/$(id -u)/yolook` on a Mac. Without a service, end the process that the first line of `~/.local/state/yolook/serve.log` names, and run `start`.
+
+## From Palante
+
+The project was called Palante. An install from then goes on as it is after an update: its settings, decisions, phones, sign-ins, service and `PALANTE_CONFIG`. In Orca the id of the plugin is still `palante`, because Orca keeps the address and your approval under it. Build the app with the `BUNDLE_ID` you had: another one is another app on the phone.
+
+If you had run `npm link`, this updates the clone and adds the command `yolook`. `palante` goes on as another name for it:
+
+```bash
+git checkout src/cli.ts && git pull   # npm link had changed the permissions of that file
+npm uninstall -g palante && npm link
+```
+
+To give the service its new name, disable the old one first: both use the same port.
 
 ## Notices
 
@@ -124,11 +137,11 @@ The [app](ios.md) looks for new cards when iOS lets it, which can take long. Wit
 
 1. At [developer.apple.com](https://developer.apple.com/account/resources), open the identifier of your app and turn on **Push Notifications**.
 2. Under **Keys**, make a key with **Apple Push Notifications service (APNs)** and download it. Apple lets you do that once.
-3. Put it where only you can read it: `mv AuthKey_*.p8 ~/.config/palante/push.p8 && chmod 600 ~/.config/palante/push.p8`
+3. Put it where only you can read it: `mv AuthKey_*.p8 ~/.config/yolook/push.p8 && chmod 600 ~/.config/yolook/push.p8`
 4. Add it to the config and start the server again:
 
 ```json
-"push": { "key": "~/.config/palante/push.p8", "keyId": "ABC123DEFG", "teamId": "DEF123GHIJ", "topic": "com.your-name.palante", "sandbox": true }
+"push": { "key": "~/.config/yolook/push.p8", "keyId": "ABC123DEFG", "teamId": "DEF123GHIJ", "topic": "com.your-name.yolook", "sandbox": true }
 ```
 
 5. Add `PUSH_ENTITLEMENTS = App/Push.entitlements` to `apps/ios/Local.xcconfig` and [build the app](ios.md#build-it) again.
@@ -146,4 +159,4 @@ With Tailscale, or on this computer alone, there is nothing to do. For a deck on
 "signIn": { "github": { "clientId": "..." }, "google": { "clientId": "..." } }
 ```
 
-The client secrets are never in the config. Put each one in a file that only you can read, and name it next to its `clientId`: `"secretFile": "~/.config/palante/github-secret"`. With systemd they can also be credentials named `github-secret` and `google-secret`, for example with `LoadCredentialEncrypted=github-secret` in the service. You sign in once per browser, and it lasts a year. Removing a login from the config ends its sessions.
+The client secrets are never in the config. Put each one in a file that only you can read, and name it next to its `clientId`: `"secretFile": "~/.config/yolook/github-secret"`. With systemd they can also be credentials named `github-secret` and `google-secret`, for example with `LoadCredentialEncrypted=github-secret` in the service. You sign in once per browser, and it lasts a year. Removing a login from the config ends its sessions.

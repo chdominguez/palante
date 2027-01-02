@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { commandExtractor } from '../src/extract.ts'
 
-const home = mkdtempSync(join(tmpdir(), 'palante-model-')), keyFile = join(home, 'key')
+const home = mkdtempSync(join(tmpdir(), 'yolook-model-')), keyFile = join(home, 'key')
 writeFileSync(keyFile, 'made-up\n')
 let asked: any, said = '', status = 200
 const server = createServer(async (req, res) => {

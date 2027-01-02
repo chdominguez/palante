@@ -160,7 +160,7 @@ test('not now puts them all away, and leaving loose ends offers that workspace',
 })
 
 test('git decides what would be lost', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'palante-git-')), origin = join(root, 'origin.git'), repo = join(root, 'repo'), tree = join(root, 'tree')
+  const root = mkdtempSync(join(tmpdir(), 'yolook-git-')), origin = join(root, 'origin.git'), repo = join(root, 'repo'), tree = join(root, 'tree')
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' })
   const commit = (name: string) => { writeFileSync(join(tree, name), name); git(tree, 'add', '.'); git(tree, 'commit', '-qm', name) }
   try {

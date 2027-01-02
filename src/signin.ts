@@ -28,9 +28,9 @@ export const PROVIDERS: Record<string, Provider> = {
   },
 }
 
-// Another name here ends every session.
+// The name the project had: another one here ends every session.
 const SESSION = '__Host-palante'
-const FLOW = '__Host-palante-flow'
+const FLOW = '__Host-yolook-flow'
 const YEAR = 365 * 86_400
 const MINUTES = 600
 /** Address scheme that gets a browser back to the phone app. The app knows the same one. */
@@ -125,7 +125,7 @@ export class SignIn {
       }),
     })
     if (typeof access_token !== 'string') return null
-    const account = await ask(user, { headers: { authorization: `Bearer ${access_token}`, accept: 'application/json', 'user-agent': 'palante' } })
+    const account = await ask(user, { headers: { authorization: `Bearer ${access_token}`, accept: 'application/json', 'user-agent': 'yolook' } })
     return names(account).map(n => `${name}:${n}`.toLowerCase()).find(n => this.#logins.has(n)) ?? null
   }
 

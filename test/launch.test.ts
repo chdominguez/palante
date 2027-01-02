@@ -92,7 +92,7 @@ test('one that may have started is not started twice', async () => {
   assert.equal(make().launches.retry(other.id).state, 'held')
 })
 
-const folder = mkdtempSync(join(tmpdir(), 'palante-'))
+const folder = mkdtempSync(join(tmpdir(), 'yolook-'))
 after(() => rmSync(folder, { recursive: true }))
 /** Orca's command, answering with a file and writing down its arguments. */
 function orca(reply: unknown, code = 0) {

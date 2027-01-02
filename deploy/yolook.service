@@ -1,10 +1,10 @@
 # `node src/cli.ts service` prints this with the paths of your clone, see docs/configuration.md. By hand, set them here.
 [Unit]
-Description=Palante
+Description=Yolook
 After=network-online.target
 
 [Service]
-ExecStart=/usr/bin/env node %h/palante/src/cli.ts serve
+ExecStart=/usr/bin/env node %h/yolook/src/cli.ts serve
 # The agents' CLI, gh and node must be on this path.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Restart=always

@@ -28,10 +28,10 @@ The same as in Orca: see [Pictures and files](guide.md#pictures-and-files). Path
 
 ## Access
 
-Palante gets a session of its own from the command of T3 Code, keeps it in memory and gets another when it ends:
+Yolook gets a session of its own from the command of T3 Code, keeps it in memory and gets another when it ends:
 
 ```bash
-t3 auth session issue --scope orchestration:read --scope orchestration:operate --ttl 1d --label palante --token-only
+t3 auth session issue --scope orchestration:read --scope orchestration:operate --ttl 1d --label yolook --token-only
 ```
 
 - Always with `--scope`. The default set also covers terminals, files, source control and settings.

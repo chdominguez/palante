@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
   "id": "palante",
-  "name": "Palante",
+  "name": "Yolook",
   "version": "0.2.0",
   "description": "Answer your agents, and connect your phone to do it with a swipe.",
   "engines": { "orca": ">=1.4.330" },
@@ -10,8 +10,8 @@
   "pluginApi": 1,
   "main": "worker.mjs",
   "contributes": {
-    "panels": [{ "id": "deck", "title": "Palante", "placement": "page", "icon": { "path": "M17.5 7.5C16.5 4.2 13.8 2 10.5 2 6.3 2 3 5.3 3 9.5S6 17 9 17c2.6 0 4.5-1.9 4.5-4.2S11.8 9 9.9 9C8.3 9 7.3 10.2 7.3 11.5M17.5 7.5l3.3 5.3c.9 1.5 0 3.2-1.7 3.2H18c-1 0-1.6.4-2.1 1.3L13.5 22M5.5 16l-2 3.5" }, "entry": "orca.html" }],
-    "settings": [{ "key": "address", "title": "Palante address", "type": "string", "default": "", "placeholder": "https://" }]
+    "panels": [{ "id": "deck", "title": "Yolook", "placement": "page", "icon": { "path": "M17.5 7.5C16.5 4.2 13.8 2 10.5 2 6.3 2 3 5.3 3 9.5S6 17 9 17c2.6 0 4.5-1.9 4.5-4.2S11.8 9 9.9 9C8.3 9 7.3 10.2 7.3 11.5M17.5 7.5l3.3 5.3c.9 1.5 0 3.2-1.7 3.2H18c-1 0-1.6.4-2.1 1.3L13.5 22M5.5 16l-2 3.5" }, "entry": "orca.html" }],
+    "settings": [{ "key": "address", "title": "Yolook address", "type": "string", "default": "", "placeholder": "https://" }]
   },
   "capabilities": [{ "kind": "settings:own" }]
 }

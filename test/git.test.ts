@@ -9,7 +9,7 @@ import { makeProject } from '../src/projects.ts'
 import { readPull } from '../src/pull.ts'
 
 // Nobody has to call it origin and main, nor use GitHub: there is no `gh` here.
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'palante-git-')))
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'yolook-git-')))
 after(() => rmSync(root, { recursive: true }))
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_SYSTEM: '/dev/null', PATH: '/usr/bin:/bin' })
 writeFileSync(process.env.GIT_CONFIG_GLOBAL!, '[user]\n name = Sam\n email = sam@example.com\n[init]\n defaultBranch = trunk\n')

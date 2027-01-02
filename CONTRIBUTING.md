@@ -1,6 +1,6 @@
 # Contributing
 
-Bugs and ideas go in the [issues](https://github.com/chdominguez/palante/issues). For a large change, open one first, so the work is not done twice. A security problem goes [in private](SECURITY.md).
+Bugs and ideas go in the [issues](https://github.com/chdominguez/yolook/issues). For a large change, open one first, so the work is not done twice. A security problem goes [in private](SECURITY.md).
 
 ## Set up
 

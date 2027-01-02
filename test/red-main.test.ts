@@ -36,7 +36,7 @@ esac
 `)
   chmodSync(gh, 0o755)
   const { status, stderr } = spawnSync(resolve('.github/red-main.sh'), { cwd: repo, encoding: 'utf8', env: {
-    ...process.env, PATH: `${folder}:${process.env.PATH}`, RUN: '9', GITHUB_REPOSITORY: 'someone/palante', POLL: '0', WAIT: '0',
+    ...process.env, PATH: `${folder}:${process.env.PATH}`, RUN: '9', GITHUB_REPOSITORY: 'someone/yolook', POLL: '0', WAIT: '0',
     GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com' } })
   return { status, stderr, file: git('show', 'origin/main:file'), said: existsSync(log) ? readFileSync(log, 'utf8') : '' }
 }

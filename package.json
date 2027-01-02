@@ -1,12 +1,12 @@
 {
-  "name": "palante",
+  "name": "yolook",
   "version": "0.1.0",
   "description": "Swipe through the decisions your coding agents are waiting on",
   "license": "MIT",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
-  "bin": { "palante": "src/cli.ts" },
+  "bin": { "yolook": "src/cli.ts", "palante": "src/cli.ts" },
   "scripts": {
     "start": "node src/cli.ts serve",
     "typecheck": "tsc",

@@ -75,7 +75,7 @@ const cases: Record<string, Case[]> = {
 }
 
 const { extractor } = JSON.parse(readFileSync(process.env.CONFIG ?? join(import.meta.dirname, '../config.example.json'), 'utf8'))
-const base = realpathSync(mkdtempSync(join(tmpdir(), 'palante-screens-')))
+const base = realpathSync(mkdtempSync(join(tmpdir(), 'yolook-screens-')))
 process.on('exit', () => rmSync(base, { recursive: true, force: true }))
 
 for (const set of process.argv[2] ? [process.argv[2]] : Object.keys(cases)) {

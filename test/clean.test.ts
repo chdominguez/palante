@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 
 // A computer that has Node and nothing else: no Orca, T3 Code, Tailscale, GitHub, model nor settings, in another language and far away.
-const root = join(import.meta.dirname, '..'), home = realpathSync(mkdtempSync(join(tmpdir(), 'palante clean ')))
-const bin = join(home, 'bin'), file = join(home, '.config/palante/config.json'), log = join(home, '.local/state/palante/serve.log')
+const root = join(import.meta.dirname, '..'), home = realpathSync(mkdtempSync(join(tmpdir(), 'yolook clean ')))
+const bin = join(home, 'bin'), file = join(home, '.config/yolook/config.json'), log = join(home, '.local/state/yolook/serve.log')
 mkdirSync(bin)
 symlinkSync(process.execPath, join(bin, 'node'))
 const put = (name: string, script: string) => writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
@@ -19,7 +19,7 @@ const env = { HOME: home, PATH: bin, LANG: 'fr_FR.UTF-8', LC_ALL: 'fr_FR.UTF-8',
 const run = (...args: string[]) => new Promise<{ code: unknown; out: string }>(resolve => {
   execFile(join(bin, 'node'), args, { env, cwd: home, timeout: 40_000 }, (error: ExecFileException | null, stdout, stderr) => resolve({ code: error ? error.code ?? error.signal : 0, out: stdout + stderr }))
 })
-const palante = (...args: string[]) => run(join(root, 'src/cli.ts'), ...args)
+const yolook = (...args: string[]) => run(join(root, 'src/cli.ts'), ...args)
 const config = () => JSON.parse(readFileSync(file, 'utf8'))
 function stop() { try { process.kill(Number(readFileSync(log, 'utf8').match(/process (\d+)/)![1])) } catch {} }
 after(() => { stop(); rmSync(home, { recursive: true, maxRetries: 5, retryDelay: 200 }) })
@@ -37,13 +37,13 @@ const call = (method: string, path: string, body?: unknown, more: Record<string,
 test('from a clone to an answer with nothing but Node', async () => {
   const first = await run(join(root, 'setup.js'))
   assert.equal(first.code, 0, first.out)
-  assert.match(first.out, /palante ask/)
+  assert.match(first.out, /yolook ask/)
   assert.match(first.out, /Only this computer/)
   assert.deepEqual(Object.keys(config()), ['origin', 'port', 'language'])
   assert.equal(config().language, 'fr')
 
   assert.match((await call('GET', '/')).text, /<title>/)
-  const answer = palante('ask', 'Quelle région ?', '--option', 'Francfort', '--option', 'Paris')
+  const answer = yolook('ask', 'Quelle région ?', '--option', 'Francfort', '--option', 'Paris')
   let cards: any[] = []
   for (let i = 0; i < 50 && !cards.length; i++) {
     await new Promise(resolve => setTimeout(resolve, 200))
@@ -84,7 +84,7 @@ test('the same clone goes on to a phone once Tailscale is there', async () => {
 })
 
 test('the service has the clone, the Node and the programs of this computer', async () => {
-  const { out } = await palante('service')
+  const { out } = await yolook('service')
   for (const part of [join(root, 'src/cli.ts'), process.execPath]) assert.ok(out.includes(part), part)
   assert.ok(out.includes(`PATH=${bin}`) || out.includes(`<string>${bin}</string>`))
 })

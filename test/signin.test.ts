@@ -63,7 +63,7 @@ test('the owner signs in once, and signing out ends it', async () => {
   assert.equal(query.get('redirect_uri'), `${origin}/auth/github/callback`)
   const done = await call(back, { cookie })
   assert.equal(done.location, '/')
-  assert.match(done.cookie, /^__Host-palante=[\w-]{43}; Path=\/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax$/)
+  assert.match(done.cookie, /^__Host-palante=[\w-]{43}; Path=\/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax$/, 'another name ends the sessions there are')
   assert.equal(createHash('sha256').update(exchanged.get('code_verifier')!).digest('base64url'), query.get('code_challenge'))
   const session = { cookie: done.cookie.split(';')[0]! }
   assert.match((await call('/', session)).text, /app\.js/)

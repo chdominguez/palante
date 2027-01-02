@@ -4,7 +4,7 @@
 #   scripts/mac.sh demo                        the app against real servers with made-up agents, run here and reached through a tunnel
 #   scripts/mac.sh perf [xcodebuild args...]   what the app costs, in build/out/metrics.json and test.log: compare two builds made the same way
 #   scripts/mac.sh ipa                         unsigned device build of the release tag at HEAD: build/out/Deck.ipa
-# Settings, from the environment or ~/.config/palante/mac.conf (KEY=value lines):
+# Settings, from the environment or ~/.config/yolook/mac.conf (KEY=value lines):
 #   MAC_HOST    SSH name of the Mac
 #   MAC_DIR     work folder there (default Builds/deck-ios)
 #   MAC_LOCK    folder that marks the Mac as busy, if others build on it too (default Builds/.deck-lock)
@@ -15,7 +15,9 @@
 #   XCODEGEN    path of XcodeGen there (default xcodegen)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-conf=${XDG_CONFIG_HOME:-$HOME/.config}/palante/mac.conf
+dir=${XDG_CONFIG_HOME:-$HOME/.config} conf=$dir/yolook/mac.conf
+# The name the project had.
+[ -f "$conf" ] || [ ! -f "$dir/palante/mac.conf" ] || conf=$dir/palante/mac.conf
 # What the environment says wins over the file.
 if [ -f "$conf" ]; then while IFS='=' read -r key value; do [[ $key =~ ^(MAC_[A-Z]+|REPO_URL|XCODEGEN)$ ]] && [ -z "${!key:-}" ] && export "$key=$value"; done < "$conf"; fi
 : "${MAC_HOST:?set MAC_HOST to the SSH name of a Mac, in the environment or in $conf}"
