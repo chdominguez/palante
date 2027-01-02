@@ -11,6 +11,15 @@ struct DeckView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
 
+    /// For the tests, which cannot change the setting of the phone: -calm YES
+    private static var still: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "calm")
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         @Bindable var model = model
         GeometryReader { room in
@@ -34,6 +43,7 @@ struct DeckView: View {
                         .accessibilityHidden(!top)
                         .transition(.identity)
                 }
+                if model.pulls { DropView(model: model).frame(maxHeight: .infinity, alignment: .bottom).transition(.identity) }
             }
             .accessibilityScrollAction { edge in
                 switch edge {
@@ -76,7 +86,7 @@ struct DeckView: View {
             if let lane = model.confirming { Button(label(lane)) { model.confirming = nil; Task { await model.push(lane) } } }
         }
         .environment(\.hears, Hears { model.sound(DeckModel.file, $0 != nil, loud: $0 == true) })
-        .onChange(of: calm, initial: true) { model.calm = calm }
+        .onChange(of: calm, initial: true) { model.calm = calm || Self.still }
         .task(id: phase) {
             guard phase == .active else { return model.voice.hush() }
             await model.refresh()

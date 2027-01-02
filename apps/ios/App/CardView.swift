@@ -34,9 +34,11 @@ nonisolated enum Spot: Hashable { case lane(LaneID, card: String), list(card: St
     }
     /// The end is scrolled as far up as it goes.
     var high = true
-    /// Up and down belong to the scroll there. With no card, that is the end, which still goes down from its top.
+    /// And as far down.
+    var low = false
+    /// Up and down belong to the scroll there. With no card, that is the end, which still goes down from its top and up from its bottom.
     func scrolls(_ card: String?, at point: CGPoint, down: Bool = false) -> Bool {
-        guard let card else { return scrolling.contains("end") && !(high && down) }
+        guard let card else { return scrolling.contains("end") && !(down ? high : low) }
         return scrolling.contains(card) || frames[.list(card: card)]?.contains(CGPoint(x: point.x - origin.x, y: point.y - origin.y)) == true
     }
 }
@@ -61,6 +63,7 @@ struct Swipes: View {
             if at > 0, count > 0 { Button("Previous") { model.turn(by: -1) } }
             Button("Not now") { Task { await model.later() } }
         } else if model.here != nil { Button("Next") { model.forward() } }
+        else if model.pulls { Button("New agent") { model.create() } }
         if model.canGoBack { Button("Back") { Task { await model.back() } } }
     }
 }

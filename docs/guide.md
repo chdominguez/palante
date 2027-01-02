@@ -10,6 +10,7 @@ Everything the deck does, and how your agents get the most out of it. Settings a
 | Pull a lane left | Asks the agent about it. The card leaves and comes back with the reply |
 | Swipe up | Not now |
 | Swipe down | Back |
+| Swipe up after the last one | In the app, the box of a new agent: pull until the drop comes off |
 | Tap | The full message, checks and diff |
 
 Every answer can be undone for a few seconds. Swipe the notice up to reach what is under it. Lanes that merge, deploy, publish, pay, delete or reach other people carry a mark and need the whole push. The app also wants that one held for a moment at the end, and on any other lane a quick, short push is enough.

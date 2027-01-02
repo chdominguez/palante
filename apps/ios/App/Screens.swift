@@ -15,10 +15,12 @@ struct EndView: View {
             list.frame(maxHeight: .infinity, alignment: .top)
             ScrollView { list }
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 1 } action: { spots.high = $1; model.browsing = !$1 }
+                .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY > $0.contentSize.height + $0.contentInsets.bottom - 1 } action: { spots.low = $1 }
                 .onAppear {
                     spots.mark("end", scrolls: true)
                     // A new one starts at its top, wherever the one before was left.
                     spots.high = true
+                    spots.low = false
                 }
                 .onDisappear {
                     spots.mark("end", scrolls: false)
@@ -74,6 +76,71 @@ struct EndView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The end pulled up: the edge of the screen stretches like water until a drop comes off, and letting go then opens the box of a new agent.
+struct DropView: View {
+    let model: DeckModel
+
+    var body: some View {
+        // Past its point it gives less and less. Without motion it is only there, where it would end.
+        let far = model.stretch, up = model.calm ? 1 : far > 1 ? 1 + (1 - exp(1 - far)) * 0.25 : far
+        Color.clear
+            .glassEffect(.regular, in: Drop(up: up, free: model.calm || model.caught ? 1 : 0))
+            .overlay(alignment: .bottom) {
+                Image(systemName: "plus").font(.title3.weight(.semibold)).foregroundStyle(model.caught ? .ink : .text)
+                    .frame(width: 44, height: 44)
+                    .background { Circle().fill(.text).scaleEffect(model.caught ? 1 : 0.01).opacity(model.caught ? 1 : 0) }
+                    .scaleEffect(0.5 + 0.5 * min(1, up))
+                    .offset(y: 22 - Drop.height(up))
+                    .offset(y: model.caught ? -Drop.leap : 0)
+            }
+            .frame(height: 260)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .opacity(min(1, far * 5))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// From the bottom edge of its frame. `up` is 1 where it comes off, and `free` how far it is off, 0 to 1.
+nonisolated struct Drop: Shape {
+    var up: CGFloat
+    var free: CGFloat
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(up, free) }
+        set { (up, free) = (newValue.first, newValue.second) }
+    }
+    static let leap: CGFloat = 10
+    /// Of its middle, over the edge.
+    static func height(_ up: CGFloat) -> CGFloat { 150 * up - 24 }
+
+    func path(in rect: CGRect) -> Path {
+        let grown = min(1, max(0, up)), x = rect.midX, edge = rect.maxY, r = 12 + 20 * grown + 4 * free
+        // Out of sight, so that the glass shows no line along the edge.
+        let under = edge + 24, y = edge - Self.height(up) - Self.leap * free
+        return Path { path in
+            guard free <= 0 else {
+                path.addEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+                // What stays behind goes flat.
+                let left = 34 * (1 - min(1, free))
+                guard left > 1 else { return }
+                path.move(to: CGPoint(x: x - 76, y: under))
+                path.addCurve(to: CGPoint(x: x, y: edge - left), control1: CGPoint(x: x - 34, y: under), control2: CGPoint(x: x - 18, y: edge - left))
+                path.addCurve(to: CGPoint(x: x + 76, y: under), control1: CGPoint(x: x + 18, y: edge - left), control2: CGPoint(x: x + 34, y: under))
+                path.closeSubpath()
+                return
+            }
+            let foot = 46 + 44 * grown, neck = r * 0.95 + (4 - r * 0.95) * grown * grown, waist = (y + r + edge) / 2 + 4
+            path.move(to: CGPoint(x: x - foot, y: under))
+            path.addCurve(to: CGPoint(x: x - neck, y: waist), control1: CGPoint(x: x - foot * 0.4, y: under), control2: CGPoint(x: x - neck, y: (waist + edge) / 2))
+            path.addCurve(to: CGPoint(x: x - r, y: y), control1: CGPoint(x: x - neck, y: waist + (y - waist) * 0.45), control2: CGPoint(x: x - r, y: y + r * 0.75))
+            path.addArc(center: CGPoint(x: x, y: y), radius: r, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+            path.addCurve(to: CGPoint(x: x + neck, y: waist), control1: CGPoint(x: x + r, y: y + r * 0.75), control2: CGPoint(x: x + neck, y: waist + (y - waist) * 0.45))
+            path.addCurve(to: CGPoint(x: x + foot, y: under), control1: CGPoint(x: x + neck, y: (waist + edge) / 2), control2: CGPoint(x: x + foot * 0.4, y: under))
+            path.closeSubpath()
+        }
     }
 }
 

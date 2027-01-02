@@ -827,8 +827,46 @@ import WebKit
         spots.mark("end", scrolls: true)
         spots.mark("end", scrolls: false)
         #expect(spots.scrolls(nil, at: .zero))
+        // From its bottom a swipe up is for the new agent, and from its top one down goes back.
+        #expect(!spots.scrolls(nil, at: .zero, down: true))
+        (spots.high, spots.low) = (false, true)
+        #expect(!spots.scrolls(nil, at: .zero) && spots.scrolls(nil, at: .zero, down: true))
+        spots.low = false
         spots.mark("end", scrolls: false)
         #expect(!spots.scrolls(nil, at: .zero))
+    }
+
+    @Test func theEndPulledUpFarEnoughOpensANewAgent() async {
+        let (_, model) = await deck([])
+        #expect(model.here == nil)
+        // A short one, however quick, one that is thrown back and one that the system takes away open nothing.
+        swipe(model, 0, -Reach.drop + 5, speed: CGPoint(x: 0, y: -2000))
+        swipe(model, 0, -200, speed: CGPoint(x: 0, y: 900))
+        model.began(vertical: true, lane: nil)
+        model.moved(CGSize(width: 0, height: -200), width: 0)
+        #expect(model.caught && model.creating == nil, "not before letting go")
+        model.ended(cancelled: true)
+        #expect(model.creating == nil && !model.caught && model.stretch == 0 && model.drag == 0)
+        // Back a little it still holds, and further back it lets go.
+        model.began(vertical: true, lane: nil)
+        model.moved(CGSize(width: 0, height: -Reach.drop - 1), width: 0)
+        model.moved(CGSize(width: 0, height: -Reach.drop + 10), width: 0)
+        #expect(model.caught)
+        model.moved(CGSize(width: 0, height: -Reach.drop + 30), width: 0)
+        #expect(!model.caught)
+        model.ended(cancelled: false)
+        #expect(model.creating == nil)
+        swipe(model, 0, -200)
+        #expect(model.creating != nil && model.stretch == 0)
+    }
+
+    @Test func nothingIsPulledUpOverAScreenNorInTheTutorial() async {
+        let (_, model) = await deck([], [post("one")])
+        swipe(model, 0, -200)
+        #expect(model.here == nil && model.creating == nil, "the swipe that gets to the end is not the one for it")
+        model.gate = { _ in true }
+        swipe(model, 0, -200)
+        #expect(model.creating == nil && model.stretch == 0 && model.drag == 0)
     }
 
     @Test func theEndKeepsWhatWentBy() async {
@@ -836,7 +874,7 @@ import WebKit
         swipe(model, 0, -200)
         swipe(model, 0, -200)
         #expect(model.here == nil && model.history.map(\.id) == ["two", "one"])
-        swipe(model, 0, -200)
+        swipe(model, 0, -100)
         #expect(model.here == nil && model.drag == 0)
         model.open(model.history[1])
         #expect(model.here == .post("one"))

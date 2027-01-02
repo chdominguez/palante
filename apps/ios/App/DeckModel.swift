@@ -102,6 +102,10 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// How far the finger has moved the feed, and what is over a question.
     private(set) var drag: CGFloat = 0
     private(set) var slide: CGFloat = 0
+    /// How far the end is pulled up, 1 where the drop comes off, and whether letting go opens the box of a new agent.
+    private(set) var stretch: CGFloat = 0
+    private(set) var caught = false
+    @ObservationIgnored private var notch = 0
     /// How much of the screen each question takes.
     private var sheets: [String: CGFloat] = [:]
     /// The screen whose film plays, and whether it is heard.
@@ -805,6 +809,18 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     // New agents
 
+    /// At the end, where a swipe up has nothing else to go to.
+    var pulls: Bool { here == nil && deck?.canCreate == true && !teaching }
+    private func stretch(to far: CGFloat) {
+        stretch = max(0, far) / Reach.drop
+        let now = min(11, Int(stretch * 12))
+        if now > notch, !caught { Haptics.notch(now, risky: false) }
+        notch = now
+        let there = far > Reach.drop - (caught ? Reach.slack : 0)
+        guard there != caught else { return }
+        there ? Haptics.ready(risky: false) : Haptics.unready()
+        withAnimation(calm ? nil : .spring(duration: 0.35, bounce: 0.45)) { caught = there }
+    }
     func create(listening: Bool = false) {
         guard deck?.canCreate == true, creating == nil, composer == nil, !busy else { return }
         creating = NewAgent(self)
@@ -904,6 +920,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         // With nothing chosen there is no going on.
         if lane == .next, shown.flatMap(half)?.choice.count == 0 { self.lane = nil }
         if self.lane == nil { touched = nil } else { hand.began() }
+        notch = 0
+        if vertical, pulls { Haptics.prepare() }
         returned = nil
         // What can no longer be undone does not come back.
         arrange()
@@ -915,6 +933,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         if vertical {
             // With nothing there, it resists.
             drag = by.height * (can(by.height > 0) ? 1 : 0.25)
+            if pulls { stretch(to: -by.height) }
         } else if let lane {
             hand.moved(by.width, width: width, risky: isRisky(lane), pulls: shown?.canAsk == true)
         } else if let shown, !about(shown.id).isEmpty {
@@ -929,6 +948,12 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         touched = nil
         /// A flick is enough, unless it goes back.
         func far(_ by: CGFloat, _ speed: CGFloat) -> Bool { !cancelled && (abs(speed) > 250 && abs(by) > 20 ? (speed < 0) == (by < 0) : abs(by) > Reach.away) }
+        if vertical, pulls, by.height < 0 {
+            // Thrown back at the last moment.
+            let opens = caught && !cancelled && speed.y < 600
+            rest()
+            return opens ? create() : ()
+        }
         if vertical, far(by.height, speed.y) { return by.height < 0 ? forward() : backward() }
         if slide != 0, far(by.width, speed.x) { return turn(by: by.width < 0 ? 1 : -1) }
         guard go, let lane else {
@@ -962,6 +987,8 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
         withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.78)) {
             drag = 0
             slide = 0
+            stretch = 0
+            caught = false
         }
         hand.rest(speed)
         lane = nil
