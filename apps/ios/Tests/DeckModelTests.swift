@@ -781,7 +781,7 @@ import WebKit
         model.calm = true
         await model.refresh()
         #expect(model.shown?.id == "reel")
-        for id in ["wide", "tall", "scroll", "ad", "square"] {
+        for id in ["wide", "tall", "report", "scroll", "ad", "square"] {
             swipe(model, 0, 200)
             await until { model.here == .post(id) }
             #expect(model.here == .post(id))
@@ -791,7 +791,7 @@ import WebKit
     @Test func anOptionIsChosenFromItsPicture() async {
         let (service, model) = await deck([.reel, SampleDeck.colour], Post.reel)
         #expect(model.facing == nil && model.lanes == nil, "a photo of no option")
-        for _ in 0..<3 { swipe(model, 0, -200) }
+        for _ in 0..<4 { swipe(model, 0, -200) }
         #expect(model.here == .post("tall") && model.facing?.id == "reel" && model.lanes == "post:tall")
         #expect(model.picture("The wide one", in: .reel)?.id == "wide" && model.picture("Neither", in: .reel) == nil)
         await model.push(.option(0))
@@ -810,11 +810,11 @@ import WebKit
         #expect(model.shown?.id == "colour")
         try? await service.see(["square", "ad"])
         await model.open(Notice(id: "reel"))
-        for next in [Screen.post("scroll"), .post("tall"), .post("wide"), .card("reel")] {
+        for next in [Screen.post("scroll"), .post("report"), .post("tall"), .post("wide"), .card("reel")] {
             #expect(model.here == next)
             if next != .card("reel") { swipe(model, 0, -200) }
         }
-        #expect(model.passed.map(\.screen) == ["square", "ad", "scroll", "tall", "wide"].map(Screen.post))
+        #expect(model.passed.map(\.screen) == ["square", "ad", "scroll", "report", "tall", "wide"].map(Screen.post))
     }
 
     @Test func aQuestionPassedByWaitsAndIsOneSwipeAway() async {
