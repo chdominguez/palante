@@ -52,8 +52,15 @@ enum Alerts {
         if deck.push == true, on { UIApplication.shared.registerForRemoteNotifications() } else if pushed { Task { await found(nil) } }
     }
     static func found(_ address: String?) async {
-        pushed = (try? await server?.notices(at: address)) != nil && address != nil
+        pushed = (try? await server?.notices(at: address, name: UIDevice.current.name)) != nil && address != nil
     }
+    static func missed(_ error: Error) async {
+        // Signed without the permission: the app looks by itself.
+        if (error as NSError).code == 3000 { pushed = false }
+        await tell("no address from Apple, \(error.localizedDescription)")
+    }
+    /// The log of the server says it, or nobody would know why no notice comes.
+    static func tell(_ why: String) async { try? await server?.notices(at: nil, name: UIDevice.current.name, why: why) }
 
     /// Answered somewhere else.
     static func drop(_ places: [String], left: Int) async {
@@ -148,6 +155,9 @@ extension Notice {
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         Task { await Alerts.found(token.map { String(format: "%02x", $0) }.joined()) }
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { await Alerts.missed(error) }
     }
     func application(_ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         guard let gone = info["gone"] as? [String] else { return .noData }

@@ -242,7 +242,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       const phone = name ?? (clean(called) || 'A phone')
       // It wants them and cannot have them: what it had stays.
       if (token === null && why) {
-        console.error(`push: ${phone} gets no address from Apple: ${clean(why, 200)}`)
+        console.error(`push: ${phone} gets no notices: ${clean(why, 200)}`)
         return {}
       }
       if (device) devices.setPush(device, token ?? undefined)

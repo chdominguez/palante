@@ -214,6 +214,6 @@ test('a phone that wants notices and has no address is told in the log, without 
   await call('POST', '/api/push', phone, { token: null, why: 'no valid\n"aps-environment"' })
   assert.ok(new Devices(store, origin, ['me@example.com']).pushed().some(d => d.push === address), 'what it had stays')
   assert.equal(said.length, 1)
-  assert.match(said[0]!, /^push: .+ gets no address from Apple: no valid"aps-environment"$/)
+  assert.match(said[0]!, /^push: .+ gets no notices: no valid"aps-environment"$/)
   assert.ok(!said.join().includes(address))
 })

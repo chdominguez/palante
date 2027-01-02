@@ -94,8 +94,8 @@ final class Server: DeckService {
         let data = try await send(request("api/deck?feed&after=\(tag)", timeout: 35))
         return data.isEmpty ? nil : try await decode(data)
     }
-    /// Where Apple finds this phone, for the notices of the server. Nil for none.
-    func notices(at address: String?) async throws { _ = try await post("api/push", ["token": address]) }
+    /// Where Apple finds this phone, for the notices of the server. Nil for none, and `why` when Apple gives none.
+    func notices(at address: String?, name: String, why: String? = nil) async throws { _ = try await post("api/push", ["token": address, "name": name, "why": why]) }
     func see(_ posts: [String]) async throws { _ = try await post("api/seen", ["posts": posts]) }
     func detail(_ id: String) async throws -> Detail { try await get("api/cards/\(id)/detail") }
 
