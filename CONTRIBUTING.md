@@ -29,6 +29,18 @@ npm run check
 
 Types, the tests of the server and, when the app changed, its unit tests and the interface tests that the change edits, on the Mac that [`apps/ios/scripts/mac.sh`](apps/ios/scripts/mac.sh) is set to use. Its last line says `check: GREEN` or `check: RED`, and what was not tested. CI runs all the tests.
 
+### The app, before a merge
+
+GitHub has few Macs to give, and the tests of the app can wait an hour for them. Who can push to this repository runs them all on Macs of their own, on a branch that is up to date with main:
+
+```bash
+git push && npm run ios
+```
+
+It tests the commit that was pushed, runs what fails once more, and leaves the result on GitHub as the status `iOS on own Macs` of that commit. With that one and CI in green the change can be merged: nobody waits for GitHub's Macs, which run the same tests on main afterwards. The Macs are reached over SSH from your machine, with the settings of [`mac.sh`](apps/ios/scripts/mac.sh). Never make one a runner of a public repository: a pull request of anybody could run code on it.
+
+A pull request from a fork runs these tests on GitHub.
+
 ## Where things are
 
 | Folder | What |
