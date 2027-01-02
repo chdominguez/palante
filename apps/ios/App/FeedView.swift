@@ -182,6 +182,8 @@ struct TileView: View {
                     if fit.travel > 0, let picture {
                         long(top: head, foot: foot) {
                             Sheets(picture: picture, width: fit.size.width, round: isPage ? 14 : 0) { model.pictures.forget(post, look); lost = true }
+                                // Made again, its pieces are others.
+                                .id(picture.id)
                                 // Its end stops over the shade of its words.
                                 .padding(.top, fit.top).padding(.bottom, foot + 70)
                                 .frame(maxWidth: .infinity)

@@ -403,6 +403,7 @@ final class Cage: NSObject, WKNavigationDelegate {
 /// The pictures of the feed, ready to be opened as files too. Each one is made once.
 final class Pictures {
     struct Picture {
+        let id = UUID()
         let image: UIImage, url: URL, behind: UIImage?
         /// What goes on under it.
         var rest: [Sheet] = []
