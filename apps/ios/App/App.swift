@@ -113,10 +113,11 @@ struct HomeView: View {
             .onChange(of: model.deck) { if let deck = model.deck, model.service is Server { Alerts.saw(deck) } }
             .onChange(of: model.trouble) { if model.trouble == .signIn { Alerts.clear() } }
             .onChange(of: phase) { if phase == .background { Alerts.schedule() } }
-            .task(id: model.deck == nil) {
+            // Again when the server starts to send them, as with a new key, while the app is open.
+            .task(id: [model.deck != nil, model.deck?.push == true]) {
                 // Asked once there is a deck to be told about.
                 if let deck = model.deck, model.service is Server {
-                    if Alerts.on { _ = await Alerts.ask() }
+                    if Alerts.on, await !Alerts.ask(), deck.push == true { await Alerts.tell("they are not allowed in the settings of iOS") }
                     Alerts.register(deck)
                 }
             }

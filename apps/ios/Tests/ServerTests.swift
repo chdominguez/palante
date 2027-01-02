@@ -188,6 +188,18 @@ nonisolated final class Stub: URLProtocol, @unchecked Sendable {
         await #expect(throws: Trouble.tooLarge) { try await server.upload(place) }
     }
 
+    @Test func thePhoneSaysWhereAppleFindsItOrWhyNot() async throws {
+        nonisolated(unsafe) var sent: [[String: String?]] = []
+        Stub.reply = { request, body in
+            #expect(request.url!.path() == "/api/push")
+            sent.append(try JSONDecoder().decode([String: String?].self, from: body))
+            return (200, "{}")
+        }
+        try await server.notices(at: "ab", name: "iPhone")
+        try await server.notices(at: nil, name: "iPhone", why: "no permission")
+        #expect(sent == [["token": "ab", "name": "iPhone", "why": nil], ["token": nil, "name": "iPhone", "why": "no permission"]])
+    }
+
     @Test func soundGoesWithItsCard() async throws {
         Stub.reply = { request, body in
             #expect(request.value(forHTTPHeaderField: "Content-Type") == "audio/l16")

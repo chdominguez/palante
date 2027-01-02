@@ -153,19 +153,41 @@ import notify
         XCTAssert(app.buttons["other"].waitForExistence(timeout: 10))
     }
 
+    /// Until the server knows where to send them, and the app is closed.
+    private func allow(_ demo: String) async throws {
+        // A new simulator can take a minute to ask, and a tap while the question still comes in is lost. The button is in the language of the phone.
+        let button = system.alerts.buttons.element(boundBy: 1)
+        var phones = ""
+        for _ in 0..<150 where phones != "phones: 1" {
+            if button.exists { button.tap() }
+            sleep(1)
+            phones = try await ask(demo, "push")
+        }
+        XCTAssertEqual(phones, "phones: 1", "the server knows where to send them")
+        sleep(3)
+        XCUIDevice.shared.press(.home)
+        // iOS shows no notice of the app in front, and it is that until it has closed.
+        sleep(3)
+    }
+
+    /// Without a token of its own: connected by the address alone, or signed anew so that it cannot read it.
+    func testANoticeComesWithoutACode() async throws {
+        guard let demo = ProcessInfo.processInfo.environment["DEMO"], try await ask(demo, "push") != "no" else { throw XCTSkip("no PUSH") }
+        try await connect("DEMO", alerts: true)
+        try await allow(demo)
+        try await ask(demo, "say?id=sofa&text=" + "Both sofas fit.\n\nQ: Which sofa? | *Grey | Green".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)
+        XCTAssert(system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Which sofa?'")).firstMatch.waitForExistence(timeout: 30), "it arrives")
+        try await ask(demo, "answer?id=sofa")
+        // The next test has to give the address again.
+        try await ask(demo, "remove")
+    }
+
     /// With Apple in between: PUSH=<file> scripts/mac.sh demo, and PUSH_ENTITLEMENTS in Local.xcconfig.
     /// That a notice goes when its card is answered elsewhere needs a phone: a simulator never hands a quiet notice to its app.
     func testNoticesFromTheServer() async throws {
         guard let demo = ProcessInfo.processInfo.environment["DEMO"], try await ask(demo, "push") != "no" else { throw XCTSkip("no PUSH") }
         try await connect("DEMO", code: true, alerts: true)
-        // A new simulator can take a minute to ask. The button is in the language of the phone.
-        let allow = system.alerts.buttons.element(boundBy: 1)
-        if allow.waitForExistence(timeout: 90) { allow.tap() }
-        var phones = ""
-        for _ in 0..<150 where phones != "phones: 1" { sleep(1); phones = try await ask(demo, "push") }
-        XCTAssertEqual(phones, "phones: 1", "the server knows where to send them")
-        sleep(3)
-        XCUIDevice.shared.press(.home)
+        try await allow(demo)
         func say(_ agent: String, _ text: String) async throws { try await ask(demo, "say?id=\(agent)&text=\(text.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)") }
         func notice(_ text: String) -> XCUIElement { system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
         func picture(_ name: String) { let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot) }
