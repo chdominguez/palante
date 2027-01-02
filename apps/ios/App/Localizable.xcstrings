@@ -829,13 +829,13 @@
         }
       }
     },
-    "Swipe %@ all the way": {
+    "Swipe %@ all the way and hold": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desliza %@ hasta el final"
+            "value": "Desliza %@ hasta el final y mantén"
           }
         }
       }

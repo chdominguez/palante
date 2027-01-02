@@ -26,6 +26,8 @@ targets:
         UILaunchScreen: { UIColorName: Ink }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # A screen of 120 Hz is used at 60 without it.
+        CADisableMinimumFrameDurationOnPhone: true
         UIBackgroundModes: [fetch, remote-notification]
         BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).refresh]
         NSCameraUsageDescription: Reads the QR code of your server

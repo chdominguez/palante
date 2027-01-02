@@ -19,11 +19,12 @@ import notify
 
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func lane(_ name: String) -> XCUIElement { any("lane-\(name)") }
-    private func drag(_ element: XCUIElement, _ dx: CGFloat, _ dy: CGFloat, from: CGVector = .init(dx: 0.1, dy: 0.5)) {
+    private func drag(_ element: XCUIElement, _ dx: CGFloat, _ dy: CGFloat, from: CGVector = .init(dx: 0.1, dy: 0.5), speed: XCUIGestureVelocity = 700, hold: Double? = nil) {
+        // Held at the end, and longer where a risky lane asks for it. Without that it is a throw.
         // The distances are those of a phone. A longer lane, like the ones of an iPad, needs a longer push.
         let dx = dx * element.frame.width / 362
         let start = element.coordinate(withNormalizedOffset: from)
-        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: dy)), withVelocity: 700, thenHoldForDuration: 0.05)
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: dy)), withVelocity: speed, thenHoldForDuration: hold ?? (dx == 0 ? 0.05 : dx < 300 ? 0.3 : 0.8))
     }
     private func says(_ id: String, _ text: String, _ line: UInt) {
         XCTAssert(app.staticTexts.matching(identifier: id).matching(NSPredicate(format: "label == %@", text)).firstMatch.waitForExistence(timeout: 12), text, line: line)
@@ -62,6 +63,15 @@ import notify
         question("Which colour for the button?")
         shot("undone")
         drag(lane("Blue"), 260, 0)
+        question("Merge #42 now?")
+    }
+
+    func testAShortThrowAnswersAndARiskyLaneIsNeverThrown() {
+        openDeck()
+        drag(lane("Green"), 110, 0, speed: 1800, hold: 0)
+        question("Merge #42 now?")
+        drag(lane("Merge #42"), 330, 0, speed: 2500, hold: 0)
+        sleep(1)
         question("Merge #42 now?")
     }
 
@@ -119,6 +129,8 @@ import notify
         drag(lane("Merge #42"), 230, 0)
         question("Merge #42 now?")
         drag(lane("Merge #42"), 330, 0)
+        // The end is under the last card all the time.
+        XCTAssert(app.buttons["undo"].waitForExistence(timeout: 5))
         XCTAssert(app.staticTexts["all-clear"].waitForExistence(timeout: 5))
         shot("all-clear")
         drag(app.staticTexts["all-clear"], 0, 260, from: .init(dx: 0.5, dy: 0.5))
@@ -346,7 +358,7 @@ import notify
         XCTAssert(any("send").waitForExistence(timeout: 5))
         shot("lesson-ask")
         drag(any("send"), 260, 0)
-        lesson("Swipe Merge #42 all the way")
+        lesson("Swipe Merge #42 all the way and hold")
         XCTAssert(lane("Merge #42").waitForExistence(timeout: 8))
         shot("lesson-risky")
         drag(lane("Merge #42"), 320, 0)

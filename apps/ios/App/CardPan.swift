@@ -2,12 +2,12 @@ import SwiftUI
 
 /// One finger over the whole card. UIKit's recognizer tells a cancelled touch from a finished one, which SwiftUI's does not.
 struct CardPan: UIGestureRecognizerRepresentable {
-    enum Phase { case began(vertical: Bool, at: CGPoint), moved(CGSize), ended(cancelled: Bool, speed: CGPoint = .zero) }
+    enum Phase { case began(vertical: Bool, at: CGPoint), moved(CGSize), ended(cancelled: Bool, speed: CGPoint = .zero, rested: Double = 0) }
     /// Up and down belong to a scroll: always, or where the finger landed.
     var sideways = false
     var scrolls: (_ at: CGPoint, _ down: Bool) -> Bool = { _, _ in false }
-    /// A finger is on it, moving or not.
-    var touched: (Bool) -> Void = { _ in }
+    /// Where a finger is on it, moving or not.
+    var touched: (CGPoint?) -> Void = { _ in }
     let handle: (Phase) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Judge { Judge() }
@@ -33,10 +33,16 @@ struct CardPan: UIGestureRecognizerRepresentable {
     /// Measures from where the finger landed. The system's own translation leaves out the first stretch of a quick push.
     final class Pan: UIPanGestureRecognizer {
         private(set) var start = CGPoint.zero
-        var touched: (Bool) -> Void = { _ in }
+        var touched: (CGPoint?) -> Void = { _ in }
         var handle: (Phase) -> Void = { _ in }
         private var told = State.possible
-        private var finished: (by: CGSize, speed: CGPoint)?
+        private var finished: (by: CGSize, speed: CGPoint, rested: Double)?
+        /// When the finger last moved, and when it left: in the time of the touches, whatever the app was doing.
+        private var moved = 0.0, left = 0.0
+        /// How long it was still before it left.
+        private var rested: Double { left - moved }
+        /// In points a second. A finger that stopped before it left has none, and the system still tells the last one it had.
+        private var speed: CGPoint { rested > 0.08 ? .zero : velocity(in: nil) }
 
         // The window's coordinates: SwiftUI's .global ones.
         private var by: CGSize { let now = location(in: nil); return CGSize(width: now.x - start.x, height: now.y - start.y) }
@@ -46,8 +52,7 @@ struct CardPan: UIGestureRecognizerRepresentable {
             switch state {
             case .began: begin(by)
             case .changed: handle(.moved(by))
-            // In points a second.
-            case .ended: handle(.ended(cancelled: false, speed: velocity(in: nil)))
+            case .ended: handle(.ended(cancelled: false, speed: speed, rested: rested))
             case .cancelled, .failed: handle(.ended(cancelled: true))
             default: break
             }
@@ -59,23 +64,29 @@ struct CardPan: UIGestureRecognizerRepresentable {
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             if numberOfTouches == 0, let touch = touches.first { start = touch.location(in: nil) }
+            moved = event.timestamp
             super.touchesBegan(touches, with: event)
-            touched(true)
+            touched(start)
+        }
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            moved = event.timestamp
+            super.touchesMoved(touches, with: event)
         }
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            left = event.timestamp
             super.touchesEnded(touches, with: event)
-            if state == .ended { finished = (by, velocity(in: nil)) }
+            if state == .ended { finished = (by, speed, rested) }
         }
         override func reset() {
             super.reset()
             // Now and then SwiftUI passes on nothing of a whole swipe: it counts all the same.
             if let finished, told != .ended {
                 if told == .possible { begin(finished.by) }
-                handle(.ended(cancelled: false, speed: finished.speed))
+                handle(.ended(cancelled: false, speed: finished.speed, rested: finished.rested))
             }
             finished = nil
             told = .possible
-            touched(false)
+            touched(nil)
         }
     }
 

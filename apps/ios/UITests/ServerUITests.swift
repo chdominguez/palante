@@ -31,7 +31,7 @@ import notify
         // The distances are those of a phone. A lane of an iPad is longer, and so is its push.
         let dx = dx * max(1, element.frame.width / 362)
         let start = element.coordinate(withNormalizedOffset: from)
-        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: dy)), withVelocity: 700, thenHoldForDuration: 0.05)
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: dx, dy: dy)), withVelocity: 700, thenHoldForDuration: dx == 0 ? 0.05 : dx < 300 ? 0.3 : 0.8)
     }
     private func swipe(_ dy: CGFloat) {
         let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: dy < 0 ? 0.6 : 0.3))

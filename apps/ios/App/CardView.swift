@@ -431,13 +431,14 @@ private struct CardLane: View {
     let top: Bool
 
     var body: some View {
-        let mine = top && model.lane == id
+        // While a question leaves, the finger is already for the next one.
+        let mine = top && model.lane == id && model.shown.map(model.place) == card
         let live = top && id == .other ? model.voice.said(on: model.shown) : ""
         let heard = live.isEmpty ? (top && id == .other ? model.words : "") : live
         LaneView(
             label: heard.isEmpty ? (id == .other ? String(localized: "Something else") : label) : heard,
             sub: sub, look: id == .other ? .other : .option, risky: risky, star: star,
-            push: mine ? model.push : 0, ready: mine && model.ready, sent: model.sent == .lane(id, card: card),
+            push: mine ? model.push : 0, swell: mine ? model.hand.swell : 0, hold: mine ? model.hand.hold : 0, held: top && !off && model.touched == id, ready: mine && model.ready, sent: model.sent == .lane(id, card: card), returned: top && model.returned == id,
             said: !heard.isEmpty, typed: typed && live.isEmpty, tick: tick, chosen: chosen, nudges: model.nudged[id] ?? 0, lines: lines)
             .opacity(off ? 0.45 : 1)
             .contentShape(.rect)

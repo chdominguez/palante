@@ -49,7 +49,7 @@ struct DeckView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect)
             // With something on screen that is no question, the end under it takes no swipe.
-            .gesture(CardPan(scrolls: { model.post == nil && spots.scrolls(model.shown.map(model.place), at: $0, down: $1) }, touched: { spots.touched = $0 }, handle: pan))
+            .gesture(CardPan(scrolls: { model.post == nil && spots.scrolls(model.shown.map(model.place), at: $0, down: $1) }, touched: touch, handle: pan))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { model.size = $0 }
             .ignoresSafeArea()
         }
@@ -111,6 +111,10 @@ struct DeckView: View {
         }
     }
 
+    private func touch(_ at: CGPoint?) {
+        spots.touched = at != nil
+        model.touch(at.flatMap { spots.lane(of: model.shown.map(model.place), at: $0)?.0 })
+    }
     private func pan(_ phase: CardPan.Phase) {
         switch phase {
         case .began(let vertical, let at):
@@ -118,7 +122,7 @@ struct DeckView: View {
             width = lane?.1 ?? 0
             model.began(vertical: vertical, lane: lane?.0)
         case .moved(let by): model.moved(by, width: width)
-        case .ended(let cancelled, let speed): model.ended(cancelled: cancelled, speed: speed)
+        case .ended(let cancelled, let speed, let rested): model.ended(cancelled: cancelled, speed: speed, rested: rested)
         }
     }
     @State private var width: CGFloat = 0
@@ -140,6 +144,7 @@ private struct Hourglass: UIViewRepresentable {
         pulse.repeatCount = .infinity
         pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         pulse.isRemovedOnCompletion = false // the background would stop it
+        pulse.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 30)
         view.layer.add(pulse, forKey: "pulse")
         return view
     }
@@ -313,7 +318,7 @@ private struct SwipeUp: ViewModifier {
                 switch phase {
                 case .began: break
                 case .moved(let by): lift = min(0, by.height)
-                case .ended(let cancelled, _):
+                case .ended(let cancelled, _, _):
                     if !cancelled, lift < -20 { done() }
                     // Also after it is done: the tutorial keeps the notice.
                     withAnimation(calm ? nil : .snappy) { lift = 0 }
