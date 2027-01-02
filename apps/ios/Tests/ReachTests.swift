@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Testing
 @testable import Deck
 
@@ -110,6 +110,36 @@ import Testing
         #expect(links("[a](https://example.com)").count == 1)
         #expect(links("[a](javascript:alert(1)) [b](tel:112) [c](file:///etc)").isEmpty)
         #expect(String(Block.inline("a **b** `c`").characters) == "a b c")
+    }
+}
+
+@Suite struct LaneTests {
+    private final class Count { var made = 0 }
+    private struct Around: View {
+        let hand: Hand, count: Count
+        var body: some View {
+            let _ = count.made += 1
+            LaneView(label: "Blue") { .init(push: hand.push) }
+        }
+    }
+    /// A card fits itself to the screen among several layouts, and all of them were made again at every step of a finger on a lane.
+    @Test func aPushMakesOnlyTheLaneAgain() async throws {
+        let hand = Hand(), count = Count(), scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ViewThatFits(in: .vertical) { Around(hand: hand, count: count).frame(height: 5000); Around(hand: hand, count: count) })
+        window.isHidden = false
+        for _ in 0..<100 where count.made == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        try await Task.sleep(for: .milliseconds(300))
+        let before = count.made
+        #expect(before > 0)
+        hand.began()
+        for x in stride(from: 0.0, through: 200, by: 20) {
+            hand.moved(x, width: 360, risky: false, pulls: true)
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(hand.push > 100 && count.made == before)
+        window.isHidden = true
     }
 }
 

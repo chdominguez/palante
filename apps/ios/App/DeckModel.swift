@@ -48,6 +48,9 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private var abouts: [String: [String]] = [:]
     /// What was on screen and what is now.
     @ObservationIgnored private(set) var moving: [String] = []
+    /// What is two swipes away now and was not drawn yet. It waits for the one that leaves: a card takes longer to make than a frame.
+    private var late: Screen?
+    @ObservationIgnored private var flight: Task<Void, Never>?
     /// Which of that is over each question.
     private var strips: [String: Int] = [:]
     /// Seen or answered, and the server does not know yet or has not said so.
@@ -243,7 +246,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// Goes to a screen. The one that leaves stays near until it is out of sight.
     private func go(to screen: Screen?, _ card: Card? = nil, calmly: Bool = false) {
         let strip: Int? = if case .card(let id)? = screen { self.strip(id) } else { nil }
-        let old = main?.id
+        let old = main?.id, drawn = near.map(\.screen)
         withAnimation(calm || calmly ? nil : .spring(response: 0.34, dampingFraction: 0.9)) {
             ahead.removeAll { $0 == screen }
             here = screen
@@ -258,7 +261,13 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
             hand.clear()
             returned = nil
             arrange()
+            late = line.dropFirst().first.flatMap { drawn.contains($0) ? nil : $0 }
             moving = [old, main?.id].compactMap(\.self)
+        }
+        flight?.cancel()
+        flight = Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            if !Task.isCancelled { late = nil }
         }
         lane = nil
         // Where to go on the next time.
@@ -329,7 +338,7 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     /// Everything that is drawn, out of sight or not.
     private var near: [(screen: Screen, ready: Bool)] {
         var have = Set<Screen>()
-        let all: [(Screen?, Bool)] = [(here, true), (line.first, true), (before?.screen, true), (passed.last?.screen, false), (line.dropFirst().first, true)]
+        let all: [(Screen?, Bool)] = [(here, true), (line.first, true), (before?.screen, true), (passed.last?.screen, false), (line.dropFirst().first.flatMap { $0 == late ? nil : $0 }, true)]
         var near: [(screen: Screen, ready: Bool)] = []
         for case (let screen?, let ready) in all where have.insert(screen).inserted { near.append((screen, ready)) }
         return near

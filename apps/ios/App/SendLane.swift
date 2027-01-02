@@ -16,7 +16,7 @@ struct SendLane: View {
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        LaneView(label: label, look: .send, push: hand.push, swell: hand.swell, held: held, ready: hand.ready, sent: sent, nudges: nudges)
+        LaneView(label: label, look: .send) { .init(push: hand.push, swell: hand.swell, held: held, ready: hand.ready, sent: sent, nudges: nudges) }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .contentShape(.rect)
             .onTapGesture { nudges += 1; Haptics.nudge() }

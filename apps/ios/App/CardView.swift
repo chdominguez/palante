@@ -189,7 +189,8 @@ struct CardView: View {
             }
             .animation(.smooth(duration: 0.2), value: detail == nil)
             .clipped()
-            .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 56) } }
+            // Over it and not a mask, which would be drawn apart at every step of the finger.
+            .overlay(alignment: .bottom) { LinearGradient(colors: [.ink.opacity(0), .ink], startPoint: .top, endPoint: .bottom).frame(height: 56) }
             .contentShape(.rect)
             .onTapGesture { model.openDetails() }
             .matchedTransitionSource(id: card.id, in: zoom)
@@ -431,15 +432,12 @@ private struct CardLane: View {
     let top: Bool
 
     var body: some View {
-        // While a question leaves, the finger is already for the next one.
-        let mine = top && model.lane == id && model.shown.map(model.place) == card
         let live = top && id == .other ? model.voice.said(on: model.shown) : ""
         let heard = live.isEmpty ? (top && id == .other ? model.words : "") : live
         LaneView(
             label: heard.isEmpty ? (id == .other ? String(localized: "Something else") : label) : heard,
             sub: sub, look: id == .other ? .other : .option, risky: risky, star: star,
-            push: mine ? model.push : 0, swell: mine ? model.hand.swell : 0, hold: mine ? model.hand.hold : 0, held: top && !off && model.touched == id, ready: mine && model.ready, sent: model.sent == .lane(id, card: card), returned: top && model.returned == id,
-            said: !heard.isEmpty, typed: typed && live.isEmpty, tick: tick, chosen: chosen, nudges: model.nudged[id] ?? 0, lines: lines)
+            said: !heard.isEmpty, typed: typed && live.isEmpty, tick: tick, chosen: chosen, lines: lines) { now }
             .opacity(off ? 0.45 : 1)
             .contentShape(.rect)
             .onTapGesture { tap() }
@@ -456,6 +454,14 @@ private struct CardLane: View {
                 Swipes(model: model)
             }
             .accessibilityIdentifier(!top ? "" : id == .other ? "lane-other" : id == .next ? "lane-next" : "lane-\(label)")
+    }
+
+    private var now: LaneView.Push {
+        // While a question leaves, the finger is already for the next one.
+        let mine = top && model.lane == id && model.shown.map(model.place) == card
+        return .init(
+            push: mine ? model.push : 0, swell: mine ? model.hand.swell : 0, hold: mine ? model.hand.hold : 0, held: top && !off && model.touched == id, ready: mine && model.ready,
+            sent: model.sent == .lane(id, card: card), returned: top && model.returned == id, nudges: model.nudged[id] ?? 0)
     }
 
     private func tap() {
