@@ -7,6 +7,7 @@ import { after, test } from 'node:test'
 import { promisify } from 'node:util'
 import { loadConfig } from '../src/config.ts'
 import { configure, panel, publish } from '../src/setup.ts'
+import { withoutTailscale } from './helpers.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'yolook-'))
 after(() => rmSync(root, { recursive: true }))
@@ -72,7 +73,7 @@ function run(name: string, host: string, programs: Record<string, string>) {
   return { home, done: promisify(execFile)(process.execPath, [join(import.meta.dirname, '../setup.js'), host], { env: { HOME: home, PATH: bin } }) }
 }
 
-test('Orca gets the page without Tailscale too', async () => {
+test('Orca gets the page without Tailscale too', withoutTailscale, async () => {
   const { home, done } = run('alone', 'orca', { orca: `echo "$*" >> "$HOME/calls"\necho '{"ok":true,"result":{"pluginKey":"local.yolook","agents":[],"worktrees":[],"repos":[]}}'` })
   const { stdout } = await done
   process.kill(Number(readFileSync(join(home, '.local/state/yolook/serve.log'), 'utf8').match(/process (\d+)/)![1]))
@@ -81,7 +82,7 @@ test('Orca gets the page without Tailscale too', async () => {
   assert.match(readFileSync(join(home, 'calls'), 'utf8'), /^plugin open local\.yolook/m)
 })
 
-test('without the command of T3 Code, the setup says how to get it', async () => {
+test('without the command of T3 Code, the setup says how to get it', withoutTailscale, async () => {
   await assert.rejects(run('no-t3', 't3', {}).done, /npx t3@latest install/)
 })
 
