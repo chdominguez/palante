@@ -71,6 +71,8 @@ import notify
         sleep(1)
         notify_post("deck.speak")
         XCTAssert(app.buttons["undo"].waitForExistence(timeout: 10))
+        // Its notice is where the button goes.
+        XCTAssert(app.buttons["undo"].waitForNonExistence(timeout: 10))
         voice.tap()
         // The pictures of a letter.
         reach("When do I send it?")
