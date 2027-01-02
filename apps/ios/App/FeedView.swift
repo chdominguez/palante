@@ -92,7 +92,7 @@ struct TileView: View {
             .onDisappear {
                 film?.rewind()
                 model.sound(post.id, false)
-                if let edge = spots.edges.removeValue(forKey: post.id), edge.low, !edge.high { spots.read.insert(issue) } else { spots.read.remove(issue) }
+                spots.edges[post.id] = nil
                 if tile.main { model.pinched = false }
             }
     }
@@ -116,6 +116,7 @@ struct TileView: View {
     private func turned() {
         paused = !(tile.main && UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isVoiceOverRunning)
         guard !tile.main else { return }
+        if let edge = spots.edges[post.id] { if edge.low, !edge.high { spots.read.insert(issue) } else { spots.read.remove(issue) } }
         film?.rewind()
         model.pinched = false
     }

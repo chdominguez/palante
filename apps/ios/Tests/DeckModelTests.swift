@@ -823,8 +823,10 @@ import WebKit
         service.posts = Post.samples
         await model.refresh()
         #expect(model.shown?.id == "letter" && !model.about("letter").isEmpty)
+        let last = model.about("letter").last.map { Screen.post($0.id) }
         swipe(model, 0, 200)
-        #expect(model.here == model.about("letter").last.map { .post($0.id) })
+        await until { model.here == last }
+        #expect(model.here == last)
     }
 
     @Test func aQuestionPassedByWaitsAndIsOneSwipeAway() async {
