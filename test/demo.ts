@@ -83,7 +83,8 @@ const demo = (req: IncomingMessage, res: ServerResponse) => {
     return res.writeHead(302, { location: `${url.searchParams.get('redirect_uri')}?code=demo&state=${url.searchParams.get('state')}` }).end()
   }
   if (url.pathname === '/demo/pair') return res.end(devices.offer().url)
-  if (url.pathname === '/demo/remove') return res.end(String(devices.list().filter(d => devices.remove(d.id)).length))
+  // As if they had left by themselves, or the phones of the next tests would need a code to get notices.
+  if (url.pathname === '/demo/remove') return res.end(String(devices.list().filter(d => devices.remove(d.id, true)).length))
   // For the tests of the notices: an agent speaks, what it heard back, and an answer from another screen.
   const id = url.searchParams.get('id') ?? ''
   if (url.pathname === '/demo/push') return res.end(push ? `phones: ${devices.pushed().length}` : 'no')

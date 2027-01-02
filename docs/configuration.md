@@ -135,6 +135,8 @@ The [app](ios.md) looks for new cards when iOS lets it, which can take long. Wit
 
 `topic` is the `BUNDLE_ID` of the app. `sandbox` is `true` for an app signed for development, as Xcode does when it runs it on your phone, and `false` for one signed for distribution. Apple carries the title, the question and its options. Without `push`, or when the app is signed without the permission, all goes on as before.
 
+It does not matter how the phone was connected, with a code or by the address of the deck alone. Once you have removed a phone, a new one needs the code. When no phone gives its address, the log of the server says so.
+
 ## Sign-in
 
 With Tailscale, or on this computer alone, there is nothing to do. For a deck on its own address, behind your own HTTPS proxy, register an OAuth app with GitHub or Google and give it the callback `<origin>/auth/github/callback` or `<origin>/auth/google/callback`. Then:

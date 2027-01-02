@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join } from 'node:path'
 import type { Card } from './cards.ts'
 import { isLocal, type Config } from './config.ts'
-import { Devices } from './devices.ts'
+import { clean, Devices } from './devices.ts'
 import { placeOf } from './push.ts'
 import { Conflict, type Engine } from './engine.ts'
 import type { Post } from './feed.ts'
@@ -176,7 +176,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
       done: done.map(c => ({ id: c.id, answer: c.answer, title: c.title })),
       working: now.view().rows.length,
       launches: engine.launches.view().map(publicLaunch), canCreate: engine.launches.possible, attachMB: givens.maxMB, recaps: store.years(),
-      undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn || who === 'device', push: who === 'device' && !!config.push,
+      undoSeconds: config.undoSeconds, voice: !!transcribe, signOut: !!signIn || who === 'device', push: !!config.push,
     }
     return { ...deck, tag: createHash('sha256').update(JSON.stringify(deck)).digest('base64url').slice(0, 16) }
   }
@@ -236,10 +236,20 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     }
     // The address of a phone at Apple, or none when it wants no notices.
     if (route === 'POST push') {
-      const { token } = await readBody(req)
-      if (!device || !config.push) throw new HttpError(404, 'No notices')
+      const { token, name: called, why } = await readBody(req)
+      if (!config.push) throw new HttpError(404, 'No notices')
       if (token !== null && !/^[0-9a-f]{64,400}$/i.test(token)) throw new HttpError(400, 'Bad address')
-      devices.setPush(device, token ?? undefined)
+      const phone = name ?? (clean(called) || 'A phone')
+      // It wants them and cannot have them: what it had stays.
+      if (token === null && why) {
+        console.error(`push: ${phone} gets no address from Apple: ${clean(why, 200)}`)
+        return {}
+      }
+      if (device) devices.setPush(device, token ?? undefined)
+      else if (!devices.setOpenPush(login ?? '', token ?? undefined, called)) {
+        console.error(`push: ${phone} asks for notices without a token of its own, and a phone was removed before. Connect it with a code to let it`)
+        throw new HttpError(403, 'Connect it with a code')
+      }
       return {}
     }
     if (route === 'GET cards/:id/detail') {
@@ -309,7 +319,7 @@ export function createApp({ config, store, engine, token, web, pull = readPull, 
     }
 
     if (route === 'POST signout') {
-      if (device) devices.remove(device)
+      if (device) devices.remove(device, true)
       else signIn?.end(req.headers.cookie)
       return {}
     }
