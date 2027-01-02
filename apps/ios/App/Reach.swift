@@ -4,6 +4,8 @@ import CoreGraphics
 nonisolated enum Reach {
     /// Points of a swipe that is not a push.
     static let away: CGFloat = 96
+    /// How far the end is pulled up for a new agent.
+    static let drop: CGFloat = 130
     /// Room the knob takes at the end of its lane.
     static let knob: CGFloat = 60
     /// How far back the finger has to go before a lane that was ready lets it go.

@@ -786,6 +786,10 @@ import notify
         app.swipeUp()
         sleep(1)
         shot("feed-end-down")
+        // It is longer than the screen, so it goes by first and is only pulled from its bottom.
+        for _ in 0..<3 where !any("task").exists { pull(-200); sleep(1) }
+        seen("task")
+        any("close-new").tap()
         any("seen-The hill goes on top").tap()
         seen("post-The hill goes on top")
         swipe(-260)
@@ -830,6 +834,52 @@ import notify
         XCTAssertFalse(any("close-file").exists, "it does not open", line: line)
         seen(id, line: line)
     }
+    @objc private func look() { shot("pull") }
+    /// Past the last thing of the feed, with a look at the drop while the finger is down.
+    private func pull(_ dy: CGFloat) {
+        let timer = Timer.scheduledTimer(timeInterval: 0.25, target: self, selector: #selector(look), userInfo: nil, repeats: true)
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.7))
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(.init(dx: 0, dy: dy)), withVelocity: 160, thenHoldForDuration: 1)
+        timer.invalidate()
+    }
+    private func pullsANewAgent(_ more: String...) {
+        open(["-taught", "YES", "-server", "sample"] + more)
+        question("Which colour for the button?")
+        swipe(-260)
+        question("Merge #42 now?")
+        swipe(-260)
+        seen("all-clear")
+        sleep(1)
+        pull(-100)
+        XCTAssertFalse(any("task").waitForExistence(timeout: 2), "a short one opens nothing")
+        pull(-200)
+        XCTAssert(any("task").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("pull-box")
+        any("close-new").tap()
+        seen("all-clear")
+        sleep(1)
+        pull(-200)
+        XCTAssert(any("task").waitForExistence(timeout: 5), "and again")
+    }
+    func testAPullAtTheEndOpensANewAgent() { pullsANewAgent() }
+    func testAPullAtTheEndInTheDark() { pullsANewAgent("-look", "dark") }
+    func testAPullAtTheEndWithoutMotion() { pullsANewAgent("-calm", "YES") }
+    func testAPullAtTheEndWithTheLargestText() {
+        openDeck("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
+        for _ in 0..<2 {
+            let later = app.buttons["Not now"].firstMatch
+            for _ in 0..<5 where !later.isHittable { app.swipeUp() }
+            later.tap()
+            sleep(1)
+        }
+        seen("all-clear")
+        // What does not fit goes by first.
+        for _ in 0..<6 where !any("task").exists { pull(-200); sleep(1) }
+        XCTAssert(any("task").waitForExistence(timeout: 5))
+        shot("pull-box-largest")
+    }
+
     func testTwoFingersLookCloserInTheFeed() {
         continueAfterFailure = true
         open(["-taught", "YES", "-server", "feed"])
