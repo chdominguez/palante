@@ -439,6 +439,19 @@ test('tapping opens the code and never answers', async () => {
   await title('Merge the parser?')
 })
 
+test('a long message goes around the button that closes it', async () => {
+  await open(['parser', 'The parser keeps the comments now, the tests pass and there is one thing left to decide before it goes in.\n\nQ: Merge it? | Merge | Wait'])
+  await page.locator('.media').click()
+  const button = (await page.getByRole('button', { name: 'Close' }).boundingBox())!
+  const lines = await page.getByRole('dialog').locator('.scroll').evaluate(scroll => {
+    const text = document.createRange()
+    text.selectNode([...scroll.querySelectorAll('*')].find(el => !el.children.length && el.textContent!.startsWith('The parser'))!.firstChild!)
+    return [...text.getClientRects()].map(({ right, top }) => ({ right, top }))
+  })
+  assert.ok(lines.length > 1)
+  assert.deepEqual(lines.filter(line => line.right > button.x && line.top < button.y + button.height), [])
+})
+
 test('a risky lane needs the whole push and nothing else', async () => {
   await open(MERGE)
   await drag('.lane', 240, 0)
