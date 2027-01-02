@@ -18,6 +18,7 @@ echo "ci: built after $SECONDS s"
 # Not while the app builds: these Macs have three cores, and together both take twice as long as one after the other.
 # And not left to xcodebuild, which does not wait for the end of the start: the first call about notices then took a quarter of an hour.
 udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key)[].value[] | select(.name == "iPhone 17")] | last.udid')
+scripts/quiet.sh "$udid"
 xcrun simctl bootstatus "$udid" -b > build/boot.log 2>&1 || { cat build/boot.log >&2; exit 1; }
 echo "ci: simulator ready after $SECONDS s"
 

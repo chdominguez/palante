@@ -5,8 +5,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 const TESTS = new URL('../UITests/', import.meta.url)
 // Seconds of each test on a Mac of GitHub. A test without a time counts as the one in the middle.
 const TIMES: Record<string, number> = JSON.parse(readFileSync(new URL('times.json', import.meta.url), 'utf8'))
-// The unit tests, all of them in the first.
-const UNIT = 90
+// The unit tests, all of them in the first. They run while the simulator still settles.
+const UNIT = 320
 
 export const named = () => readdirSync(TESTS).sort().flatMap(file => {
   const source = readFileSync(new URL(file, TESTS), 'utf8'), suite = source.match(/class (\w+): XCTestCase/)?.[1]
