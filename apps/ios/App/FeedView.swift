@@ -188,7 +188,7 @@ struct TileView: View {
                         long(top: head, foot: foot) {
                             Sheets(picture: picture, width: fit.size.width, round: isPage ? 14 : 0)
                                 // Its end stops over the shade of its words.
-                                .padding(.top, fit.top).padding(.bottom, foot + 56)
+                                .padding(.top, fit.top).padding(.bottom, foot + 70)
                                 .frame(maxWidth: .infinity)
                         }
                     } else {
@@ -250,7 +250,13 @@ struct TileView: View {
         .padding(.leading, 20).padding(.trailing, 28).padding(.top, 14).padding(.bottom, insets.bottom + (choice == nil ? 14 : high + 22))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
         // The words of a page go by under these. What ends above them has no shade on it.
-        .background { LinearGradient(colors: [.clear, .black.opacity(isPage ? 0.95 : 0.8)], startPoint: .top, endPoint: isPage ? .init(x: 0.5, y: 0.35) : .center).padding(.top, under ? -70 : 0) }
+        .background {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black.opacity(isPage ? 1 : 0.8)], startPoint: .top, endPoint: .bottom).frame(height: 70)
+                Color.black.opacity(isPage ? 1 : 0.8)
+            }
+            .padding(.top, under ? -70 : 0)
+        }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
