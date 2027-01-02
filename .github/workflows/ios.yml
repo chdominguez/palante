@@ -12,7 +12,7 @@ jobs:
   test:
     if: ${{ !github.event.repository.private }}
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v6
       - run: brew install xcodegen
@@ -21,9 +21,10 @@ jobs:
       # These Macs have no graphics card of their own, and WebKit gives up drawing the pages of these tests.
       # They run on a Mac of your own: apps/ios/scripts/mac.sh test.
       # These Macs stall now and then, so what fails runs once more. What fails twice is red.
+      # Only in a new process: the one of a failed test closes. Those that passed run again with it, so it can take twice as long.
       - run: >-
           xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS Simulator,name=iPhone 17'
-          -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 CODE_SIGN_IDENTITY=-
+          -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES CODE_SIGN_IDENTITY=-
           '-skip-testing:Tests/StoryTests/aLongPageGoesByAtItsSize()'
           -skip-testing:UITests/DeckUITests/testALongPageIsReadAtItsSize
         working-directory: apps/ios

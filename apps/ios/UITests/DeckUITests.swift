@@ -809,6 +809,21 @@ import XCTest
             }
         }
     }
+    func testAFilmIsQuietWithTheSoundOff() {
+        open(["-taught", "YES", "-server", "film", "-sound", "NO"])
+        seen("post-Ad")
+        swipe(-260)
+        seen("post-Cover")
+        swipe(-260)
+        question("Publish the ad?")
+        if !any("file-ad.mp4").exists { any("details").tap() }
+        any("file-ad.mp4").tap()
+        XCTAssert(any("close-file").waitForExistence(timeout: 8))
+        sleep(2)
+        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.6)).tap() // brings up its controls
+        XCTAssert(app.buttons["Mute/Unmute"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["Mute/Unmute"].value as? String, "Muted")
+    }
     private func film(_ title: String, _ value: String, line: UInt = #line) {
         let now = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: any("post-\(title)"))
         XCTAssertEqual(XCTWaiter.wait(for: [now], timeout: 10), .completed, value, line: line)
