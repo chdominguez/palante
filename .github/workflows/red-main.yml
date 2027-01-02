@@ -1,7 +1,8 @@
 name: Red main
 on:
   workflow_run:
-    workflows: [CI, iOS]
+    # Only what runs on each push to main.
+    workflows: [CI]
     types: [completed]
     branches: [main]
 # This one can write, so it runs only what is on main. A run of a pull request never gets here, also when its branch is called main.
