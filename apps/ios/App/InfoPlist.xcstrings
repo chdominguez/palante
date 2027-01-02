@@ -7,13 +7,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reads the QR code of your server"
+            "value": "Scans the QR code on your computer to connect this device to your server."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lee el código QR de tu servidor"
+            "value": "Escanea el código QR de tu ordenador para conectar este dispositivo a tu servidor."
           }
         }
       }
@@ -24,13 +24,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reaches a server in your own network"
+            "value": "Connects to your server when it is in your own network, to show the questions of your agents."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Llega a un servidor de tu propia red"
+            "value": "Se conecta a tu servidor cuando está en tu propia red, para mostrar las preguntas de tus agentes."
           }
         }
       }
@@ -41,13 +41,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hears your answers and your tasks"
+            "value": "Sends what you say to your own server, which turns it into an answer or a task for an agent."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oye tus respuestas y tus encargos"
+            "value": "Envía lo que dices a tu propio servidor, que lo convierte en una respuesta o un encargo para un agente."
           }
         }
       }

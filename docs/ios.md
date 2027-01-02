@@ -35,6 +35,8 @@ The code works once and for five minutes. The app trades it for a token of its o
 
 The phone still has to reach the server: with Tailscale, it needs Tailscale on. A lost phone that is in your tailnet can open the web page too, so take it out of there as well.
 
+What the app does with your data is in its [privacy policy](privacy.md), which its settings open too.
+
 ## Build from another machine
 
 Over SSH, from the machine where the clone is:
