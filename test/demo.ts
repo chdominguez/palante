@@ -12,7 +12,7 @@ import { answersOnScreen, closes, creates, EXPORT, fakeExtract, paint, setup, th
 
 /**
  * A deck with made-up agents, to try a client without touching a real one: npm run demo
- * ORIGIN is the address the client opens. SIGN_IN=1 asks for an account and accepts anyone. TRANSCRIBER adds auto voice.
+ * ORIGIN is the address the client opens. SIGN_IN=1 asks for an account and accepts anyone. TRANSCRIBER adds auto voice, and SAYS is what it hears whatever is said.
  * PUSH, a file with the `push` block of a config, sends notices to the phones that connect.
  * TLS, a folder with key.pem and cert.pem, serves ORIGIN over https too.
  */
@@ -51,7 +51,7 @@ const app = createApp({
     work: { command: ['node', '-e', WORK, process.env.WORK ?? ''], machines: { desk: 'Desktop', rack: 'Server', lap: 'Laptop' }, here: 'rack' },
     origin, port, logins: ['me@example.com', 'github:demo'], owner: '', language: 'en', undoSeconds: 5, laterMinutes: 60, stateDir: mkdtempSync(join(tmpdir(), 'palante-demo-state-')), push },
   store, engine, token: 'demo', web: join(import.meta.dirname, '../web'),
-  transcribe: process.env.TRANSCRIBER ? httpTranscriber(process.env.TRANSCRIBER, 'en') : undefined,
+  transcribe: process.env.SAYS ? async () => process.env.SAYS! : process.env.TRANSCRIBER ? httpTranscriber(process.env.TRANSCRIBER, 'en') : undefined,
   signIn: process.env.SIGN_IN ? new SignIn(store, origin, ['github:demo'], { github: { id: 'demo', secret: 'demo' } }, { github: provider }) : undefined,
   pull: async () => ({
     number: 42, title: 'Parser: keep comments', url: 'https://github.com/example/sample/pull/42', files: 3, add: 58, del: 12,

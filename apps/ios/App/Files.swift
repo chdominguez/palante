@@ -10,7 +10,15 @@ struct OpenFile {
     var run: (Attachment) -> Void = { _ in }
     func callAsFunction(_ file: Attachment) { run(file) }
 }
-extension EnvironmentValues { @Entry var openFile = OpenFile() }
+/// Says that an open file is heard, and when it no longer is.
+struct Hears {
+    var run: (Bool) -> Void = { _ in }
+    func callAsFunction(_ on: Bool) { run(on) }
+}
+extension EnvironmentValues {
+    @Entry var openFile = OpenFile()
+    @Entry var hears = Hears()
+}
 
 extension View {
     /// Lets what is inside open the files of a card.
@@ -169,18 +177,32 @@ private struct DocumentView: UIViewRepresentable {
     func updateUIView(_ view: PDFView, context: Context) {}
 }
 
-private struct FilmView: View {
+struct FilmView: View {
     let loud: Bool
     @State private var player: AVPlayer
-    init(url: URL, loud: Bool) { self.loud = loud; _player = State(initialValue: AVPlayer(url: url)) }
+    @Environment(\.hears) private var hears
+    init(url: URL, loud: Bool) {
+        self.loud = loud
+        let player = AVPlayer(url: url)
+        player.isMuted = !loud
+        _player = State(initialValue: player)
+    }
     var body: some View {
         VideoPlayer(player: player)
             .task {
-                player.isMuted = !loud
                 await Sound.film(loud)
                 if !Task.isCancelled { player.play() }
             }
-            .onDisappear { player.pause() }
+            // The player has a button of its own for the sound.
+            .onReceive(player.publisher(for: \.isMuted)) { muted in
+                guard !muted else { return }
+                hears(true)
+                Task { await Sound.film(true) }
+            }
+            .onDisappear {
+                player.pause()
+                hears(false)
+            }
     }
 }
 

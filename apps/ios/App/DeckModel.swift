@@ -95,9 +95,12 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
     private(set) var slide: CGFloat = 0
     /// How much of the screen each question takes.
     private var sheets: [String: CGFloat] = [:]
-    /// The screen whose film is heard.
+    /// The screen whose film plays, and whether it is heard.
     private(set) var playing: String?
-    var covered: Bool { away || looking || composer != nil || creating != nil || details != nil || confirming != nil }
+    private(set) var loud = false
+    /// In the place of a screen, for a file that is open over them.
+    static let file = "file"
+    var covered: Bool { away || playing == Self.file || looking || composer != nil || creating != nil || details != nil || confirming != nil }
     @ObservationIgnored private(set) lazy var pictures = Pictures { [service] in try await service.file(of: $0) }
     @ObservationIgnored private var by = CGSize.zero
     @ObservationIgnored private var notch = 0
@@ -824,20 +827,18 @@ nonisolated enum Move: Equatable { case answer, risky, undo, later, back, ask, d
 
     // Sound
 
-    /// The microphone is shut meanwhile, or it would take what the film says for an answer.
-    func sound(_ place: String, _ on: Bool) {
-        if on {
-            playing = place
-            return voice.hush()
-        }
-        guard playing == place else { return }
-        playing = nil
+    /// The microphone is shut while a film is heard, or it would take what the film says for an answer.
+    func sound(_ place: String, _ on: Bool, loud: Bool = true) {
+        guard on || playing == place else { return }
+        playing = on ? place : nil
+        self.loud = on && loud
+        if self.loud { return voice.hush() }
         Task {
             // The next screen may have another one.
             try? await Task.sleep(for: .milliseconds(400))
-            guard playing == nil else { return }
+            guard !self.loud else { return }
             await Sound.quiet()
-            if playing == nil, UIApplication.shared.applicationState == .active { voice.resume() }
+            if !self.loud, UIApplication.shared.applicationState == .active { voice.resume() }
         }
     }
 

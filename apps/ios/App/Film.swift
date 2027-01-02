@@ -53,8 +53,11 @@ final class Film {
 @globalActor actor Sound {
     static let shared = Sound()
 
-    /// Heard also with the phone in silence, as it was asked to play. One without sound leaves alone what was playing before.
-    @Sound static func film(_ loud: Bool) { try? AVAudioSession.sharedInstance().setCategory(loud ? .playback : .ambient) }
+    /// Heard also with the phone in silence, as it was asked to play. One without sound leaves alone what was playing before, and the microphone.
+    @Sound static func film(_ loud: Bool) {
+        let audio = AVAudioSession.sharedInstance()
+        if loud || audio.category != .playAndRecord { try? audio.setCategory(loud ? .playback : .ambient) }
+    }
     /// Gives the sound back to what was playing before, unless the microphone has it now.
     @Sound static func quiet() {
         let audio = AVAudioSession.sharedInstance()

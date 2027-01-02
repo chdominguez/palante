@@ -1,4 +1,5 @@
 import XCTest
+import notify
 
 /// The gestures with a real touch, on the sample deck. Nothing here reaches a server.
 @MainActor final class DeckUITests: XCTestCase {
@@ -810,12 +811,15 @@ import XCTest
         }
     }
     func testAFilmIsQuietWithTheSoundOff() {
-        open(["-taught", "YES", "-server", "film", "-sound", "NO"])
+        open(["-fresh", "-taught", "YES", "-server", "film", "-sound", "NO", "-ear", "YES"])
         seen("post-Ad")
         swipe(-260)
         seen("post-Cover")
         swipe(-260)
         question("Publish the ad?")
+        any("voice").tap()
+        listens()
+        let deaf = XCTDarwinNotificationExpectation(notificationName: "deck.deaf")
         if !any("file-ad.mp4").exists { any("details").tap() }
         any("file-ad.mp4").tap()
         XCTAssert(any("close-file").waitForExistence(timeout: 8))
@@ -823,6 +827,79 @@ import XCTest
         app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.6)).tap() // brings up its controls
         XCTAssert(app.buttons["Mute/Unmute"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["Mute/Unmute"].value as? String, "Muted")
+        XCTAssertEqual(XCTWaiter.wait(for: [deaf], timeout: 1), .timedOut, "the microphone stays open")
+        // A Mac without loudspeakers has its volume at zero, and there the button does nothing: a unit test goes on from here.
+        any("close-file").tap()
+        if any("close").waitForExistence(timeout: 2) { any("close").tap() }
+        question("Publish the ad?")
+        listens()
+    }
+    func testASoundIsHeardWithTheSoundOff() {
+        open(["-fresh", "-taught", "YES", "-server", "song", "-sound", "NO", "-ear", "YES"])
+        question("Which colour for the button?")
+        any("voice").tap()
+        listens()
+        swipe(-260)
+        seen("post-The spot for the radio")
+        sleep(1)
+        shot("sound-post")
+        let shut = XCTDarwinNotificationExpectation(notificationName: "deck.deaf")
+        any("post-The spot for the radio").tap()
+        XCTAssert(any("close-file").waitForExistence(timeout: 8))
+        XCTAssertEqual(XCTWaiter.wait(for: [shut], timeout: 5), .completed, "it is heard")
+        sleep(2)
+        let mute = app.buttons["Mute/Unmute"]
+        if !mute.exists { app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.8)).tap() }
+        XCTAssert(mute.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(mute.value as? String, "Muted")
+        XCTAssertEqual(app.buttons["Play/Pause"].label, "Pause", "it plays")
+        shot("sound-open")
+        any("close-file").tap()
+        seen("post-The spot for the radio")
+        listens()
+    }
+
+    private func listens(line: UInt = #line) {
+        let on = expectation(for: NSPredicate(format: "exists == true AND value == '1'"), evaluatedWith: any("voice"))
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 10), .completed, "listening", line: line)
+    }
+    /// Up to the question about a film, which plays behind it, with the microphone open from the start.
+    private func aloud(_ more: String...) {
+        open(["-fresh", "-taught", "YES", "-server", "feed", "-ear", "YES", "-heard", "1"] + more)
+        seen("post-The hill goes on top")
+        any("voice").tap()
+        listens()
+        for title in ["The hill goes on top", "The lake, in the middle", "The whole letter"] { seen("post-\(title)"); swipe(-260) }
+        question("When do I send it?")
+        listens()
+        drag(lane("Change a picture"), 260, 0)
+        film("Ad of two seconds", "Playing")
+        swipe(-260)
+        question("Publish the ad?")
+        film("Ad of two seconds", "Playing")
+    }
+    func testAnAnswerByVoiceOverAFilmWithoutSound() {
+        aloud("-sound", "NO")
+        listens()
+        sleep(2)
+        film("Ad of two seconds", "Playing")
+        listens()
+        shot("voice-film")
+        notify_post("deck.speak")
+        question("Which colour for the button?")
+        listens()
+    }
+    func testAnAnswerByVoiceStopsAFilmThatIsHeard() {
+        aloud()
+        sleep(1)
+        // Its notice is where the button goes.
+        XCTAssert(app.buttons["undo"].waitForNonExistence(timeout: 10))
+        XCTAssertEqual(any("voice").value as? String, "0", "it would hear the film")
+        any("voice").tap()
+        film("Ad of two seconds", "Paused")
+        listens()
+        notify_post("deck.speak")
+        question("Which colour for the button?")
     }
     private func film(_ title: String, _ value: String, line: UInt = #line) {
         let now = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: any("post-\(title)"))

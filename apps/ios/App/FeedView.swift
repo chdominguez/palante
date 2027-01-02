@@ -88,7 +88,7 @@ struct TileView: View {
             .onChange(of: tile.main, initial: true) { turned() }
             .onChange(of: plays) { sound() }
             // Who opens the microphone wants to be heard.
-            .onChange(of: model.voice.listening) { if model.voice.listening, plays { paused = true } }
+            .onChange(of: model.voice.listening) { if model.voice.listening, plays, model.loud { paused = true } }
             .onDisappear {
                 film?.rewind()
                 model.sound(post.id, false)
@@ -109,7 +109,7 @@ struct TileView: View {
     }
     private func sound() {
         if plays { film?.play() } else { film?.pause() }
-        model.sound(post.id, plays)
+        model.sound(post.id, plays, loud: Film.loud())
     }
     private var roams: Bool { tile.main && (fit?.travel ?? 0) > 0 }
     private func roam() async {

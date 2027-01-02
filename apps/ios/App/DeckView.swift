@@ -75,11 +75,12 @@ struct DeckView: View {
         .confirmationDialog(asking, isPresented: Binding { model.confirming != nil } set: { if !$0 { model.confirming = nil } }, titleVisibility: .visible) {
             if let lane = model.confirming { Button(label(lane)) { model.confirming = nil; Task { await model.push(lane) } } }
         }
+        .environment(\.hears, Hears { model.sound(DeckModel.file, $0) })
         .onChange(of: calm, initial: true) { model.calm = calm }
         .task(id: phase) {
             guard phase == .active else { return model.voice.hush() }
             await model.refresh()
-            if model.playing == nil { model.voice.resume() }
+            if !model.loud { model.voice.resume() }
             while !Task.isCancelled { await model.follow() }
         }
         .onDisappear {

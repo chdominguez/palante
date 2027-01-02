@@ -62,14 +62,14 @@ import SwiftUI
 
     /// Opens it if it was left open, but never asks for the microphone by itself.
     func resume() {
-        if script == nil, Voice.wanted, model.deck?.voice == true, AVAudioApplication.shared.recordPermission == .granted { hark() }
+        if script == nil, Voice.wanted, model.deck?.voice == true, Ear.allowed { hark() }
     }
 
     func hark() {
         guard !listening else { return }
         listening = true
         mic = Task { [weak self] in
-            guard await AVAudioApplication.requestRecordPermission() else { return self?.fail() ?? () }
+            guard await Ear.ask() else { return self?.fail() ?? () }
             while !Task.isCancelled {
                 guard let stream = try? await Ear.listen() else { return Task.isCancelled ? () : self?.fail() ?? () }
                 var phrases = Phrases()

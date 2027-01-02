@@ -54,6 +54,8 @@ if [ "$what" = demo ] || [ "$what" = perf ]; then
   keys=$(mktemp -d)
   openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=localhost -addext subjectAltName=DNS:localhost -addext extendedKeyUsage=serverAuth \
     -keyout "$keys/key.pem" -out "$keys/cert.pem" 2>/dev/null
+  # What its microphone hears, for the test that answers by voice.
+  [ "$what" != demo ] || export SAYS="the second one"
   WORK=none PORT=4190 node ../../test/demo.ts > build/out/demo.log & demos=$!
   WORK=none PORT=4191 SIGN_IN=1 ORIGIN=https://localhost:4443 TLS="$keys" node ../../test/demo.ts > build/out/demo-sign-in.log & demos="$demos $!"
   ssh -n "$MAC_HOST" "mkdir -p $DIR/apps/ios/build"
@@ -75,8 +77,10 @@ rm -rf build/out && mkdir -p build/out
 fail() { { grep -E '(error|warning): |^error:' "$1" | grep -v 'appintentsmetadata' | sort -u | head -40 || true; } >&2; tail -5 "$1" >&2; exit 1; }
 if [ "$what" = ipa ]; then
   xcodebuild build -project Deck.xcodeproj -scheme Deck -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/dd \
-    CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$short" CURRENT_PROJECT_VERSION="$build" APP_VERSION="$version" REPO_URL="$repo" > build/out/build.log 2>&1 || fail build/out/build.log
+    DEPLOYMENT_POSTPROCESSING=YES STRIP_STYLE=debugging CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$short" CURRENT_PROJECT_VERSION="$build" APP_VERSION="$version" REPO_URL="$repo" > build/out/build.log 2>&1 || fail build/out/build.log
   mkdir build/out/Payload && cp -R build/dd/Build/Products/Release-iphoneos/Deck.app build/out/Payload/
+  # The names of the functions stay, for the reports of a crash, and where it was built does not.
+  if grep -rlF "$HOME/" build/out/Payload >&2; then echo "mac: these have folders of this Mac inside" >&2; exit 1; fi
   cd build/out && zip -qry Deck.ipa Payload && rm -rf Payload
   exit
 fi

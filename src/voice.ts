@@ -92,7 +92,8 @@ function match(said: string, options: Option[], recommended: number): Heard {
 
   const draft: Heard = { do: 'draft', text }
   const refuses = words.some(no)
-  const content = words.filter(w => !FILLER.has(w) && !yes(w) && !no(w))
+  // In "the second one", the last word is no number.
+  const content = words.filter((w, i) => !FILLER.has(w) && !yes(w) && !no(w) && !(w === 'one' && ORDINALS.some(same => same.has(words[i - 1]!))))
   if (!content.length) {
     // A bare yes or no. It picks a lane only when one lane can be meant, and never one that is hard to take back.
     const fits = options.flatMap((o, i) => (stops(o) === refuses ? [i] : []))

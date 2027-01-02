@@ -149,7 +149,13 @@ final class SampleDeck: DeckService {
         }
     }
 
-    func hear(_ sound: Data, card: String?) async throws -> Heard { Heard(do: .nothing) }
+    func hear(_ sound: Data, card: String?) async throws -> Heard {
+        #if DEBUG
+        // For the tests: with -heard 1 every phrase is the second option.
+        if let option = UserDefaults.standard.string(forKey: "heard").flatMap(Int.init) { return Heard(do: .answer, option: option) }
+        #endif
+        return Heard(do: .nothing)
+    }
     func words(_ sound: Data, card: String?) async throws -> String { "" }
     func dictated(_ sound: Data) async throws -> Dictated { Dictated(text: "") }
 

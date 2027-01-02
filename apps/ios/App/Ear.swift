@@ -1,4 +1,7 @@
 import AVFAudio
+#if DEBUG
+import notify
+#endif
 
 /// Cuts sound into phrases by how loud it is against the room.
 nonisolated struct Phrases {
@@ -51,9 +54,25 @@ nonisolated struct Phrases {
 nonisolated enum Ear {
     struct Deaf: Error {}
 
+    static var allowed: Bool {
+        #if DEBUG
+        if made { return true }
+        #endif
+        return AVAudioApplication.shared.recordPermission == .granted
+    }
+    static func ask() async -> Bool {
+        #if DEBUG
+        if made { return true }
+        #endif
+        return await AVAudioApplication.requestRecordPermission()
+    }
+
     /// Opens the microphone and hands the sound over in frames. It closes when the stream is dropped, and the stream ends
     /// when a call or another app takes the microphone away.
     @Sound static func listen() throws -> AsyncStream<[Float]> {
+        #if DEBUG
+        if made { return try pretend() }
+        #endif
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothHFP, .defaultToSpeaker])
         // Without this, listening turns off the haptics of the push.
@@ -96,7 +115,9 @@ nonisolated enum Ear {
                 engine.stop()
                 let audio = AVAudioSession.sharedInstance()
                 // A film may have the sound already.
-                if audio.category == .playAndRecord { try? audio.setActive(false, options: .notifyOthersOnDeactivation) }
+                guard audio.category == .playAndRecord else { return }
+                try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+                try? audio.setCategory(.ambient)
             }
         }
     }
@@ -125,3 +146,32 @@ nonisolated enum Ear {
         }
     }
 }
+
+#if DEBUG
+nonisolated extension Ear {
+    /// For the tests, with -ear YES: a quiet room where somebody speaks each time that a test posts "deck.speak". A Mac without a screen has no microphone.
+    private static var made: Bool { UserDefaults.standard.bool(forKey: "ear") }
+
+    @Sound private static func pretend() throws -> AsyncStream<[Float]> {
+        try AVAudioSession.sharedInstance().setCategory(.playAndRecord, options: .mixWithOthers)
+        let (stream, out) = AsyncStream.makeStream(of: [Float].self)
+        let room = Task { @Sound in
+            var token: Int32 = 0, asked: Int32 = 0, left = 0
+            notify_register_check("deck.speak", &token)
+            notify_check(token, &asked) // the first time it always says yes
+            // Like the real one, it ends when something else takes the sound.
+            while !Task.isCancelled, AVAudioSession.sharedInstance().category == .playAndRecord {
+                notify_check(token, &asked)
+                left = asked != 0 ? 40 : left - 1
+                out.yield(Array(repeating: left > 0 ? 0.3 : 0.001, count: Phrases.frame))
+                try? await Task.sleep(for: .milliseconds(32))
+            }
+            notify_cancel(token)
+            notify_post("deck.deaf")
+            out.finish()
+        }
+        out.onTermination = { @Sendable _ in room.cancel() }
+        return stream
+    }
+}
+#endif

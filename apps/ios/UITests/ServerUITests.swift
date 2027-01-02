@@ -1,4 +1,5 @@
 import XCTest
+import notify
 
 /// The app against a real server with made-up agents: scripts/mac.sh demo
 @MainActor final class ServerUITests: XCTestCase {
@@ -11,7 +12,7 @@ import XCTest
         guard var address = ProcessInfo.processInfo.environment[name] else { throw XCTSkip("no \(name)") }
         if code { address = try await ask(address, "pair") }
         app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-fresh", "-taught", "YES"] + (alerts ? [] : ["-alerts", "NO"])
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-fresh", "-taught", "YES", "-ear", "YES"] + (alerts ? [] : ["-alerts", "NO"])
         app.launch()
         type(address)
     }
@@ -62,12 +63,23 @@ import XCTest
         }
         reach("Where do the filters go?")
         XCTAssert(app.descendants(matching: .any)["post-Bottom sheet"].firstMatch.exists)
-        drag(lane("Top bar"), 260, 0)
+        // Answered by voice: "the second one" is what the server of the tests hears.
+        let voice = app.descendants(matching: .any)["voice"].firstMatch
+        voice.tap()
+        let listens = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: voice)
+        XCTAssertEqual(XCTWaiter.wait(for: [listens], timeout: 10), .completed)
+        sleep(1)
+        notify_post("deck.speak")
+        XCTAssert(app.buttons["undo"].waitForExistence(timeout: 10))
+        voice.tap()
         // The pictures of a letter.
         reach("When do I send it?")
         XCTAssert(app.descendants(matching: .any)["post-The whole letter"].firstMatch.exists)
         drag(lane("Today"), 330, 0)
         reach("Merge the parser?")
+        var heard = ""
+        for _ in 0..<10 where !heard.contains("Top bar") { sleep(1); heard = try await ask(ProcessInfo.processInfo.environment["DEMO"]!, "heard?id=list") }
+        XCTAssert(heard.contains("Top bar"), "the agent got \(heard)")
         app.buttons["pull"].tap()
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'parser.ts'")).firstMatch.waitForExistence(timeout: 8))
         app.buttons["close"].tap()

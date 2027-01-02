@@ -17,6 +17,8 @@ test('a phrase about one lane picks it, whatever the ending', () => {
   assert.equal(says('La segunda, la de seda.', magic), 'Seda')
   assert.equal(says('la tercera', magic), 'Espejo')
   assert.equal(says('Pues mejor brasas, por favor', magic), 'Brasas')
+  assert.deepEqual(['The first one.', 'The second one.', 'the third one', 'one', 'Two'].map(text => says(text, magic)), ['Brasas', 'Seda', 'Espejo', 'Brasas', 'Seda'])
+  assert.equal(says('The second one', ['Merge #42', 'Deploy it']), 'draft', 'one that is hard to take back has to be named')
   const merge = ['Fusionar #352', 'Esperar al simulador', 'Pedir cambios']
   assert.equal(says('fusionalo.', merge), 'Fusionar #352')
   assert.equal(says('Sí, fusiona', merge), 'Fusionar #352')

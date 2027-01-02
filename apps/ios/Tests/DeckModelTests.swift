@@ -1,3 +1,4 @@
+import AVKit
 import Foundation
 import SwiftUI
 import Testing
@@ -843,8 +844,8 @@ import WebKit
     }
 }
 
-/// The pictures, the films and the files of a card.
-@Suite struct StoryTests {
+/// The pictures, the films and the files of a card. One at a time: the sound of the phone is only one.
+@Suite(.serialized) struct StoryTests {
     @Test func eachOptionGetsAPictureOfItsPart() async throws {
         let model = DeckModel(SampleDeck([.story]))
         var look = EnvironmentValues()
@@ -890,6 +891,37 @@ import WebKit
         #expect(Film.under(CGSize(width: 1080, height: 1920), on: CGSize(width: 375, height: 667), least: 130) == 0)
     }
 
+    @Test func aFilmOnlyTakesTheSoundOfThePhoneWhenItIsHeard() async throws {
+        let audio = AVAudioSession.sharedInstance()
+        func now(_ wanted: AVAudioSession.Category) async -> Bool {
+            for _ in 0..<100 where audio.category != wanted { try? await Task.sleep(for: .milliseconds(50)) }
+            return audio.category == wanted
+        }
+        try audio.setCategory(.playAndRecord, options: .mixWithOthers)
+        await Sound.film(false)
+        #expect(audio.category == .playAndRecord, "the microphone goes on")
+        await Sound.film(true)
+        #expect(audio.category == .playback)
+
+        // Open in the whole screen without sound, and then its own button.
+        let url = try await SampleDeck().file(Attachment(id: "ad", name: "ad.mp4", kind: "video", at: "ad.mp4"), of: "film")
+        var heard: [Bool] = []
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: FilmView(url: url, loud: false).environment(\.hears, Hears { heard.append($0) }))
+        window.isHidden = false
+        #expect(await now(.ambient), "it obeys the silence of the phone")
+        func inside(_ from: UIViewController) -> AVPlayerViewController? { from as? AVPlayerViewController ?? from.children.lazy.compactMap(inside).first }
+        var player: AVPlayer?
+        for _ in 0..<100 where player?.rate != 1 { player = window.rootViewController.flatMap(inside)?.player; try await Task.sleep(for: .milliseconds(50)) }
+        #expect(player?.rate == 1 && player?.isMuted == true && heard.isEmpty)
+        player?.isMuted = false
+        #expect(await now(.playback), "asked for, it is heard also in silence")
+        #expect(heard == [true])
+        window.rootViewController = nil
+        window.isHidden = true
+    }
+
     @Test func aFilmHasTheSoundAndNothingIsHeardUnderAnotherScreen() async {
         let model = DeckModel(SampleDeck([.film]))
         await model.refresh()
@@ -899,6 +931,14 @@ import WebKit
         #expect(model.playing == "b", "the one before says late that it ended")
         model.sound("b", false)
         #expect(model.playing == nil && !model.covered)
+        model.sound("a", true)
+        #expect(model.loud)
+        model.sound("b", true, loud: false)
+        #expect(model.playing == "b" && !model.loud, "the microphone can go on")
+        model.sound(DeckModel.file, true)
+        #expect(model.loud && model.covered, "a file that is heard stops the film under it")
+        model.sound(DeckModel.file, false)
+        #expect(!model.loud && !model.covered)
         model.looking = true
         #expect(model.covered)
     }

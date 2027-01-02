@@ -36,6 +36,9 @@ extension Post {
             post("code", "search", "search", 4, "The filter by dates", file: file("code", "Filter.swift", "text")),
         ]
     }()
+    static let song = Post(
+        id: "song", by: "radio", agent: "radio-spot", repo: "sample", at: Date.now.timeIntervalSince1970 * 1000, batch: "radio", title: "The spot for the radio", text: "", figure: "", again: false,
+        file: Attachment(id: "song", name: "spot.wav", kind: "audio", at: "spot.wav"), shot: nil, v: "1")
     /// As many words as the server sends at most, alone and over a file.
     static let long: [Post] = ["Every file is read again from its first line when only one of them comes in late", "Every file is read again"].enumerated().map { n, title in
         Post(
@@ -67,6 +70,9 @@ extension SampleDeck {
         switch id {
         case "hill": view(CGSize(width: 540, height: 960), .systemTeal, .systemGreen, peak: 0.4)
         case "lake": view(CGSize(width: 960, height: 640), .systemIndigo, .systemBlue, peak: 0.5)
+        // Half a minute of a low tone: a WAV of a byte each time, 8,000 times a second.
+        case "song":
+            [Data("RIFF".utf8), bytes(240_036), Data("WAVEfmt ".utf8), bytes(16), bytes(1 | 1 << 16), bytes(8000), bytes(8000), bytes(1 | 8 << 16), Data("data".utf8), bytes(240_000), tone].reduce(Data(), +)
         // Two seconds of a white box that comes and goes, and a low tone.
         case "ad": Data(base64Encoded: adFilm, options: .ignoreUnknownCharacters)
         case "cover":
@@ -79,6 +85,8 @@ extension SampleDeck {
         default: nil
         }
     }
+    private static var tone: Data { Data((0..<240_000).map { (n: Int) -> UInt8 in UInt8(128 + 20 * sin(Double(n) * 2 * Double.pi * 220 / 8000)) }) }
+    private static func bytes(_ number: UInt32) -> Data { withUnsafeBytes(of: number.littleEndian) { Data($0) } }
     private static let adFilm = """
         AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAa1bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAA
         AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAqt0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAA
