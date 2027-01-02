@@ -7,8 +7,8 @@ final class Film {
     let size: CGSize
     private let loop: AVPlayerLooper
     private var wanted = false
-    /// As the switch in Settings says.
-    static var loud: Bool { UserDefaults.standard.object(forKey: "sound") == nil || UserDefaults.standard.bool(forKey: "sound") }
+    /// As the switch in Settings says. Who opens a file that is only sound wants to hear it.
+    static func loud(_ kind: String = "video") -> Bool { kind == "audio" || UserDefaults.standard.object(forKey: "sound") == nil || UserDefaults.standard.bool(forKey: "sound") }
 
     init(_ url: URL) async throws {
         let asset = AVURLAsset(url: url)
@@ -30,7 +30,7 @@ final class Film {
 
     func play() {
         wanted = true
-        let loud = Self.loud
+        let loud = Self.loud()
         player.isMuted = !loud
         Task {
             await Sound.film(loud)

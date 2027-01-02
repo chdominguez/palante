@@ -92,7 +92,7 @@ struct FileView: View {
                 switch file.kind {
                 case "image": ZoomView(url: url, name: file.name).ignoresSafeArea()
                 case "pdf": DocumentView(url: url).ignoresSafeArea(edges: .bottom)
-                case "video", "audio": FilmView(url: url).ignoresSafeArea(edges: .bottom)
+                case "video", "audio": FilmView(url: url, loud: Film.loud(file.kind)).ignoresSafeArea(edges: .bottom)
                 case "html": PageView(html: text).ignoresSafeArea(edges: .bottom)
                 case "markdown": ScrollView { Prose(text).padding(20).textSelection(.enabled) }
                 default: CodeView(text: text).ignoresSafeArea(edges: .bottom)
@@ -170,9 +170,18 @@ private struct DocumentView: UIViewRepresentable {
 }
 
 private struct FilmView: View {
+    let loud: Bool
     @State private var player: AVPlayer
-    init(url: URL) { _player = State(initialValue: AVPlayer(url: url)) }
-    var body: some View { VideoPlayer(player: player).onAppear { player.isMuted = !Film.loud; player.play() }.onDisappear { player.pause() } }
+    init(url: URL, loud: Bool) { self.loud = loud; _player = State(initialValue: AVPlayer(url: url)) }
+    var body: some View {
+        VideoPlayer(player: player)
+            .task {
+                player.isMuted = !loud
+                await Sound.film(loud)
+                if !Task.isCancelled { player.play() }
+            }
+            .onDisappear { player.pause() }
+    }
 }
 
 /// UIKit's, because SwiftUI lays out all of a long text at once.

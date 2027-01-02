@@ -874,6 +874,7 @@ import WebKit
         #expect(film.player.rate == 0 && film.player.currentTime().seconds < 0.1)
         UserDefaults.standard.set(false, forKey: "sound")
         film.play()
+        #expect(!Film.loud("video") && Film.loud("audio"))
         UserDefaults.standard.removeObject(forKey: "sound")
         #expect(film.player.isMuted)
         film.pause()
