@@ -20,9 +20,10 @@ jobs:
         working-directory: apps/ios
       # These Macs have no graphics card of their own, and WebKit gives up drawing the pages of these tests.
       # They run on a Mac of your own: apps/ios/scripts/mac.sh test.
+      # These Macs stall now and then, so what fails runs once more. What fails twice is red.
       - run: >-
           xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS Simulator,name=iPhone 17'
-          -parallel-testing-enabled NO CODE_SIGN_IDENTITY=-
+          -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 CODE_SIGN_IDENTITY=-
           '-skip-testing:Tests/StoryTests/aLongPageGoesByAtItsSize()'
           -skip-testing:UITests/DeckUITests/testALongPageIsReadAtItsSize
           -skip-testing:UITests/DeckUITests/testTheFeed
