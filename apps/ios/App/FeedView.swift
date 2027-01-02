@@ -236,6 +236,8 @@ struct TileView: View {
         else if isFilm, paused { Image(systemName: "play.fill").font(.system(size: 68)).foregroundStyle(.white.opacity(0.9)).shadow(color: .black.opacity(0.4), radius: 12).accessibilityHidden(true) }
     }
 
+    /// The picture goes on behind its words.
+    private var under: Bool { fit.map { $0.travel > 0 || $0.top + $0.size.height > model.stage.height - foot + 1 } ?? false }
     private var caption: some View {
         VStack(alignment: .leading, spacing: 8) {
             who
@@ -247,8 +249,8 @@ struct TileView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 20).padding(.trailing, 28).padding(.top, 14).padding(.bottom, insets.bottom + (choice == nil ? 14 : high + 22))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
-        // The words of a page go by under these.
-        .background { LinearGradient(colors: [.clear, .black.opacity(isPage ? 0.95 : 0.8)], startPoint: .top, endPoint: isPage ? .init(x: 0.5, y: 0.35) : .center).padding(.top, -70) }
+        // The words of a page go by under these. What ends above them has no shade on it.
+        .background { LinearGradient(colors: [.clear, .black.opacity(isPage ? 0.95 : 0.8)], startPoint: .top, endPoint: isPage ? .init(x: 0.5, y: 0.35) : .center).padding(.top, under ? -70 : 0) }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
