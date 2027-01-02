@@ -796,8 +796,10 @@ import XCTest
         for (name, more) in [("largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]), ("plain", [])] {
             open(["-taught", "YES", "-server", "words"] + more)
             question("Which colour for the button?")
-            swipe(-260)
-            for (i, title) in ["Every file is read again from its first line when only one of them comes in late", "Every file is read again"].enumerated() {
+            let titles = ["Every file is read again from its first line when only one of them comes in late", "Every file is read again"]
+            // With the largest text the question is longer than the screen, and the first swipe reads on.
+            for _ in 0..<4 where !any("post-\(titles[0])").isHittable { swipe(-260); sleep(1) }
+            for (i, title) in titles.enumerated() {
                 seen("post-\(title)")
                 sleep(1)
                 shot("words-\(name)-\(i + 1)")
