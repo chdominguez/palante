@@ -88,12 +88,30 @@ if [ "$what" = ipa ]; then
 fi
 xcodebuild build-for-testing -project Deck.xcodeproj -scheme Deck -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
   ARCHS=arm64 CODE_SIGN_IDENTITY=- REPO_URL="$repo" > build/out/build.log 2>&1 || fail build/out/build.log
+echo "mac: built after $SECONDS s"
 # Not the ones made for a single device, like iOS-27-2-iPhone19-4.
 runtime=$(xcrun simctl list runtimes | sed -n 's/.*\(com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*[0-9]\) *$/\1/p' | tail -1)
-udid=$(xcrun simctl list devices available | sed -n "s/^ *deck-tests-$sim (\([0-9A-F-]*\)).*/\1/p" | head -1)
-[ -n "$udid" ] || udid=$(xcrun simctl create "deck-tests-$sim" "com.apple.CoreSimulator.SimDeviceType.$sim" "$runtime")
+# The first start of a simulator moves its data for minutes and takes all of a small Mac. One that did it stays, off, and each run
+# gets a copy of it, as clean as a new one.
+base="deck-base-$sim-${runtime##*.}"
+device() { xcrun simctl list devices available | sed -n "s/^ *$1 (\([0-9A-F-]*\)).*/\1/p" | head -1; }
+first=$(device "$base")
+if [ -z "$first" ]; then
+  # The one of an older iOS, or one that was cut short.
+  for old in $(xcrun simctl list devices | sed -E -n "s/^ *deck-(base-$sim-iOS-[0-9-]*|making) \(([0-9A-F-]*)\).*/\2/p"); do xcrun simctl delete "$old"; done
+  first=$(xcrun simctl create "deck-making" "com.apple.CoreSimulator.SimDeviceType.$sim" "$runtime")
+  trap 'xcrun simctl shutdown "$first" 2>/dev/null || true; xcrun simctl delete "$first" || true; rm -rf build/dd' EXIT
+  xcrun simctl bootstatus "$first" -b > /dev/null 2>&1
+  xcrun simctl shutdown "$first"
+  # Its name only when it is whole.
+  xcrun simctl rename "$first" "$base"
+  trap 'rm -rf build/dd' EXIT
+fi
+old=$(device "deck-tests-$sim"); [ -z "$old" ] || xcrun simctl delete "$old"
+udid=$(xcrun simctl clone "$first" "deck-tests-$sim")
 trap 'xcrun simctl shutdown "$udid" 2>/dev/null || true; xcrun simctl delete "$udid" || true; rm -rf build/dd' EXIT
 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
+echo "mac: simulator ready after $SECONDS s"
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 2>/dev/null || true
 if [ "$what" = perf ]; then
   export TEST_RUNNER_DEMO=http://localhost:4190 TEST_RUNNER_PERFORMANCE=1

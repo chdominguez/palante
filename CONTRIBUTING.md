@@ -21,6 +21,14 @@ xcodegen generate
 xcodebuild test -project Deck.xcodeproj -scheme Deck -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO CODE_SIGN_IDENTITY=-
 ```
 
+## Before a push
+
+```bash
+npm run check
+```
+
+Types, the tests of the server and, when the app changed, its unit tests and the interface tests that the change edits, on the Mac that [`apps/ios/scripts/mac.sh`](apps/ios/scripts/mac.sh) is set to use. Its last line says `check: GREEN` or `check: RED`, and what was not tested. CI runs all the tests.
+
 ## Where things are
 
 | Folder | What |
