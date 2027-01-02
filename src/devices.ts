@@ -38,7 +38,6 @@ export class Devices {
   redeem(code: unknown, name: unknown): string | null {
     if (typeof code !== 'string') return null
     const key = `pair:${digest(code)}`, found = this.#store.read<{ login: string; until: number }>(key)
-    this.#store.forget(key)
     return found && found.until > Date.now() ? this.add(name, found.login) : null
   }
 
