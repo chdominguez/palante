@@ -1,0 +1,33 @@
+name: Undo
+# On each pull request, a label that says whether its change is easy to take back. What touches sign-in, pairing, keys or
+# saved data is not: somebody reads it whole before it is merged, and a red main does not revert it by itself.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+# This one can write, also for a pull request from a fork, so it never checks out nor runs anything of it: it only reads what changed.
+permissions:
+  pull-requests: write
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          FILES: ^(src/(signin|devices|store)\.ts|web/signin\..*|apps/ios/App/Keys\.swift|\.github/(red-main\.sh|workflows/(red-main|undo)\.yml))$
+          LINES: signIn|[cC]ookie|[tT]oken|[sS]ecret|privateKey|SecItem|kSec|Keys\.|redeem|(CREATE|ALTER|DROP) TABLE|[sS]tore\.(write|forget|together)\(|unlink|rmSync|rm\(
+          CODE: ^(src|web|deploy|apps/ios/(App|Notice)|apps/orca)/.*\.(ts|js|swift|sh|py)$
+        # A file with too many changes comes without them, and counts as hard. A label put by hand stays.
+        run: |
+          hard=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" --jq '.[]
+            | select((.filename, .previous_filename // "" | test(env.FILES))
+              or ((.filename | test(env.CODE)) and ((.patch == null and .changes > 0) or ((.patch // "") | split("\n") | any(test("^[+-]") and test(env.LINES))))))
+            | .filename' | sort -u)
+          if [ -n "$hard" ]; then
+            echo "Hard to undo because of:"; echo "$hard"
+            gh pr edit "$PR" --add-label 'hard to undo' --remove-label 'easy to undo'
+          elif ! gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx 'hard to undo'; then
+            gh pr edit "$PR" --add-label 'easy to undo'
+          fi
