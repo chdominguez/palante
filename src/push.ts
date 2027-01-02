@@ -73,6 +73,7 @@ export class Pusher {
   #devices: Devices
   #send: Sender
   #busy = false
+  #alone = false
   #pause: number
   /** When to try again with a phone whose last note did not go out. */
   #retryAt = new Map<string, number>()
@@ -90,7 +91,10 @@ export class Pusher {
     try {
       // Finished work can wait until somebody looks.
       const open = cards.filter(c => c.finished === undefined)
-      await Promise.all(this.#devices.pushed().map(device => this.#tell(device, open, later, cards.length)))
+      const phones = this.#devices.pushed()
+      if (open.length && !phones.length && !this.#alone) console.error('push: no phone has given its address, so nobody gets notices. It gives it when the app opens with its alerts on')
+      this.#alone = !phones.length && (this.#alone || open.length > 0)
+      await Promise.all(phones.map(device => this.#tell(device, open, later, cards.length)))
     } finally { this.#busy = false }
   }
 

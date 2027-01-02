@@ -24,4 +24,5 @@ Fixes go into `main`, which is the version to run.
 - Programs running as your user can talk to your agents directly.
 - Auto voice does not know who is speaking. Its answers have the same undo as the rest.
 - Whoever opens the deck with an allowed login can answer everything. There is no second check.
+- A phone that opens the deck with your Tailscale login, and not with a token of its own, can ask for notices too. It is in the list of phones. Once you remove any phone, a new one needs a code to get notices, so that the one you removed does not come back by itself.
 - The iOS app keeps the address, its token and its settings in the phone, and no messages or sound. The files you open stay until the app starts again or you disconnect. Of the answers, only those of cards with several questions stay there, to go on with them. Its notifications show the question.

@@ -183,3 +183,18 @@ test('a notice finds its card after the agent writes it again', async () => {
   assert.notEqual(now.id, before, 'it is another card')
   assert.equal(placeOf(now), body(note).place, 'in the same place')
 })
+
+test('when nobody gets notices the log says so, once', async t => {
+  const said: string[] = []
+  t.mock.method(console, 'error', (line: string) => { said.push(line) })
+  const { host, add, look } = phones()
+  await look()
+  assert.equal(said.length, 0, 'there is nothing to tell')
+  host.say('api', 'Q: Red or blue? | Red | Blue')
+  await look(), await look()
+  assert.equal(said.length, 1)
+  assert.match(said[0]!, /^push: no phone/)
+  add('a1')
+  await look()
+  assert.equal(said.length, 1)
+})
