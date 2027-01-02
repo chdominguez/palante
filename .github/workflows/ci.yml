@@ -31,9 +31,29 @@ jobs:
       # The container writes as root, and other jobs of the same machine could not clean up after it.
       - if: always()
         run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+  # GitHub gives few Macs, and a job of half a minute can wait half an hour for one. A pull request that leaves the server
+  # as it is does without. On main it always runs.
+  changed:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      server: ${{ steps.look.outputs.server }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$([ -z "$PR" ] || gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty')
+          if [ -n "$PR" ] && ! grep -qE '^(src|deploy|test)/|^package|^tsconfig|^\.github/workflows/ci\.yml$' <<< "$files"; then server=no; else server=yes; fi
+          echo "server=$server" | tee -a "$GITHUB_OUTPUT"
   # The server also runs on a Mac, with other folders, service and tools.
   mac:
-    if: ${{ !github.event.repository.private }}
+    needs: changed
+    if: needs.changed.outputs.server == 'yes'
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
