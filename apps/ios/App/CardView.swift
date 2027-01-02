@@ -37,6 +37,8 @@ nonisolated enum Spot: Hashable { case lane(LaneID, card: String), list(card: St
     /// Where each thing that is longer than the screen is, and since when.
     nonisolated struct Edge: Equatable, Sendable { var high = true, low = false, since = 0.0 }
     @ObservationIgnored var edges: [String: Edge] = [:]
+    /// Left at their end.
+    @ObservationIgnored var read: Set<String> = []
     /// What is read is moved first. Its edge has to be there for a moment: the last of several quick swipes is still for reading.
     func reads(_ post: String, down: Bool, now: Double = ProcessInfo.processInfo.systemUptime) -> Bool {
         guard let edge = edges[post] else { return false }

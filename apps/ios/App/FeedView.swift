@@ -68,6 +68,7 @@ struct TileView: View {
     @Environment(\.scenePhase) private var phase
 
     private var post: Post { tile.post }
+    private var issue: String { post.id + (post.v ?? "") }
     private var isFilm: Bool { post.file?.kind == "video" }
     private var isPage: Bool { post.file?.kind == "html" || post.file?.kind == "pdf" }
     private var plays: Bool { tile.main && film != nil && !paused && phase == .active && !model.covered }
@@ -99,7 +100,7 @@ struct TileView: View {
             .onDisappear {
                 film?.rewind()
                 model.sound(post.id, false)
-                spots.edges[post.id] = nil
+                if let edge = spots.edges.removeValue(forKey: post.id), edge.low, !edge.high { spots.read.insert(issue) } else { spots.read.remove(issue) }
                 if tile.main { model.pinched = false }
             }
     }
@@ -133,6 +134,8 @@ struct TileView: View {
     /// What does not fit moves with the finger, and from its edges the swipe is for the feed.
     private func long(top: CGFloat, foot: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
         ScrollView { content() }
+            // Who comes back finds it where they left it.
+            .defaultScrollAnchor(spots.read.contains(issue) ? .bottom : .top, for: .initialOffset)
             .scrollBounceBehavior(.basedOnSize)
             .scrollDisabled(model.pinched)
             .scrollIndicatorsFlash(trigger: tile.main)
@@ -284,6 +287,8 @@ struct TileView: View {
                     }
                     .padding(.horizontal, 24).padding(.top, head + 22).padding(.bottom, insets.bottom + 24)
                 }
+                // Where it starts is known once it has its words.
+                .id(words == nil)
                 // It goes by under the buttons and the clock.
                 .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .init(x: 0.5, y: 0.55), endPoint: .bottom).frame(height: head + 12); Color.black } }
             } else {
