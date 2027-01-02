@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { basename } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import type { Context, Extraction } from '../src/extract.ts'
@@ -158,3 +159,6 @@ export function paint(width: number, height: number, [top, low, hill]: [number[]
   head.set([8, 2, 0, 0, 0], 8)
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
 }
+
+/** For a test of a computer without Tailscale: on a Mac that has the app, the setup finds it wherever PATH points. */
+export const withoutTailscale = { skip: existsSync('/Applications/Tailscale.app') && 'Tailscale is installed here' }

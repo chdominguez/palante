@@ -5,6 +5,7 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { withoutTailscale } from './helpers.ts'
 
 // A computer that has Node and nothing else: no Orca, T3 Code, Tailscale, GitHub, model nor settings, in another language and far away.
 const root = join(import.meta.dirname, '..'), home = realpathSync(mkdtempSync(join(tmpdir(), 'yolook clean ')))
@@ -34,7 +35,7 @@ const call = (method: string, path: string, body?: unknown, more: Record<string,
   }).on('error', reject).end(body ? JSON.stringify(body) : undefined)
 })
 
-test('from a clone to an answer with nothing but Node', async () => {
+test('from a clone to an answer with nothing but Node', withoutTailscale, async () => {
   const first = await run(join(root, 'setup.js'))
   assert.equal(first.code, 0, first.out)
   assert.match(first.out, /yolook ask/)
@@ -59,7 +60,7 @@ test('from a clone to an answer with nothing but Node', async () => {
   assert.equal((await call('POST', `/api/cards/${cards[0].id}/undo`, {}, { origin: 'https://evil.example' })).status, 403)
 })
 
-test('the settings reach the server that runs', async () => {
+test('the settings reach the server that runs', withoutTailscale, async () => {
   const before = config(), deck = async () => JSON.parse((await call('GET', '/api/deck')).text)
   const zone = async () => JSON.parse((await call('GET', `/api/recap?period=${new Date().getFullYear()}`)).text).zone
   assert.equal((await deck()).done.length, 1)
@@ -74,7 +75,7 @@ test('the settings reach the server that runs', async () => {
   await run(join(root, 'setup.js'))
 })
 
-test('the same clone goes on to a phone once Tailscale is there', async () => {
+test('the same clone goes on to a phone once Tailscale is there', withoutTailscale, async () => {
   const status = { BackendState: 'Running', Self: { DNSName: 'box.example.ts.net.', UserID: 7 }, User: { 7: { LoginName: 'sam@example.com' } } }
   put('tailscale', `case "$*" in "status --json") echo '${JSON.stringify(status)}' ;; "serve status --json") echo '{}' ;; esac`)
   const { port } = config(), again = await run(join(root, 'setup.js'))
@@ -83,7 +84,7 @@ test('the same clone goes on to a phone once Tailscale is there', async () => {
   assert.deepEqual(config(), { origin: 'https://box.example.ts.net:8490', port, language: 'fr', logins: ['sam@example.com'] })
 })
 
-test('the service has the clone, the Node and the programs of this computer', async () => {
+test('the service has the clone, the Node and the programs of this computer', withoutTailscale, async () => {
   const { out } = await yolook('service')
   for (const part of [join(root, 'src/cli.ts'), process.execPath]) assert.ok(out.includes(part), part)
   assert.ok(out.includes(`PATH=${bin}`) || out.includes(`<string>${bin}</string>`))
