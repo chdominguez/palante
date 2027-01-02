@@ -140,7 +140,7 @@ import notify
     }
 
     func testANewAgent() {
-        openDeck("-fresh")
+        openDeck("-fresh", "-undo", "15")
         any("new").tap()
         XCTAssert(any("task").waitForExistence(timeout: 5))
         any("task").typeText("Add a compact mode")
@@ -176,7 +176,7 @@ import notify
         XCTAssert(any("task").waitForExistence(timeout: 5))
         XCTAssertEqual(any("task").value as? String, "Add a compact mode")
         app.buttons["create"].tap()
-        XCTAssert(any("running").waitForExistence(timeout: 15))
+        XCTAssert(any("running").waitForExistence(timeout: 30))
         shot("new-running")
         question("Which colour for the button?")
     }
