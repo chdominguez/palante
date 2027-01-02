@@ -167,7 +167,8 @@ import notify
         sleep(3)
         XCUIDevice.shared.press(.home)
         // iOS shows no notice of the app in front, and it is that until it has closed.
-        sleep(3)
+        for _ in 0..<50 where app.state == .runningForeground { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertNotEqual(app.state, .runningForeground, "the app closes")
     }
 
     /// Without a token of its own: connected by the address alone, or signed anew so that it cannot read it.
