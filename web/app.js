@@ -3,6 +3,7 @@ import { attachments, wordsOf } from './attach.js'
 import { h, icon, prose, qr } from './dom.js'
 import { listen } from './ear.js'
 import { swipes } from './gestures.js'
+import { host } from './host.js'
 import { age, lang, long, percent, t } from './strings.js'
 
 const stage = document.getElementById('stage')
@@ -10,28 +11,36 @@ const top = document.getElementById('top')
 const toastBox = document.getElementById('toast')
 document.documentElement.lang = lang
 
-let deck
-let trouble = ''
-let current        // id of the card on screen: it stays put while the queue moves behind it
+export let deck
+export let trouble = ''
+export let current        // id of the card on screen: it stays put while the queue moves behind it
 let shown = ''     // what is drawn, to skip drawing it again
-let taken = []     // actions that can be taken back, oldest first
-let busy = false   // an action is on its way
-let composer
+export let taken = []     // actions that can be taken back, oldest first
+export let busy = false   // an action is on its way
+export let composer
 let draft          // words that were heard and wait to be sent: { id, text, at }
 const details = new Map()
 
 // Data
 
-async function refresh() {
+let lost = false   // the last look did not arrive
+
+export async function refresh(after) {
   try {
-    deck = await getDeck()
+    const fresh = await getDeck(after)
+    lost = false
+    // An action brought a newer one meanwhile.
+    if (after && (busy || deck?.tag !== after)) return
+    deck = fresh ?? deck
     trouble = deck.error && t.agents
   } catch (error) {
-    if (error.status === 401) return location.reload()
-    trouble = error.status === 403 ? t.forbidden : t.offline
+    lost = true
+    if (error.status === 401 && !host.feed) return location.reload()
+    trouble = error.status === 403 || error.status === 401 ? t.forbidden : t.offline
   }
   draw()
   drawLaunches()
+  host.feed?.drawn()
 }
 
 const cardNow = () => deck?.cards.find(c => c.id === current)
@@ -51,7 +60,7 @@ function detail(card) {
 
 // Drawing
 
-function draw() {
+export function draw() {
   const waiting = deck ? deck.working + deck.launches.filter(l => l.state === 'held' || l.state === 'starting').length : 0
   top.replaceChildren(
     deck ? h('button.pill.count', { onclick: openNow }, icon('cards-three', t.cards), String(deck.cards.length),
@@ -62,12 +71,14 @@ function draw() {
     deck ? phoneButton : '',
   )
   if (!deck || busy || composer || stage.querySelector('.drag')) return
-  if (!cardNow()) current = deck.cards[0]?.id
-  const card = cardNow()
-  const key = JSON.stringify([card ?? [deck.done, deck.later, deck.kept], card?.steps && progress(card)])
+  if (host.feed) current = host.feed.turn(deck, current)
+  else if (!cardNow()) current = deck.cards[0]?.id
+  const card = cardNow(), post = host.feed?.post(current)
+  const key = JSON.stringify([post ?? card ?? [deck.done, deck.later, deck.kept], card?.steps && progress(card)])
   if (key === shown) return
   shown = key
-  const el = card ? drawCard(card) : drawEnd()
+  host.feed?.drawn()
+  const el = post ? host.feed.draw(post) : card ? drawCard(card) : drawEnd()
   stage.replaceChildren(el)
   drawSaid()
   const next = deck.cards.find(c => c.id !== current)
@@ -85,6 +96,9 @@ function fitCard() {
 }
 
 const meta = (name, text, cls = '') => text && h(`span${cls}`, {}, icon(name), h('span', {}, text))
+
+/** Back to what was before, which in a feed can be something that asks nothing. */
+const before = () => (host.feed ? host.feed.back() : back())
 
 function drawCard(card) {
   const media = h('.media', { role: 'button', tabindex: 0, 'aria-label': t.details })
@@ -111,12 +125,13 @@ function drawCard(card) {
     h('.hint.up', {}, icon('clock'), t.later),
     h('.hint.down', {}, icon('arrow-u-up-left'), t.back),
     h('nav.keys', {},
-      h('button', { onclick: later }, t.later),
-      card.canAsk && h('button', { onclick: () => compose('ask') }, t.ask),
-      h('button', { onclick: () => back() }, t.back)),
+      h('button.later', { onclick: later }, t.later),
+      card.canAsk && h('button.ask', { onclick: () => compose('ask') }, t.ask),
+      h('button.back', { onclick: before }, t.back)),
   )
   // Few enough workspaces have all of them in the lanes already.
-  if (!card.finished || card.finished > 3) detail(card).then(d => drawMedia(media, d), () => {})
+  if (host.feed) host.feed.fill(media, card, detail(card))
+  else if (!card.finished || card.finished > 3) detail(card).then(d => drawMedia(media, d), () => {})
   media.addEventListener('keydown', e => { if (e.key === 'Enter') openDetail() })
   el.addEventListener('click', e => {
     // Only the keyboard gets here with no detail: a finger has to push.
@@ -129,12 +144,12 @@ function drawCard(card) {
     lane: push,
     ask: target => 'other' in target.dataset && draftNow() ? ask(draftNow()) : compose('ask', target.dataset.option),
     up: later,
-    down: () => (card.steps && progress(card).at ? turnTo(card, -1) : back()),
+    down: () => (card.steps && progress(card).at ? turnTo(card, -1) : before()),
     tap: (target, laneEl) => {
       if (target.closest('.earlier')) return turnTo(card, -1)
       if (laneEl && 'tick' in laneEl.dataset) return push(laneEl)
       if (laneEl) return 'other' in laneEl.dataset ? compose('answer', undefined, draftNow()) : nudge(laneEl)
-      if (!target.closest('nav')) openDetail()
+      if (!target.closest('nav') && !host.feed?.tap(target)) openDetail()
     },
   })
   return el
@@ -277,7 +292,7 @@ function drawEnd() {
       deck.done.map(c => h('li', {}, icon('check'), h('span', {}, c.answer, c.title && h('small', {}, c.title))))),
     deck.signOut && h('button.out', { onclick: () => signOut().then(() => location.reload(), () => toast(t.offline)) }, t.signOut),
   )
-  swipes(el, { lane() {}, ask() {}, up() {}, down: () => back(), tap() {} })
+  swipes(el, { lane() {}, ask() {}, up() {}, down: before, tap() {} })
   return el
 }
 
@@ -290,6 +305,7 @@ async function perform(work, exit) {
   try {
     await work()
     const el = stage.firstElementChild
+    el?.classList.add('gone')
     if (exit && el && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       await el.animate({ transform: exit, opacity: 0 }, { duration: 220, easing: 'ease-in', fill: 'forwards' }).finished
     }
@@ -305,16 +321,17 @@ async function perform(work, exit) {
 }
 
 async function answer(card, choice, label) {
-  const ok = await perform(() => act(card.id, 'answer', choice), 'translateX(100%)')
-  if (ok) {
-    const step = { id: card.id, action: 'undo', until: Date.now() + deck.undoSeconds * 1000 }
-    taken.push(step)
-    toast(label, () => back(step))
-  }
+  let step
+  // The step is there before the next card is, to go back from it at once.
+  const ok = await perform(async () => {
+    await act(card.id, 'answer', choice)
+    taken.push(step = { id: card.id, action: 'undo', until: Date.now() + deck.undoSeconds * 1000 })
+  }, 'translateX(100%)')
+  if (ok) toast(label, () => back(step))
   return ok
 }
 
-function push(el) {
+export function push(el) {
   const card = cardNow()
   if (!card || busy) return
   if (card.steps) return pushStep(card, el)
@@ -326,16 +343,19 @@ function push(el) {
   answer(card, { option }, card.options[option].label)
 }
 
-async function later() {
+export async function later() {
   const card = cardNow()
   if (!card) return
-  if (await perform(() => act(card.id, 'later'), 'translateY(-100%)')) taken.push({ id: card.id, action: 'back', until: Infinity })
+  await perform(async () => {
+    await act(card.id, 'later')
+    taken.push({ id: card.id, action: 'back', until: Infinity })
+  }, 'translateY(-100%)')
 }
 
 const ask = (text, option, files) => perform(() => act(current, 'ask', { text, option, files }), 'translateX(-100%)')
 
 /** Takes back one step, or the newest one that still can be. Repeat to go further back. */
-async function back(step) {
+export async function back(step) {
   if (busy) return
   taken = taken.filter(s => s.until > Date.now())
   step ??= taken.at(-1)
@@ -349,7 +369,7 @@ async function back(step) {
 
 async function bring(id) { if (await perform(() => act(id, 'back'))) show(id) }
 
-function show(id) {
+export function show(id) {
   current = id
   shown = ''
   draw()
@@ -367,15 +387,19 @@ function toast(text, undo) {
 
 // Your own words
 
-function compose(mode, option, text = '') {
+export function compose(mode, option, text = '', given) {
   const card = cardNow()
   if (!card || composer) return
   const about = option === undefined ? undefined : card.options[option]?.label
   const input = h('textarea', { rows: 3, 'aria-label': mode === 'ask' ? t.ask : t.other, enterkeyhint: 'enter' }, text)
   const send = lane(card.steps ? saysOn(card, true) : t.send)
-  const files = attachments(deck.attachMB, card.steps && replyNow(card).files)
+  const files = attachments(deck.attachMB, given ?? (card.steps && replyNow(card).files))
+  // Where the page can go away at any moment, what is half written is kept.
+  const store = () => host.feed?.wrote({ id: card.id, mode, option, text: input.value, files: files.sent })
+  files.changed = store
+  input.addEventListener('input', store)
   let waiting = false
-  const close = () => { composer?.remove(); composer = undefined; shown = ''; draw() }
+  const close = () => { host.feed?.wrote(); composer?.remove(); composer = undefined; shown = ''; draw() }
   const submit = async () => {
     if (waiting) return
     waiting = true
@@ -400,7 +424,7 @@ function compose(mode, option, text = '') {
     if (done) close()
     else send.classList.remove('sent')
   }
-  composer = h('.composer', { role: 'dialog', 'aria-modal': 'true', 'aria-label': mode === 'ask' ? t.ask : t.other },
+  composer = h('.composer', { role: 'dialog', tabindex: -1, 'aria-modal': 'true', 'aria-label': mode === 'ask' ? t.ask : t.other },
     h('.box', {},
       h('.head', {}, icon(mode === 'ask' ? 'chat-circle-dots' : 'pencil-simple'), h('span', {}, about ?? (card.steps ? card.steps[progress(card).at].question : card.question)),
         h('button.x', { onclick: close, 'aria-label': t.close }, icon('x'))),
@@ -421,6 +445,7 @@ function compose(mode, option, text = '') {
   })
   document.body.append(composer)
   input.focus()
+  store()
 }
 
 // New agents
@@ -449,7 +474,7 @@ const plain = text => text.normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLow
 const addressed = text => /^[^\s~/]\S*[:/]/.test(text.trim())
 const choiceOf = ({ program, model, effort }) => ({ program, model, effort })
 
-function create({ task, was, failed, listening } = {}) {
+export function create({ task, was, failed, listening } = {}) {
   if (composer) return
   const kept = task === undefined ? '' : localStorage.task ?? '', saved = JSON.parse(localStorage.taskFiles ?? '[]'), keptFiles = task === undefined ? [] : saved
   const wasOn = !!mic
@@ -726,7 +751,7 @@ function create({ task, was, failed, listening } = {}) {
     drawFoot()
   }, () => toast(t.offline))
 
-  composer = h('.composer', { role: 'dialog', 'aria-modal': 'true', 'aria-label': t.newAgent }, box)
+  composer = h('.composer', { role: 'dialog', tabindex: -1, 'aria-modal': 'true', 'aria-label': t.newAgent }, box)
   composer.addEventListener('keydown', e => {
     if (e.key === 'Escape') box.contains(input) ? close() : (write(), input.focus())
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
@@ -899,17 +924,21 @@ async function obey(heard, card, at) {
 
 function openDetail(card = cardNow()) {
   if (card) openSheet(async () => {
-    const { text, pull } = await detail(card)
-    const files = (card.files ?? []).map(f => {
-      const href = `/api/cards/${card.id}/files/${f.id}`
-      return h('a', { href, target: '_blank', rel: 'noreferrer' }, f.kind === 'image' ? h('img', { src: href, alt: f.name, loading: 'lazy' }) : [icon('file-code'), h('span', {}, f.name)])
-    })
-    return [...card.thread.map(drawReply), files.length ? h('.files', {}, files) : '', prose(text), ...(pull ? drawPull(pull, true) : [])]
+    return whole(card, await detail(card))
   })
+}
+/** All there is to read of a card. */
+export function whole(card, { text, pull }) {
+  const files = (card.files ?? []).map(f => {
+    const href = `/api/cards/${card.id}/files/${f.id}`, image = f.kind === 'image' && h('img', { alt: f.name, loading: 'lazy' })
+    if (image) host.show(image, href)
+    return h('a', { href, target: '_blank', rel: 'noreferrer', 'data-kind': f.kind }, image || [icon('file-code'), h('span', {}, f.name)])
+  })
+  return [...card.thread.map(drawReply), files.length ? h('.files', {}, files) : '', prose(text), ...(pull ? drawPull(pull, true) : [])]
 }
 
 /** A page over the deck, with what `read` brings. */
-async function openSheet(read) {
+export async function openSheet(read) {
   const box = h('.scroll')
   const sheet = h('dialog.sheet', { 'aria-label': t.details },
     h('button.x', { onclick: () => sheet.close(), 'aria-label': t.close }, icon('x')), box)
@@ -956,7 +985,7 @@ function openNow() {
   look()
 }
 
-function drawRow({ agent, name, machine, said, state, since, until }) {
+export function drawRow({ agent, name, machine, said, state, since, until }) {
   const left = until - Date.now(), timed = state === 'running' && until
   const [text, label] = state === 'waiting' ? [t.queued] : !timed ? [t.working(age(since))] : left > 0 ? [long(left), t.left(long(left))] : [`+${long(-left)}`, t.over(long(-left))]
   const gone = h('i')
@@ -1008,7 +1037,7 @@ function openPhones() {
 }
 
 document.addEventListener('keydown', e => {
-  if (composer || document.querySelector('dialog') || e.target.closest?.('textarea')) return
+  if (host.feed || composer || document.querySelector('dialog') || e.target.closest?.('textarea')) return
   if (e.key === 'ArrowUp') later()
   if (e.key === 'ArrowDown') back()
 })
@@ -1039,12 +1068,21 @@ const fit = () => document.documentElement.style.setProperty('--keyboard', `${Ma
 view?.addEventListener('resize', fit)
 view?.addEventListener('scroll', fit)
 
-setInterval(() => { if (!document.hidden && !busy) refresh() }, 3000)
+const pause = ms => new Promise(done => setTimeout(done, ms))
+if (host.feed) {
+  // The server answers when there is something new, so nobody asks again and again.
+  (async () => {
+    for (;;) {
+      await refresh(deck?.tag)
+      await pause(lost ? 3000 : 250)
+    }
+  })()
+} else setInterval(() => { if (!document.hidden && !busy) refresh() }, 3000)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return hush()
   refresh()
   if (wanted()) hark()
 })
-refresh()
+if (!host.feed) refresh()
 // Only where the browser will not ask again: a question on every visit would be worse than a tap.
 if (wanted()) navigator.permissions?.query({ name: 'microphone' }).then(p => { if (p.state === 'granted') hark() }, () => {})

@@ -1,0 +1,110 @@
+/* The deck as a page of Orca: its colours, its sizes, and the width of a computer. */
+:root {
+  color-scheme: light;
+  --ink: var(--orca-background, #fff); --text: var(--orca-foreground, #101312); --muted: var(--orca-muted-foreground, #59615d);
+  --card: var(--orca-card, #fff); --raised: var(--orca-secondary, #f1f2ef); --knob: color-mix(in srgb, var(--text) 9%, var(--ink)); --bar: var(--raised);
+  --line: var(--orca-border, #0000001a); --hover: color-mix(in srgb, var(--text) 4%, var(--ink)); --body: color-mix(in srgb, var(--text) 86%, var(--ink)); --code: var(--body);
+  --glass: transparent; --scrim: #00000059; --clear: color-mix(in srgb, var(--ink) 0%, transparent);
+  --go: #0a6b2e; --red: #b3261e; --amber: #855000; --mono: var(--orca-font-mono, ui-monospace), monospace;
+  --round: var(--orca-radius, 8px);
+}
+:root.dark { color-scheme: dark; --go: #5be37d; --red: #ff8a80; --amber: #ffc56b; --scrim: #0009 }
+/* The ones of Orca's own lists. A standard property would bring the arrows of the system back. */
+::-webkit-scrollbar { width: 8px; height: 8px } ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent }
+::-webkit-scrollbar-thumb { min-height: 28px; border: 1.5px solid transparent; border-radius: 99px; background: color-mix(in srgb, var(--muted) 32%, transparent) padding-box } ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--muted) 48%, transparent) }
+body { font: 14px/1.45 var(--orca-font-sans, system-ui); display: grid; grid-template: "top stage" auto "rail stage" minmax(0, 1fr) / 272px minmax(0, 1fr) }
+:focus-visible { outline-color: var(--orca-ring, var(--accent)) }
+button:disabled { opacity: .45; cursor: default }
+.code .add span, .code .del span { color: inherit } .code i, .code .hunk span { color: var(--muted) }
+
+#top { grid-area: top; position: static; max-width: none; margin: 0; padding: 12px 12px 8px; gap: 4px; justify-content: flex-start; border-right: 1px solid var(--line) }
+.pill { height: 32px; padding: 0 10px; border-radius: var(--round) } .pill:is(button):hover { background: var(--hover) }
+.count { font-size: 16px } .asked, .trouble { font-size: 13px } .trouble { min-width: 0; padding: 0 4px }
+.new, .phone { font-size: 16px; padding: 0 8px; margin: 0 } .new { margin-left: auto; order: 1 } .phone { order: 2; margin-left: 0 } .new:hover { background: var(--text); opacity: .85 }
+
+#rail { grid-area: rail; overflow-y: auto; padding: 0 8px 16px; border-right: 1px solid var(--line) }
+#rail h2 { font-size: 12px; font-weight: 600; color: var(--muted); padding: 20px 8px 6px }
+.item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border-radius: var(--round); text-align: left }
+.item:hover { background: var(--hover) } .item[aria-current=true] { background: var(--orca-accent, var(--raised)) }
+.item > span { flex: 1; min-width: 0 } .item b, .item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .item b { font-weight: 500 } .item small { font-size: 12px; color: var(--muted) } .item[aria-current=true] small { color: var(--body) }
+.badge { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; flex: none; font: 600 12px/1 var(--orca-font-sans, system-ui); color: #000000d9 }
+.badge.asks { background: var(--accent); color: var(--on-accent); font-size: 14px }
+#rail .now { padding: 0 8px; overflow: visible } #rail .now li > :not(.i) { padding: 8px 0 } .now small { font-size: 12px } .now time, .now b { font-weight: 500 }
+
+#stage { grid-area: stage; max-width: none; margin: 0; width: 100%; container: stage / size }
+.card { display: grid; grid-template: "media body" minmax(0, 1fr) "media keys" auto / minmax(0, 1fr) minmax(360px, 42%) }
+.media { grid-area: media; overflow-y: auto; padding: 24px 32px; cursor: auto; display: flex; flex-direction: column; gap: 24px; overscroll-behavior: contain } .media::after { display: none }
+.body { grid-area: body; overflow-y: auto; display: flex; flex-direction: column; padding: 32px 32px 16px; border-left: 1px solid var(--line) }
+.body > * { flex: none } .body::before, .body::after { content: ""; margin: auto }
+h1 { font-size: 22px; line-height: 1.25; letter-spacing: -.01em; font-weight: 600 }
+.who { font-weight: 500; color: var(--body) } .post .who { display: flex; align-items: center; gap: 8px } .who b { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis } .who time { color: var(--muted); font-weight: 400 }
+.meta { font-size: 13px; font-weight: 400; color: var(--muted) } .meta .mono { font-size: 12px }
+.reply { padding: 10px 14px; border-radius: 12px } .reply small { font-size: 13px } .reply b { font-weight: 500 }
+.read { user-select: text; -webkit-user-select: text; cursor: auto } .read .prose, .read .pr, .read .sum, .read .check { padding-inline: 0 } .prose { font-size: 14px } .prose h4 { font-size: 15px } .prose code, .prose pre, .code { font-size: 12.5px } .prose li::before { color: var(--muted) }
+.read .file { border-radius: 8px 8px 0 0; padding-inline: 12px } .read .code { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; overflow: hidden }
+.read .files { padding: 0 0 16px }
+
+/* Lanes, with the key of each one */
+.card { counter-reset: lane }
+.lanes { gap: 6px; margin-top: 16px }
+.lane { min-height: 44px; padding: 5px 10px 5px 5px; gap: 12px; border-radius: 12px; cursor: grab } .lane:active { cursor: grabbing } .lane[data-tick], .lane:disabled { cursor: default }
+.knob { width: 34px; height: 34px; border-radius: 8px; font-size: 16px } .lane[data-tick] .knob { width: 20px; height: 20px; border-radius: 6px; font-size: 13px } .fill { border-radius: 12px } .push .fill { width: calc(var(--x) + 44px) }
+.label { font-size: 15px; font-weight: 500 } .label small { font-size: 13px; font-weight: 400 } .lane > .i, .star { font-size: 16px }
+.lane::after, .keys button::after, .toast button::after {
+  box-sizing: border-box; position: relative; flex: none; min-width: 20px; height: 20px; padding: 0 5px; display: inline-grid; place-items: center; border: 1px solid color-mix(in srgb, currentColor 28%, transparent); border-radius: 5px; font: 500 11px/1 var(--orca-font-sans, system-ui); opacity: .7;
+}
+.card .lane::after { counter-increment: lane; content: counter(lane) } .card .lane[data-risky]:not([data-tick])::after { content: var(--hold) " " counter(lane) }
+.card .lane[data-next]::after { content: "↵" } .composer .lane::after { content: "⌃↵" } .mac .composer .lane::after { content: "⌘↵" }
+.push.ready::after, .sent::after { color: var(--on-accent) }
+.side { z-index: 1 }
+.push[data-risky]:not(.ready) .fill { background: #ffc56b }
+
+.keys { grid-area: keys; position: static; display: flex; gap: 4px; padding: 8px 24px 16px; border-left: 1px solid var(--line) }
+.keys button, .keys button:not(:focus-visible) { position: static; opacity: 1; pointer-events: auto }
+.keys button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: var(--round); background: none; color: var(--muted); font-weight: 500; white-space: nowrap } .keys button:hover { background: var(--hover); color: var(--text) }
+.keys .later::after { content: "↓" } .keys .ask::after { content: "?" } .keys .back::after { content: "↑" }
+
+/* What agents made */
+.thing { flex: 1 1 0; min-height: 0; display: grid; place-items: center; text-decoration: none; cursor: zoom-in } .thing:is(div) { cursor: auto }
+.thing :is(img, video) { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 12px; display: block; box-shadow: 0 0 0 1px var(--line) } .thing .coming { width: 60%; height: 60%; background: var(--raised) }
+.about { flex: 0 0 auto; height: min(68cqh, 720px); display: flex; flex-direction: column; gap: 12px } .post .media { overflow: hidden }
+.page { align-content: center; gap: 10px; border-radius: 12px; background: var(--raised); cursor: pointer; color: var(--text); padding: 24px } .page > .i { font-size: 28px; color: var(--muted) } .page b { font-weight: 500; overflow-wrap: anywhere } .page span { display: flex; align-items: center; gap: 6px; color: var(--muted) } .page:hover span { color: var(--text) }
+.still { flex: 0 1 auto; display: block; place-items: start center; overflow-y: auto; overscroll-behavior: contain; cursor: zoom-in; padding: 0; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line) } .still img { width: 100%; max-height: none; border-radius: 0; box-shadow: none }
+.out { flex: none; align-self: center; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border-radius: var(--round); color: var(--muted); text-decoration: none } .out:hover { background: var(--hover); color: var(--text) }
+.caption { flex: none; text-align: center } .caption b { display: inline-flex; gap: 6px; align-items: center; font-weight: 600 } .caption .i { color: var(--go) } .caption p { color: var(--muted) }
+.turns { flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums } .turns button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--round); color: var(--text) } .turns button:hover { background: var(--hover) } .turns :first-child > .i { rotate: 90deg } .turns :last-child > .i { rotate: -90deg }
+.words { align-content: center; background: var(--raised); border-radius: 12px; padding: 32px; text-align: center; font-size: 20px }
+strong { font-size: clamp(56px, 12cqw, 104px); line-height: 1; letter-spacing: -.045em; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 24px }
+.pick { display: flex; align-items: center; gap: 6px; color: var(--go); font-weight: 500; margin-top: 16px }
+.post .body p { font-size: 15px; color: var(--body); margin-top: 10px }
+.told { grid-template: "body" minmax(0, 1fr) "keys" auto / minmax(0, 1fr); background: linear-gradient(135deg, color-mix(in srgb, var(--tint) 22%, var(--ink)), var(--ink) 60%) }
+.told .body { border: 0; padding-inline: max(32px, 50cqw - 360px) } .told .keys { border: 0; padding-inline: max(24px, 50cqw - 368px) } .told h1 { font-size: 32px; margin-top: 20px } .told strong + h1 { font-size: 24px; margin-top: 12px } .told .body p { font-size: 17px }
+.paper { margin-top: 24px; padding: 16px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line) } .paper > a { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; text-decoration: none; color: var(--muted) } .paper > a:last-child { margin: 0 } .paper pre, pre.large { font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
+.lost { display: flex; gap: 6px; align-items: center; color: var(--amber) }
+
+.end { padding: 32px; align-items: center; justify-content: center } .end h1 { font-size: 28px; letter-spacing: -.02em; margin-bottom: 20px } .end ul { gap: 4px; width: min(440px, 100%); overflow-y: auto } .end li, .end li button { font-size: 14px; font-weight: 500; gap: 10px; width: 100%; padding: 4px 0 } .end li:has(button) { padding: 0 } .end li .i { font-size: 16px } .end small { font-size: 12px }
+
+/* Over it */
+#toast { inset: auto 0 24px; max-width: 480px } .toast { min-height: 44px; padding: 4px 6px 4px 16px; border-radius: 12px; font-weight: 500 } .toast button { height: 32px; text-decoration: none; display: flex; align-items: center; gap: 8px; border-radius: 8px } .toast button::after { content: "Z" }
+.composer { place-items: center; align-items: center; padding: 24px } .box { max-width: 560px; border-radius: 16px; padding: 16px; background: var(--orca-popover, var(--ink)); box-shadow: 0 16px 48px #0004, 0 0 0 1px var(--line) } .head { font-weight: 500 }
+textarea, textarea:focus-visible { font-size: 16px; font-weight: 400; line-height: 1.5; padding: 0 } .live { font-size: 16px; font-weight: 400 }
+.x, .clip, .how .clip { width: 32px; height: 32px; font-size: 16px } .head .x { background: none } .x:hover, .clip:hover { background: var(--knob) } .foot > .lane { width: auto }
+.repo, .how .repo, .go { height: 36px; border-radius: var(--round); font-size: 14px; font-weight: 500; padding: 0 12px } .find, .project .find { height: 36px; border-radius: var(--round) } .find input, .effort select { font-size: 14px } .repos button { min-height: 36px; font-weight: 400 } .tabs button { height: 32px; border-radius: var(--round); font-weight: 500 }
+.sheet, .low { height: fit-content; max-height: min(88vh, 860px); max-width: 640px; margin: auto; inset: 0; border-radius: 16px; background: var(--orca-popover, var(--ink)); box-shadow: 0 0 0 1px var(--line) } .sheet::backdrop { background: var(--scrim) } .scroll { height: auto; max-height: min(88vh, 860px); padding-bottom: 20px } .sheet:has(.large) { max-width: min(92vw, 1400px) } img.large { display: block; max-width: 100%; max-height: 100dvh; margin: auto } img.long { width: min(1200px, 100%); max-height: none; margin: 0 auto } pre.large { padding: 0 20px } .sheet:has(img.large) { width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; background: var(--ink) } .sheet:has(img.large) .scroll { height: 100%; max-height: none; padding: 0; display: grid } .sheet h1 { font-size: 18px; letter-spacing: 0 } .low { min-height: 240px; padding-bottom: 8px }
+.offer { min-height: 300px; padding: 16px 20px } .qr, .address { width: min(232px, 100%) } .qr { border-radius: 12px } .address { border-radius: var(--round); width: min(320px, 100%) } .address button, .devices button { min-height: 32px; font-size: 13px } .fresh { min-height: 36px; border-radius: var(--round); font-weight: 500 } .devices li { min-height: 44px; font-weight: 500 } .offer .in { font-size: 18px; font-weight: 600 }
+.one { height: 36px; border-radius: 8px; font-weight: 400 } .one img, .one button { width: 36px; height: 36px }
+
+.gate { position: fixed; inset: 0; z-index: 4; background: var(--ink); display: grid; gap: 16px; align-content: center; justify-content: center; justify-items: start; grid-template-columns: minmax(0, 360px); padding: 24px } .gate form { display: flex; gap: 8px; width: 100% } .gate p { display: flex; gap: 8px; color: var(--amber); overflow-wrap: anywhere; min-width: 0 } .gate p .i { margin-top: 3px } .gate span { min-width: 0 } .gate h1 { margin: 0 } .gate .find { border: 1px solid var(--orca-input, var(--line)) }
+
+/* What an agent made is as high as it is, with the words right under it */
+@container stage (min-width: 760px) {
+  .about, .about:has(.still) { height: auto; max-height: none } .about > .thing { flex: none } .about > .thing > :is(img, video) { max-height: min(56cqh, 600px) } .about > :is(.page, .words), .about .coming { min-height: 40cqh } .about > .still { max-height: min(60cqh, 660px) } .about > .still img { max-height: none }
+}
+/* A window as narrow as a phone is the deck of a phone */
+@media (max-width: 899px) {
+  body { grid-template: "top" auto "stage" minmax(0, 1fr) / minmax(0, 1fr) } #rail { display: none } #top { border: 0; border-bottom: 1px solid var(--line) }
+}
+@container stage (max-width: 759px) {
+  .card { display: flex; flex-direction: column } .card .media { flex: 1 0 25%; padding: 16px 20px } .card .body { flex: 0 1 auto; min-height: 0; padding: 16px 20px 8px; border: 0; border-top: 1px solid var(--line) } .card .keys { border: 0; padding: 4px 12px 12px } .told .body { flex: 1 1 0; border: 0 }
+  .about, .about:has(.still) { height: 100%; max-height: none; flex: 0 0 auto }
+}

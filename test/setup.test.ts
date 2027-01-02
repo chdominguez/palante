@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { loadConfig } from '../src/config.ts'
-import { configure, publish } from '../src/setup.ts'
+import { configure, panel, publish } from '../src/setup.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'palante-'))
 after(() => rmSync(root, { recursive: true }))
@@ -48,4 +48,27 @@ test('nothing is written when Tailscale is off or does not say who you are', asy
   tailscale('tagged-devices')
   await assert.rejects(configure(path, 'orca'), /does not say who you are/)
   assert.equal(existsSync(path), false)
+})
+
+test('Orca gets the page, and the panel when it is too old for it', async () => {
+  const calls = join(root, 'orca-calls'), orca = join(root, 'orca'), clone = join(import.meta.dirname, '..')
+  const run = async (version: string) => {
+    rmSync(calls, { force: true })
+    writeFileSync(orca, `#!/bin/sh
+echo "$*" >> '${calls}'
+case "$*" in
+  *"load ${clone}/web"*) ${version === 'old' ? `echo '{"ok":false,"error":{"code":"plugin_invalid","message":"requires Orca >=1.4.330"}}'; exit 1` : `echo '{"ok":true,"result":{"pluginKey":"local.palante"}}'`} ;;
+  *) echo '{"ok":true,"result":{"pluginKey":"local.palante"}}' ;;
+esac`, { mode: 0o755 })
+    assert.equal(await panel([orca]), true)
+    return readFileSync(calls, 'utf8').trim().split('\n').map(line => line.replace('plugin ', '').replace(' --json', '').replace(`${clone}/`, ''))
+  }
+  assert.deepEqual(await run('new'), ['dev unload apps/orca', 'dev load web', 'open local.palante'])
+  assert.deepEqual(await run('old'), ['dev unload apps/orca', 'dev load web', 'dev unload web', 'dev load apps/orca', 'open local.palante'])
+})
+
+test('the two folders for Orca share one file, as each is installed alone', () => {
+  const read = (path: string) => readFileSync(join(import.meta.dirname, '..', path), 'utf8')
+  assert.equal(read('web/panel.mjs'), read('apps/orca/worker.mjs'))
+  for (const [, path] of read('web/worker.mjs').matchAll(/from '(\.[^']*)'/g)) assert.match(path!, /^\.\/[^/]+$/, 'nothing from outside the folder')
 })

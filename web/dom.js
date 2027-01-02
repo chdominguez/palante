@@ -1,3 +1,5 @@
+import { host } from './host.js'
+
 /** Builds an element. Text always goes in as text, never as HTML: it comes from agents. */
 export function h(tag, props = {}, ...children) {
   const [name, ...classes] = tag.split('.')
@@ -25,24 +27,25 @@ export function qr({ size, path }, label) {
   return svg
 }
 
+const icons = host.icons ?? new URL('icons.svg', import.meta.url).pathname
 export function icon(name, label) {
   const svg = document.createElementNS(SVG, 'svg')
   svg.setAttribute('class', 'i')
   if (label) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', label) } else svg.setAttribute('aria-hidden', 'true')
   const use = document.createElementNS(SVG, 'use')
-  use.setAttribute('href', `/icons.svg#${name}`)
+  use.setAttribute('href', `${icons}#${name}`)
   svg.append(use)
   return svg
 }
 
 /** `code`, **bold** and [links](…), as nodes. */
 function inline(text) {
-  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\))/).map(part => {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|!?\[[^\]]+\]\([^)\s]+\))/).map(part => {
     if (/^`.+`$/s.test(part)) return h('code', {}, part.slice(1, -1))
     if (/^\*\*.+\*\*$/s.test(part)) return h('b', {}, part.slice(2, -2))
     const link = part.match(/^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/)
     if (link) return h('a', { href: link[2], target: '_blank', rel: 'noreferrer' }, link[1])
-    return part.replace(/^\[([^\]]+)\]\([^)]+\)$/, '$1')
+    return part.replace(/^!?\[([^\]]+)\]\([^)]+\)$/, '$1')
   })
 }
 

@@ -1,21 +1,22 @@
+import { host } from './host.js'
+
 export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status }
 }
 
-async function call(path, body) {
-  const response = await fetch(`/api/${path}`, body && {
-    method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' },
-  })
-  const reply = await response.json().catch(() => ({}))
-  if (!response.ok) throw new ApiError(response.status, reply.error)
+const said = ({ status, reply }) => {
+  if (status >= 400) throw new ApiError(status, reply.error)
   return reply
 }
+const call = async (path, body) => said(await host.call(path, body))
 
 export const signOut = () => call('signout', {})
 export const getDevices = () => call('devices')
 export const offerDevice = () => call('devices', {})
 export const removeDevice = id => call(`devices/${id}/remove`, {})
-export const getDeck = () => call('deck')
+/** With a feed it brings that too. `after` names the deck that is here, and then it waits for another and gives nothing when there is none. */
+export const getDeck = after => call(`deck${host.feed ? `?feed${after ? `&after=${after}` : ''}` : ''}`)
+export const see = posts => call('seen', { posts })
 export const getNow = () => call('now')
 /** The last message of an agent. */
 export const getSaid = id => call(`now/${id}`)
@@ -37,11 +38,7 @@ export const getClone = id => call(`clones/${id}`)
 export const cancelClone = id => call(`clones/${id}/cancel`, {})
 export const launch = (repo, task, choice, files) => call('launches', { repo, task, files, ...choice })
 /** Sends a file, to name it later with the words it goes with. */
-export async function upload(file) {
-  const response = await fetch(`/api/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream' } })
-  if (!response.ok) throw new ApiError(response.status, 'file')
-  return response.json()
-}
+export const upload = async file => said(await host.upload(file))
 export const undoLaunch = id => call(`launches/${id}/undo`, {})
 export const retryLaunch = id => call(`launches/${id}/retry`, {})
 export const act = (id, action, body = {}) => call(`cards/${id}/${action}`, body)
