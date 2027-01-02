@@ -10,6 +10,7 @@
 #   MAC_LOCK    folder that marks the Mac as busy, if others build on it too (default Builds/.deck-lock)
 #   MAC_TURN    command that waits for a turn on the Mac and then runs the one it is given, if a queue shares it out (default none).
 #               The turn has to use another lock than MAC_LOCK, or this waits for itself
+#   MAC_AGAIN   yes: what fails in `test` runs once more, alone, and only what fails twice is red (default no)
 #   MAC_SIM     simulator to test in (default iPhone-17), like iPad-Pro-11-inch-M5-12GB
 #   REPO_URL    what the steps to connect tell people to clone (default: origin)
 #   XCODEGEN    path of XcodeGen there (default xcodegen)
@@ -67,10 +68,10 @@ fi
 
 code=0
 there=yes
-ssh "${tunnel[@]}" "$MAC_HOST" caffeinate -i bash -s -- "$DIR" "$GEN" "$what" "$short" "$build" "$version" "$SIM" "${REPO_URL:-none}" "$@" <<'REMOTE' &
+ssh "${tunnel[@]}" "$MAC_HOST" caffeinate -i bash -s -- "$DIR" "$GEN" "$what" "$short" "$build" "$version" "$SIM" "${REPO_URL:-none}" "${MAC_AGAIN:-no}" "$@" <<'REMOTE' &
 set -euo pipefail
 ps -o pgid= $$ | tr -d ' ' > "$HOME/$1/group"
-dir=$1 gen=$2 what=$3 short=$4 build=$5 version=$6 sim=$7 repo=${8#none}; shift 8
+dir=$1 gen=$2 what=$3 short=$4 build=$5 version=$6 sim=$7 repo=${8#none} again=$9; shift 9
 cd "$HOME/$dir/apps/ios"
 # Nothing big stays behind: a used simulator alone takes 6 GB.
 trap 'rm -rf build/dd' EXIT
@@ -124,9 +125,23 @@ if [ "$what" = demo ]; then
   export TEST_RUNNER_DEMO=http://localhost:4190 TEST_RUNNER_DEMO_SIGN_IN=https://localhost:4443
   set -- -only-testing:UITests/ServerUITests "$@"
 fi
+run() {
+  local out=$1; shift
+  xcodebuild test-without-building -project Deck.xcodeproj -scheme Deck -derivedDataPath build/dd -destination "id=$udid" -parallel-testing-enabled NO \
+    -resultBundlePath "build/out/$out.xcresult" "$@" > "build/out/$([ "$out" = result ] && echo test || echo "$out").log" 2>&1
+}
 code=0
-xcodebuild test-without-building -project Deck.xcodeproj -scheme Deck -derivedDataPath build/dd -destination "id=$udid" -parallel-testing-enabled NO \
-  -resultBundlePath build/out/result.xcresult "$@" > build/out/test.log 2>&1 || code=$?
+run result "$@" || code=$?
+echo "mac: $(xcrun xcresulttool get test-results summary --path build/out/result.xcresult | jq .passedTests) tests passed after $SECONDS s"
+if [ "$code" != 0 ] && [ "$what" = test ] && [ "$again" = yes ]; then
+  tests=()
+  while read -r test; do tests+=("$test"); done < <(scripts/again.sh build/out/result.xcresult build/out/test.log)
+  [ ${#tests[@]} -gt 0 ] || tests=("$@")
+  echo "mac: failed once, runs again: ${tests[*]-all}"
+  code=0
+  run again ${tests[@]+"${tests[@]}"} || code=$?
+  echo "mac: $(xcrun xcresulttool get test-results summary --path build/out/again.xcresult | jq .passedTests) tests passed the second time after $SECONDS s"
+fi
 [ "$what" != perf ] || { xcrun xcresulttool get test-results metrics --path build/out/result.xcresult > build/out/metrics.json || true; grep 'traffic in' build/out/test.log || true; }
 xcrun xcresulttool export attachments --path build/out/result.xcresult --output-path build/out/shots > /dev/null 2>&1 || true
 grep -E "✘|^/.*error:|\*\* TEST|Test Case.*(failed|passed)|Test run with" build/out/test.log | sort -u | tail -60

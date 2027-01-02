@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/cli.ts serve",
     "check": "scripts/check.sh",
+    "ios": "apps/ios/scripts/all.sh",
     "typecheck": "tsc",
     "test": "node --test test/*.test.ts",
     "demo": "node test/demo.ts",

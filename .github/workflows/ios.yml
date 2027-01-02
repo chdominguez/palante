@@ -3,14 +3,22 @@ on:
   workflow_dispatch:
   pull_request:
     paths: [apps/ios/**, name.xcconfig, .github/workflows/ios.yml]
+  push:
+    branches: [main]
+    paths: [apps/ios/**, name.xcconfig, .github/workflows/ios.yml]
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # On main the one that runs goes on, and of those that wait for it only the last stays.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # GitHub can take an hour to give four Macs. Who can push here runs these tests on Macs of their own before the merge
+  # (apps/ios/scripts/all.sh), and here they run again on main. A pull request from a fork runs them here.
   test:
-    if: ${{ !github.event.repository.private }}
+    if: >-
+      !github.event.repository.private
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: xcode-27
     timeout-minutes: 45
     # Each Mac builds the app itself: that takes less than to wait for another to build it and bring it over.

@@ -31,14 +31,9 @@ run() {
 passed() { [ "$(xcrun xcresulttool get test-results summary --path "build/$1.xcresult" | jq .passedTests)" -ge "$2" ] || { echo "ci: fewer than $2 tests passed" >&2; exit 1; }; }
 run first ${args[@]+"${args[@]}"} && { passed first 1; echo "ci: $part passed after $SECONDS s"; exit; }
 again=()
-while read -r test; do again+=("-only-testing:$test"); done < <(xcrun xcresulttool get test-results tests --path build/first.xcresult | jq -r '
-  .testNodes[] | .. | objects | select(.nodeType? | . == "Unit test bundle" or . == "UI test bundle") | .name as $bundle
-  | .. | objects | select(.nodeType? == "Test Case" and .result == "Failed") | "\($bundle)/\(.nodeIdentifier)"' | sort -u)
+while read -r test; do again+=("$test"); done < <(scripts/again.sh build/first.xcresult build/first.log)
 least=${#again[@]}
-# All of the part again without a list of what failed, or when the process of the unit tests died with some still to run.
-# xcodebuild starts a new process after any interface test that fails, and goes on with the next one.
-if [ "$least" = 0 ] || grep -qE 'encountered an error|Testing was canceled' build/first.log ||
-  { grep -q 'Restarting after' build/first.log && [[ "${again[*]}" == *-only-testing:Tests/* ]]; }; then again=(${args[@]+"${args[@]}"}) least=1; fi
+[ "$least" != 0 ] || again=(${args[@]+"${args[@]}"}) least=1
 echo "::warning::Failed once, runs again: ${again[*]-}"
 run second ${again[@]+"${again[@]}"}
 passed second "$least"
