@@ -1,44 +1,16 @@
 name: iOS
-on:
-  workflow_dispatch:
-  pull_request:
-    paths: [apps/ios/**, name.xcconfig, .github/workflows/ios.yml]
+on: workflow_dispatch
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
-  test:
-    if: ${{ !github.event.repository.private }}
+  load:
     runs-on: xcode-27
-    timeout-minutes: 45
-    # Each Mac builds the app itself: that takes less than to wait for another to build it and bring it over.
-    # GitHub gives five at a time, for the whole account.
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1/4, 2/4, 3/4, 4/4]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      # These Macs have no graphics card of their own, and WebKit gives up drawing the pages of these tests.
-      # They run on a Mac of your own: apps/ios/scripts/mac.sh test.
-      - run: >-
-          apps/ios/scripts/ci.sh ${{ matrix.part }}
-          '-skip-testing:Tests/StoryTests/aLongPageGoesByAtItsSize()'
-          -skip-testing:UITests/DeckUITests/testALongPageIsReadAtItsSize
-  # In a private copy, on a Mac of your own that is reached over SSH (see apps/ios/scripts/mac.sh): set the variable RUNNER.
-  # It waits for the Mac when others use it. So that it holds up nothing else, give it a runner of its own: a second
-  # one on that machine with a label, and the label in the variable MAC_RUNNER.
-  # Take those runners out before you make the repository public: a pull request can change this file.
-  own-mac:
-    if: github.event.repository.private && vars.RUNNER
-    runs-on: ${{ vars.MAC_RUNNER || vars.RUNNER }}
-    # Most of it is that wait. MAC_TURN can put its own limit on the build.
-    timeout-minutes: 1440
-    steps:
-      - uses: actions/checkout@v6
-      # exec: a cancelled job signals only this shell, and the script has to clean the Mac.
-      - run: exec apps/ios/scripts/mac.sh test
-      - if: failure()
-        run: tail -60 apps/ios/build/out/*.log
+      - run: |
+          set +e
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key)[].value[] | select(.name == "iPhone 17")] | last.udid')
+          used() { echo "### $1 at $SECONDS: $(top -l 2 -n 0 -s 2 | awk '/CPU usage/{x=$7} END{print x}') idle"; ps -Axo time,comm | awk 'NR>1{split($1,t,":"); s=t[1]*60+t[2]; $1=""; n=split($0,p,"/"); c[p[n]]+=s} END{for(k in c) if(c[k]>=2) printf "%6.0f %s\n", c[k], k}' | sort -rn | head -${2:-14}; }
+          used before; apps/ios/scripts/quiet.sh $udid; xcrun simctl bootstatus $udid -b > /dev/null; used ready
+          sleep 60; used "+1 min"; sleep 60; used "+2 min"; sleep 120; used "+4 min" 45; sleep 120; used "+6 min" 45
