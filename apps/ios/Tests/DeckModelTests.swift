@@ -51,6 +51,27 @@ import WebKit
         #expect(model.toast?.step != nil)
     }
 
+    /// To make a card takes longer than a frame, and that was felt when the one before it left.
+    @Test func aCardIsNotMadeWhileAnotherLeaves() async {
+        let cards = ["one", "two", "three", "four"].map { id in
+            var card = SampleDeck.colour
+            (card.id, card.notice) = (id, id)
+            return card
+        }
+        let model = DeckModel(SampleDeck(cards))
+        model.calm = true
+        await model.refresh()
+        for _ in 0..<100 where model.cards.count < 3 { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.cards.map(\.id) == ["one", "two", "three"])
+        await model.push(.option(0))
+        #expect(model.shown?.id == "two" && !model.cards.contains { $0.id == "four" })
+        for _ in 0..<100 where !model.cards.contains(where: { $0.id == "four" }) { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.cards.contains { $0.id == "four" }, "it is ready before the next swipe")
+        // Back, they are made already.
+        await model.back()
+        #expect(model.shown?.id == "one" && model.cards.contains { $0.id == "three" })
+    }
+
     @Test func aRemovedPhoneKeepsNothingOnScreen() async {
         service.broken = .unreachable
         await model.refresh()
