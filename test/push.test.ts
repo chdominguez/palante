@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, verify } from 'node:crypto'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http2'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -55,6 +55,17 @@ test('a phone hears of each question once, and not of the ones it saw when it wa
   host.state('api', 'done')
   assert.deepEqual(await look(), [])
   assert.equal(engine.view().cards.length, 2)
+})
+
+test('a question sounds as the app does, with a file that iOS can play', async () => {
+  const { host, add, look } = phones()
+  add('a1')
+  await look()
+  host.say('api', 'Q: Red or blue? | *Red | Blue')
+  const wav = readFileSync(join(import.meta.dirname, '../apps/ios/App', body((await look())[0]).aps.sound))
+  assert.equal(wav.toString('latin1', 0, 4) + wav.toString('latin1', 8, 16), 'RIFFWAVEfmt ')
+  assert.equal(wav.readUInt16LE(20), 1, 'linear PCM')
+  assert.ok(wav.length / wav.readUInt32LE(28) < 30, 'iOS plays its own instead of a longer one')
 })
 
 test('what is answered elsewhere, or put off, leaves the phone, and comes back as new', async () => {

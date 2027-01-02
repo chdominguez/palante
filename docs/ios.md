@@ -21,6 +21,8 @@ The name of the app is in [`name.xcconfig`](../name.xcconfig). The steps to conn
 
 The [QR code or its address](#the-code) connects the app. The address of the deck alone is enough behind Tailscale, or with [Sign-in](configuration.md#sign-in). New cards arrive as notifications, with a button for each option: what is risky opens its card instead. They come when iOS lets the app look for them in the background, which it decides by itself, or [at once](configuration.md#notices) with a key of your own.
 
+Their sound is [`App/notice.wav`](../apps/ios/App/notice.wav), which [`scripts/sound.py`](../apps/ios/scripts/sound.py) makes. For another one, put your file in its place and build the app again: linear PCM, and less than 30 seconds.
+
 ### The code
 
 The phone button on the deck shows a QR code and its address, and so does the terminal:

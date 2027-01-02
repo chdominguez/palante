@@ -669,6 +669,12 @@ import WebKit
         #expect(plain.categoryIdentifier.isEmpty)
     }
 
+    @Test func aNoticeSoundsLikeTheApp() throws {
+        #expect(Alerts.note(SampleDeck.merge).sound == UNNotificationSound(named: Alerts.sound))
+        let file = try AVAudioFile(forReading: #require(Bundle.main.url(forResource: Alerts.sound.rawValue, withExtension: nil)))
+        #expect(file.length > 0 && Double(file.length) / file.fileFormat.sampleRate < 30, "iOS plays its own instead of a longer one")
+    }
+
     @Test func aReplyMakesACardNewAgain() {
         var card = SampleDeck.merge
         let seen: Set = [Alerts.key(card)]

@@ -6,6 +6,8 @@ import UserNotifications
 /// Without that, iOS wakes the app now and then, and it looks. The icon carries the count.
 enum Alerts {
     static let task = "\(Bundle.main.bundleIdentifier!).refresh"
+    /// The server names the same file.
+    static let sound = UNNotificationSoundName("notice.wav")
     /// `bool` also reads the NO of a launch argument, which is text.
     static var on: Bool { UserDefaults.standard.object(forKey: "alerts") == nil || UserDefaults.standard.bool(forKey: "alerts") }
     private static var seen: Set<String> {
@@ -93,7 +95,7 @@ enum Alerts {
         let note = UNMutableNotificationContent(), plain = !card.picker && card.steps == nil
         note.title = card.title
         note.body = card.question
-        note.sound = .default
+        note.sound = UNNotificationSound(named: sound)
         note.threadIdentifier = "cards"
         note.userInfo = ["card": card.id, "place": card.notice ?? "", "write": plain, "options": plain ? card.options.map { ["label": $0.label, "risky": $0.risky] as [String: Any] } : []]
         return note
