@@ -16,6 +16,8 @@ if [ "$second" = success ]; then echo "::warning::Green the second time, so a te
 owner() { api "commits/$1/pulls" --jq '[.[] | select(.merged_at)][0].number // empty'; }
 pr=$(owner "$sha")
 [ -n "$pr" ] || { echo "::error::$sha broke main and has no pull request: $url"; exit 1; }
+# A job that GitHub found no machine for is cancelled, and its run a failure all the same.
+if [ "$second" = failure ] && [ "$(api "actions/runs/$RUN/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "failure")] | length')" = 0 ]; then second=cancelled; fi
 prs=("$pr")
 tell() { for one in "${prs[@]}"; do gh pr comment "$one" --repo "$GITHUB_REPOSITORY" --body "$1"; done; }
 if [ "$second" != failure ]; then
