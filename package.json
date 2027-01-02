@@ -9,6 +9,7 @@
   "bin": { "yolook": "src/cli.ts", "palante": "src/cli.ts" },
   "scripts": {
     "start": "node src/cli.ts serve",
+    "check": "scripts/check.sh",
     "typecheck": "tsc",
     "test": "node --test test/*.test.ts",
     "demo": "node test/demo.ts",
