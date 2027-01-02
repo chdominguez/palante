@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test'
 type Case = { second?: string, before?: string[], green?: number, labels?: string, other?: number, failed?: number }
 
 /** A repo whose last two commits are of pull request 7, or one of `other`, and a GitHub that answers what the case says. */
-function red(t: TestContext, { second = 'failure', before = ['success good'], green = 0, labels = '', other = 7, failed = 1 }: Case) {
+function red(t: TestContext, { second = 'failure', before = ['success good'], green = 0, labels = 'easy to undo', other = 7, failed = 1 }: Case) {
   const folder = mkdtempSync(join(tmpdir(), 'red-')), repo = join(folder, 'repo')
   t.after(() => rmSync(folder, { recursive: true }))
   const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...args], { encoding: 'utf8', stdio: 'pipe' }).trim()
@@ -50,8 +50,8 @@ test('a main that stays red loses the whole pull request, which is told', t => {
   assert.match(said, /workflow run ci\.yml/)
 })
 
-test('nothing is reverted when it passes the second time, is fixed, was red before or is hard to undo', t => {
-  for (const one of [{ second: 'success' }, { green: 1 }, { before: ['failure one', 'success good'] }, { before: [] }, { labels: 'hard to undo' }]) {
+test('nothing is reverted when it passes the second time, is fixed, was red before or is not easy to undo', t => {
+  for (const one of [{ second: 'success' }, { green: 1 }, { before: ['failure one', 'success good'] }, { before: [] }, { labels: 'hard to undo' }, { labels: 'easy to undo\nhard to undo' }, { labels: '' }]) {
     const { file, said } = red(t, one)
     assert.equal(file, 'two', JSON.stringify(one))
     assert.doesNotMatch(said, /Reverted/)
