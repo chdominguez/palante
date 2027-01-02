@@ -145,8 +145,11 @@ struct TileView: View {
                 // The one that it has when it comes counts at once.
                 if old != new, spots.edges[post.id] != nil { edge.since = ProcessInfo.processInfo.systemUptime }
                 spots.edges[post.id] = edge
-                // Out of sight it says other things.
-                if tile.main, !(edge.low && edge.high) { if edge.low { spots.read.insert(issue) } else { spots.read.remove(issue) } }
+            }
+            // Only a finger changes where it was left, and not its pieces as they come.
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { spots.read.remove(issue) }
+                if phase == .idle, let edge = spots.edges[post.id], edge.low, !edge.high { spots.read.insert(issue) }
             }
             // Who comes back finds it where they left it. Once is not enough: its pieces tell little by little how high they are.
             .task {
